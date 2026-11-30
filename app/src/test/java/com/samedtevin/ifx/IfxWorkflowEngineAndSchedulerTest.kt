@@ -169,4 +169,27 @@ class IfxWorkflowEngineAndSchedulerTest {
         assertEquals(0, dispatcher.notifications.size)
         assertEquals(1, outcome.actionsExecutedCount)
     }
+
+    @Test
+    fun customBuilderCalendarStep_withoutCalendarWord_stillInsertsCalendarEvent() = runBlocking {
+        val dispatcher = RecordingDispatcher()
+        val customSpark = SparkRoutineItem(
+            id = "custom_cal_1",
+            title = "Graduation Defense Prep",
+            subtitle = "SWE497 rehearsal",
+            isOfficial = false,
+            actionIcon = SparkIconKind.CALENDAR_EVENT,
+            actions = listOf("[Calendar] Rehearse slides with Dr. Eman")
+        )
+
+        val outcome = IfxWorkflowEngine.execute(
+            spark = customSpark,
+            mode = RunExecutionMode.MANUAL,
+            dispatcher = dispatcher
+        )
+
+        assertEquals(RunExecutionStatus.PASSED, outcome.status)
+        assertEquals(1, dispatcher.calendarEvents.size)
+        assertEquals("Rehearse slides with Dr. Eman", dispatcher.calendarEvents.first())
+    }
 }

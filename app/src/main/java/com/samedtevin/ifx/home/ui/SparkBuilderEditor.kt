@@ -211,14 +211,27 @@ fun SparkBuilderEditor(
             )
         )
         current.resolvedActions().forEachIndexed { idx, actionText ->
-            val icon = if (idx == 0) current.actionIcon else SparkIconKind.NOTEBOOK_PAGE
+            val cleanPrefix = when {
+                actionText.startsWith("[Calendar] ", ignoreCase = true) -> "Calendar" to actionText.substringAfter("] ").trim()
+                actionText.startsWith("[Notebook] ", ignoreCase = true) -> "Notebook" to actionText.substringAfter("] ").trim()
+                actionText.startsWith("[Notification] ", ignoreCase = true) -> "Notification" to actionText.substringAfter("] ").trim()
+                else -> null
+            }
+            val icon = when (cleanPrefix?.first) {
+                "Calendar" -> SparkIconKind.CALENDAR_EVENT
+                "Notebook" -> SparkIconKind.NOTEBOOK_PAGE
+                "Notification" -> SparkIconKind.BELL_ALERT
+                else -> if (idx == 0) current.actionIcon else SparkIconKind.NOTEBOOK_PAGE
+            }
+            val resolvedService = cleanPrefix?.first ?: serviceForIcon(icon)
+            val displayTitle = cleanPrefix?.second ?: actionText
             result.add(
                 IfxFlowNode(
                     id = "do_action_$idx",
                     label = if (idx == 0) "Then do" else "And do",
                     roleTag = "Action",
-                    serviceName = serviceForIcon(icon),
-                    title = actionText,
+                    serviceName = resolvedService,
+                    title = displayTitle,
                     detailHint = "Runs right after the previous step.",
                     timingRule = "Immediately",
                     onFailureRule = "Retry once",
@@ -421,9 +434,26 @@ fun SparkBuilderEditor(
         }
         val triggerNode = nodes.firstOrNull { it.isTrigger }
         val actionNodes = nodes.filter { !it.isTrigger }
+        val serializedActions = if (spark.isOfficial) {
+            actionNodes.map { it.title }.ifEmpty { spark.actions }
+        } else {
+            actionNodes.map { node ->
+                val clean = node.title.trim()
+                when {
+                    node.serviceName.equals("Calendar", ignoreCase = true) &&
+                        !clean.contains("calendar", ignoreCase = true) -> "[Calendar] $clean"
+                    node.serviceName.equals("Notebook", ignoreCase = true) &&
+                        !clean.contains("notebook", ignoreCase = true) &&
+                        !clean.contains("note", ignoreCase = true) -> "[Notebook] $clean"
+                    else -> clean
+                }
+            }.ifEmpty { spark.actions }
+        }
         val updated = spark.copy(
+            primaryIcon = triggerNode?.iconKind ?: spark.primaryIcon,
+            actionIcon = actionNodes.firstOrNull()?.iconKind ?: spark.actionIcon,
             triggerTitle = triggerNode?.title ?: spark.triggerTitle,
-            actions = actionNodes.map { it.title }.ifEmpty { spark.actions },
+            actions = serializedActions,
             params = draftParams
         ).withSyncedSubtitle()
         hasUnsavedChanges = false

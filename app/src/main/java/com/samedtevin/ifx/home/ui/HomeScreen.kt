@@ -1,9 +1,11 @@
 package com.samedtevin.ifx.home.ui
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -3553,6 +3555,44 @@ private fun RunTraceDetailSheet(
                 ) {
                     Text(
                         text = "Open Spark  →",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+
+            val touchedCalendar = remember(entry.stepTrace, entry.summary) {
+                entry.summary.contains("Calendar", ignoreCase = true) ||
+                    entry.stepTrace.any { it.contains("Calendar", ignoreCase = true) || it.contains("@gmail.com", ignoreCase = true) }
+            }
+            if (touchedCalendar && entry.mode != RunExecutionMode.DRY_RUN) {
+                val ctx = LocalContext.current
+                Button(
+                    onClick = {
+                        try {
+                            val calUri = CalendarContract.CONTENT_URI.buildUpon()
+                                .appendPath("time")
+                                .appendPath(entry.timestampMillis.toString())
+                                .build()
+                            val viewIntent = Intent(Intent.ACTION_VIEW).setData(calUri)
+                            ctx.startActivity(viewIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(ctx, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = IfxLime,
+                        contentColor = IfxBlack
+                    ),
+                    border = BorderStroke(1.3.dp, IfxBlack),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Open Google Calendar  ↗",
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp

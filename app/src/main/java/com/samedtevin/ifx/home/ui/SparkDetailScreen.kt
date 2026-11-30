@@ -1,6 +1,8 @@
 package com.samedtevin.ifx.home.ui
 
 import android.content.Intent
+import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -51,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samedtevin.ifx.engine.IfxWorkflowEngine
+import com.samedtevin.ifx.engine.SparkActionKind
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -330,6 +334,43 @@ fun SparkDetailScreen(
                     fontSize = 13.sp,
                     color = DetailBodyText
                 )
+            }
+        }
+
+        val hasCalendarAction = remember(spark) {
+            IfxWorkflowEngine.parseActions(spark).any { it.kind == SparkActionKind.ADD_CALENDAR_EVENT }
+        }
+        if (hasCalendarAction) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = {
+                    try {
+                        val calUri = CalendarContract.CONTENT_URI.buildUpon()
+                            .appendPath("time")
+                            .appendPath(System.currentTimeMillis().toString())
+                            .build()
+                        context.startActivity(Intent(Intent.ACTION_VIEW).setData(calUri))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                shape = CircleShape,
+                color = DetailFlowCardBg,
+                border = BorderStroke(1.2.dp, topic.pillAccent.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .height(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Open Google Calendar  ↗",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = topic.pillAccent
+                    )
+                }
             }
         }
 

@@ -242,10 +242,35 @@ object IfxWorkflowEngine {
         val parsedMinutes = parseMinutesFromLabel(durationParam, defaultMinutes = 45)
         val destinationParam = spark.params.firstOrNull { it.type == SparkParamType.DESTINATION }?.value ?: spark.topic.label
 
-        rawActions.forEach { raw ->
+        rawActions.forEachIndexed { idx, rawOriginal ->
+            val hasCalendarTag = rawOriginal.startsWith("[Calendar]", ignoreCase = true)
+            val hasNotebookTag = rawOriginal.startsWith("[Notebook]", ignoreCase = true)
+            val raw = rawOriginal
+                .removePrefix("[Calendar]")
+                .removePrefix("[calendar]")
+                .removePrefix("[Notebook]")
+                .removePrefix("[notebook]")
+                .removePrefix("[Notification]")
+                .trim()
             val lower = raw.lowercase()
-            val mentionsCalendar = lower.contains("calendar")
-            val mentionsNotebook = lower.contains("notebook") || lower.contains("save ") && lower.contains("note") || lower.contains("log entry")
+
+            val mentionsCalendar = hasCalendarTag ||
+                lower.contains("calendar") ||
+                (!spark.isOfficial && idx == 0 && spark.actionIcon == SparkIconKind.CALENDAR_EVENT)
+            val mentionsNotebook = hasNotebookTag ||
+                lower.contains("notebook") ||
+                lower.contains("prep note") ||
+                (lower.contains("save ") && lower.contains("note")) ||
+                lower.contains("log entry") ||
+                (!spark.isOfficial && idx == 0 && spark.actionIcon == SparkIconKind.NOTEBOOK_PAGE)
+            val mentionsHeadsUpNotif = lower.contains("send heads-up") || lower.contains("send reminder")
+
+            val keywordSuffix = spark.params.firstOrNull { it.type == SparkParamType.KEYWORD }
+                ?.value?.takeIf { it.isNotBlank() }
+                ?.let { " ($it)" }
+                .orEmpty()
+            val calTitle = context.eventTitleOverride
+                ?: if (!spark.isOfficial) raw else "${spark.title}$keywordSuffix"
 
             if (mentionsCalendar && mentionsNotebook) {
                 // Compound action (e.g. "Add to Calendar & save a note") -> expand into both real steps!
@@ -254,7 +279,7 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.ADD_CALENDAR_EVENT,
                         rawLabel = raw,
-                        title = context.eventTitleOverride ?: "${spark.title} Reminder",
+                        title = calTitle,
                         body = "Scheduled automatically by IFX Spark (${spark.title}). Trigger: ${spark.resolvedTriggerText()}",
                         targetTagOrCalendar = destinationParam,
                         reminderMinutes = parsedMinutes.coerceIn(5, 1440),
@@ -271,13 +296,36 @@ object IfxWorkflowEngine {
                         targetTagOrCalendar = destinationParam
                     )
                 )
+            } else if (mentionsHeadsUpNotif && mentionsNotebook) {
+                // Compound action (e.g. "Send heads-up & open prep note" in Meeting Heads-Up)
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SEND_NOTIFICATION,
+                        rawLabel = raw,
+                        title = spark.title,
+                        body = "$raw · ${spark.resolvedTriggerText()}",
+                        targetTagOrCalendar = destinationParam,
+                        durationMinutes = parsedMinutes
+                    )
+                )
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
+                        rawLabel = raw,
+                        title = "${spark.title} · Prep Note",
+                        body = buildNotebookBody(spark, context, formattedTime),
+                        targetTagOrCalendar = destinationParam
+                    )
+                )
             } else if (mentionsCalendar) {
                 result.add(
                     ParsedSparkAction(
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.ADD_CALENDAR_EVENT,
                         rawLabel = raw,
-                        title = context.eventTitleOverride ?: spark.title,
+                        title = calTitle,
                         body = "Created by IFX Spark \"$raw\" ($formattedTime).",
                         targetTagOrCalendar = destinationParam,
                         reminderMinutes = parsedMinutes.coerceIn(5, 1440),
@@ -403,12 +451,30 @@ object IfxWorkflowEngine {
         }
     }
 
-    private fun computeSuggestedEventStartMillis(
+    fun computeSuggestedEventStartMillis(
         spark: SparkRoutineItem,
         nowMillis: Long
     ): Long {
-        val timeParam = spark.params.firstOrNull { it.type == SparkParamType.TIME }?.value
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+
+        // Apply explicit date if user picked a specific date in Builder (e.g. "Dec 14, 2026")
+        val dayParam = spark.params.firstOrNull { it.type == SparkParamType.DAY }?.value?.trim()
+        var hasExplicitDate = false
+        if (!dayParam.isNullOrBlank()) {
+            try {
+                val parsedDate = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH).parse(dayParam)
+                if (parsedDate != null) {
+                    val dateCal = Calendar.getInstance().apply { time = parsedDate }
+                    cal.set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
+                    cal.set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
+                    cal.set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+                    hasExplicitDate = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val timeParam = spark.params.firstOrNull { it.type == SparkParamType.TIME }?.value
         if (timeParam != null) {
             val parsedHourMin = parseHourMinute(timeParam)
             if (parsedHourMin != null) {
@@ -416,14 +482,24 @@ object IfxWorkflowEngine {
                 cal.set(Calendar.MINUTE, parsedHourMin.second)
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
-                if (cal.timeInMillis <= nowMillis) {
+                // Only roll to tomorrow if no explicit date was chosen AND the time was more than 5 min ago
+                if (!hasExplicitDate && cal.timeInMillis < nowMillis - 5 * 60_000L) {
                     cal.add(Calendar.DAY_OF_YEAR, 1)
                 }
                 return cal.timeInMillis
             }
         }
-        // Default: schedule 1 hour ahead rounded cleanly to next 15 minutes
-        cal.add(Calendar.HOUR_OF_DAY, 1)
+
+        if (hasExplicitDate) {
+            cal.set(Calendar.HOUR_OF_DAY, 9)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
+
+        // Default when no time param exists: 15 minutes from now so it lands visibly right on today's timeline!
+        cal.add(Calendar.MINUTE, 15)
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis

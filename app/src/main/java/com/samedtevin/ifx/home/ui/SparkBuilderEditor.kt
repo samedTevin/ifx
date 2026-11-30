@@ -211,14 +211,27 @@ fun SparkBuilderEditor(
             )
         )
         current.resolvedActions().forEachIndexed { idx, actionText ->
-            val icon = if (idx == 0) current.actionIcon else SparkIconKind.NOTEBOOK_PAGE
+            val cleanPrefix = when {
+                actionText.startsWith("[Calendar] ", ignoreCase = true) -> "Calendar" to actionText.substringAfter("] ").trim()
+                actionText.startsWith("[Notebook] ", ignoreCase = true) -> "Notebook" to actionText.substringAfter("] ").trim()
+                actionText.startsWith("[Notification] ", ignoreCase = true) -> "Notification" to actionText.substringAfter("] ").trim()
+                else -> null
+            }
+            val icon = when (cleanPrefix?.first) {
+                "Calendar" -> SparkIconKind.CALENDAR_EVENT
+                "Notebook" -> SparkIconKind.NOTEBOOK_PAGE
+                "Notification" -> SparkIconKind.BELL_ALERT
+                else -> if (idx == 0) current.actionIcon else SparkIconKind.NOTEBOOK_PAGE
+            }
+            val resolvedService = cleanPrefix?.first ?: serviceForIcon(icon)
+            val displayTitle = cleanPrefix?.second ?: actionText
             result.add(
                 IfxFlowNode(
                     id = "do_action_$idx",
                     label = if (idx == 0) "Then do" else "And do",
                     roleTag = "Action",
-                    serviceName = serviceForIcon(icon),
-                    title = actionText,
+                    serviceName = resolvedService,
+                    title = displayTitle,
                     detailHint = "Runs right after the previous step.",
                     timingRule = "Immediately",
                     onFailureRule = "Retry once",
@@ -421,9 +434,26 @@ fun SparkBuilderEditor(
         }
         val triggerNode = nodes.firstOrNull { it.isTrigger }
         val actionNodes = nodes.filter { !it.isTrigger }
+        val serializedActions = if (spark.isOfficial) {
+            actionNodes.map { it.title }.ifEmpty { spark.actions }
+        } else {
+            actionNodes.map { node ->
+                val clean = node.title.trim()
+                when {
+                    node.serviceName.equals("Calendar", ignoreCase = true) &&
+                        !clean.contains("calendar", ignoreCase = true) -> "[Calendar] $clean"
+                    node.serviceName.equals("Notebook", ignoreCase = true) &&
+                        !clean.contains("notebook", ignoreCase = true) &&
+                        !clean.contains("note", ignoreCase = true) -> "[Notebook] $clean"
+                    else -> clean
+                }
+            }.ifEmpty { spark.actions }
+        }
         val updated = spark.copy(
+            primaryIcon = triggerNode?.iconKind ?: spark.primaryIcon,
+            actionIcon = actionNodes.firstOrNull()?.iconKind ?: spark.actionIcon,
             triggerTitle = triggerNode?.title ?: spark.triggerTitle,
-            actions = actionNodes.map { it.title }.ifEmpty { spark.actions },
+            actions = serializedActions,
             params = draftParams
         ).withSyncedSubtitle()
         hasUnsavedChanges = false
@@ -2078,10 +2108,12 @@ private fun IfxDetailedNodeSheet(
                             }
 
                             SparkParamType.DURATION -> {
-                                val (initialNum, initialUnit) = splitDuration(param.value)
-                                var numText by remember(param.key, param.value) { mutableStateOf(initialNum) }
-                                var unitText by remember(param.key, param.value) { mutableStateOf(initialUnit) }
-                                var unitMenuOpen by remember(param.key) { mutableStateOf(false) }
+                                val (initialNum, initialUnit) = remember(node.id, param.key) {
+                                    splitDuration(param.value)
+                                }
+                                var numText by remember(node.id, param.key) { mutableStateOf(initialNum) }
+                                var unitText by remember(node.id, param.key) { mutableStateOf(initialUnit) }
+                                var unitMenuOpen by remember(node.id, param.key) { mutableStateOf(false) }
                                 val unitOptions = listOf("min", "min before", "hours before", "days before")
                                 val numInt = numText.toIntOrNull() ?: 0
                                 val isNumInvalid = numInt <= 0
@@ -2107,7 +2139,6 @@ private fun IfxDetailedNodeSheet(
                                                 val formatted = if (digitsOnly.isBlank()) "" else "$digitsOnly $unitText"
                                                 onUpdateParam(param.key, formatted)
                                             },
-                                            placeholder = { Text("15", fontFamily = Inter) },
                                             isError = isNumInvalid,
                                             supportingText = if (isNumInvalid) {
                                                 { Text("Numbers > 0 only", fontFamily = Inter) }
@@ -2160,8 +2191,8 @@ private fun IfxDetailedNodeSheet(
                                                         onClick = {
                                                             unitMenuOpen = false
                                                             unitText = u
-                                                            val safeNum = numText.ifBlank { "1" }
-                                                            onUpdateParam(param.key, "$safeNum $u")
+                                                            val formatted = if (numText.isBlank()) "" else "$numText $u"
+                                                            onUpdateParam(param.key, formatted)
                                                         }
                                                     )
                                                 }
@@ -2578,8 +2609,10 @@ private fun looksLikeGibberish(text: String): Boolean {
 }
 
 private fun splitDuration(value: String): Pair<String, String> {
-    val match = Regex("""^(\d{1,3})\s*(.*)$""").find(value.trim()) ?: return "15" to "min before"
-    val num = match.groupValues[1].ifBlank { "15" }
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return "" to "min before"
+    val match = Regex("""^(\d{0,3})\s*(.*)$""").find(trimmed) ?: return "" to "min before"
+    val num = match.groupValues[1]
     val rawUnit = match.groupValues[2].trim().lowercase(Locale.ENGLISH)
     val unit = when {
         rawUnit.startsWith("day") -> "days before"

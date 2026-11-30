@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp monochrome IFX circuit glyph for Android status-bar notifications -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,12m-2.8,0a2.8,2.8 0,1 1,5.6 0a2.8,2.8 0,1 1,-5.6 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.5,11h3.2v2H7.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.5,8.5L17,12L13.5,15.5L10,12Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.5,11h3.2v2h-3.2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.2,12m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+</vector>

@@ -1,0 +1,560 @@
+package com.samedtevin.ifx.engine
+
+import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.data.local.RunExecutionStatus
+import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.home.ui.SparkEditableParam
+import com.samedtevin.ifx.home.ui.SparkIconKind
+import com.samedtevin.ifx.home.ui.SparkParamType
+import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Core IFX Automation Engine implementing the proposal's deterministic pipeline:
+ *   1. Parameter & Step Validation
+ *   2. Trigger Evaluation (When)
+ *   3. Condition Evaluation (If)
+ *   4. Action Classification & Dispatch (Do) — or zero-side-effect simulation in DRY_RUN mode.
+ */
+object IfxWorkflowEngine {
+
+    private val time12hRegex = Regex("""^(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)$""", RegexOption.IGNORE_CASE)
+    private val time24hRegex = Regex("""^([01]?\d|2[0-3]):[0-5]\d$""")
+    private val numberPrefixRegex = Regex("""^\d+""")
+
+    suspend fun execute(
+        spark: SparkRoutineItem,
+        mode: RunExecutionMode,
+        context: SparkExecutionContext = SparkExecutionContext(),
+        dispatcher: IfxActionDispatcher = DryRunNoOpDispatcher
+    ): WorkflowExecutionOutcome {
+        val startedNano = System.nanoTime()
+        val trace = mutableListOf<String>()
+        val triggerKind = classifyTrigger(spark)
+
+        // 1. Validate Spark parameters & step descriptions before running
+        val validationErrors = validateSpark(spark)
+        if (validationErrors.isNotEmpty()) {
+            trace.addAll(validationErrors.mapIndexed { idx, err -> "${idx + 1}. [Validation] $err" })
+            return buildOutcome(
+                spark = spark,
+                mode = mode,
+                status = RunExecutionStatus.FAILED,
+                triggerKind = triggerKind,
+                startedNano = startedNano,
+                summary = "Blocked by validation: ${validationErrors.first()}",
+                trace = trace,
+                actionsCount = 0
+            )
+        }
+
+        // 2. Evaluate Trigger (When)
+        val resolvedTrigger = spark.resolvedTriggerText()
+        val triggerError = evaluateTrigger(spark, triggerKind, context)
+        if (triggerError != null) {
+            trace.add("1. [Trigger] $resolvedTrigger — skipped ($triggerError)")
+            return buildOutcome(
+                spark = spark,
+                mode = mode,
+                status = RunExecutionStatus.SKIPPED,
+                triggerKind = triggerKind,
+                startedNano = startedNano,
+                summary = triggerError,
+                trace = trace,
+                actionsCount = 0
+            )
+        }
+        trace.add("1. [Trigger] $resolvedTrigger — matched")
+
+        // 3. Evaluate Condition (If — e.g., Repeat / Day-of-week filter)
+        val conditionResult = evaluateCondition(spark, context)
+        if (conditionResult.blockedReason != null) {
+            trace.add("2. [Condition] ${conditionResult.blockedReason}")
+            return buildOutcome(
+                spark = spark,
+                mode = mode,
+                status = RunExecutionStatus.SKIPPED,
+                triggerKind = triggerKind,
+                startedNano = startedNano,
+                summary = conditionResult.blockedReason,
+                trace = trace,
+                actionsCount = 0
+            )
+        }
+        if (conditionResult.passedNote != null) {
+            trace.add("2. [Condition] ${conditionResult.passedNote}")
+        }
+
+        // 4. Parse & Execute (or Simulate) Actions
+        val parsedActions = parseActions(spark, context)
+        var executedCount = 0
+
+        for (action in parsedActions) {
+            val stepNumber = trace.size + 1
+            if (mode == RunExecutionMode.DRY_RUN) {
+                val simDetail = when (action.kind) {
+                    SparkActionKind.SEND_NOTIFICATION ->
+                        "[Dry-Run Notification] \"${action.title}\" -> ${action.body}"
+                    SparkActionKind.ADD_CALENDAR_EVENT ->
+                        "[Dry-Run Calendar] Event \"${action.title}\" (${action.durationMinutes}m, reminder ${action.reminderMinutes}m before)"
+                    SparkActionKind.SAVE_NOTEBOOK_ENTRY ->
+                        "[Dry-Run Notebook] Save note \"${action.title}\" (#${action.targetTagOrCalendar})"
+                }
+                trace.add("$stepNumber. $simDetail")
+                executedCount++
+            } else {
+                val dispatchResult = when (action.kind) {
+                    SparkActionKind.SEND_NOTIFICATION -> dispatcher.sendNotification(
+                        sparkId = spark.id,
+                        sparkTitle = spark.title,
+                        title = action.title,
+                        message = action.body
+                    )
+                    SparkActionKind.ADD_CALENDAR_EVENT -> dispatcher.addCalendarEvent(
+                        title = action.title,
+                        description = action.body,
+                        startMillis = computeSuggestedEventStartMillis(spark, context.referenceTimeMillis),
+                        durationMinutes = action.durationMinutes,
+                        reminderMinutes = action.reminderMinutes
+                    )
+                    SparkActionKind.SAVE_NOTEBOOK_ENTRY -> dispatcher.saveNotebookNote(
+                        sparkId = spark.id,
+                        sparkTitle = spark.title,
+                        title = action.title,
+                        content = action.body,
+                        tags = listOf(spark.topic.label, action.targetTagOrCalendar).distinct()
+                    )
+                }
+
+                if (!dispatchResult.succeeded) {
+                    trace.add("$stepNumber. [Action Failed] ${dispatchResult.detail}")
+                    return buildOutcome(
+                        spark = spark,
+                        mode = mode,
+                        status = RunExecutionStatus.FAILED,
+                        triggerKind = triggerKind,
+                        startedNano = startedNano,
+                        summary = dispatchResult.detail,
+                        trace = trace,
+                        actionsCount = executedCount
+                    )
+                }
+
+                trace.add("$stepNumber. [Executed] ${dispatchResult.detail}")
+                executedCount++
+            }
+        }
+
+        val summary = if (mode == RunExecutionMode.DRY_RUN) {
+            "Dry-run simulated $executedCount action${if (executedCount == 1) "" else "s"} cleanly with zero side effects."
+        } else {
+            "Completed $executedCount action${if (executedCount == 1) "" else "s"} for \"${spark.title}\"."
+        }
+
+        return buildOutcome(
+            spark = spark,
+            mode = mode,
+            status = RunExecutionStatus.PASSED,
+            triggerKind = triggerKind,
+            startedNano = startedNano,
+            summary = summary,
+            trace = trace,
+            actionsCount = executedCount
+        )
+    }
+
+    fun classifyTrigger(spark: SparkRoutineItem): SparkTriggerKind {
+        val triggerLower = spark.resolvedTriggerText().lowercase()
+        return when {
+            spark.primaryIcon == SparkIconKind.MAIL_DEADLINE ||
+                spark.primaryIcon == SparkIconKind.RECEIPT_DOC ||
+                triggerLower.contains("email") ||
+                triggerLower.contains("inbox") -> SparkTriggerKind.EMAIL_KEYWORD
+
+            spark.primaryIcon == SparkIconKind.CALENDAR_EVENT ||
+                triggerLower.contains("event starts") ||
+                triggerLower.contains("calendar") -> SparkTriggerKind.CALENDAR_UPCOMING
+
+            spark.params.any { it.type == SparkParamType.TIME } ||
+                triggerLower.contains("clock hits") ||
+                triggerLower.contains("every ") -> SparkTriggerKind.SCHEDULE_TIME
+
+            else -> SparkTriggerKind.CUSTOM_EVENT
+        }
+    }
+
+    fun validateSpark(spark: SparkRoutineItem): List<String> {
+        val errors = mutableListOf<String>()
+        if (spark.title.trim().length < 2) {
+            errors.add("Spark title cannot be empty.")
+        }
+        if (spark.resolvedTriggerText().trim().length < 3) {
+            errors.add("Trigger description is too short.")
+        }
+        val actions = spark.resolvedActions()
+        if (actions.isEmpty() || actions.any { it.trim().length < 3 }) {
+            errors.add("Each action step must have a valid description.")
+        }
+
+        spark.params.forEach { param ->
+            val err = validateParameter(param)
+            if (err != null) errors.add("${param.label}: $err")
+        }
+        return errors
+    }
+
+    fun validateParameter(param: SparkEditableParam): String? {
+        val v = param.value.trim()
+        if (v.isEmpty()) return "Value is required."
+        return when (param.type) {
+            SparkParamType.TIME -> {
+                if (!time12hRegex.matches(v) && !time24hRegex.matches(v)) {
+                    "Time \"$v\" must use HH:MM AM/PM or 24-hour HH:MM format."
+                } else {
+                    null
+                }
+            }
+            SparkParamType.DURATION -> {
+                val num = numberPrefixRegex.find(v)?.value?.toIntOrNull()
+                if (num == null || num <= 0) {
+                    "Duration \"$v\" must start with a positive number."
+                } else {
+                    null
+                }
+            }
+            else -> if (v.length < 2) "Value \"$v\" is too short." else null
+        }
+    }
+
+    fun parseActions(
+        spark: SparkRoutineItem,
+        context: SparkExecutionContext = SparkExecutionContext()
+    ): List<ParsedSparkAction> {
+        val rawActions = spark.resolvedActions().ifEmpty { listOf("Send notification for ${spark.title}") }
+        val result = mutableListOf<ParsedSparkAction>()
+        val formattedTime = SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH)
+            .format(Date(context.referenceTimeMillis))
+
+        val durationParam = spark.params.firstOrNull { it.type == SparkParamType.DURATION }?.value ?: "45 min"
+        val parsedMinutes = parseMinutesFromLabel(durationParam, defaultMinutes = 45)
+        val destinationParam = spark.params.firstOrNull { it.type == SparkParamType.DESTINATION }?.value ?: spark.topic.label
+
+        rawActions.forEachIndexed { idx, rawOriginal ->
+            val hasCalendarTag = rawOriginal.startsWith("[Calendar]", ignoreCase = true)
+            val hasNotebookTag = rawOriginal.startsWith("[Notebook]", ignoreCase = true)
+            val raw = rawOriginal
+                .removePrefix("[Calendar]")
+                .removePrefix("[calendar]")
+                .removePrefix("[Notebook]")
+                .removePrefix("[notebook]")
+                .removePrefix("[Notification]")
+                .trim()
+            val lower = raw.lowercase()
+
+            val mentionsCalendar = hasCalendarTag ||
+                lower.contains("calendar") ||
+                (!spark.isOfficial && idx == 0 && spark.actionIcon == SparkIconKind.CALENDAR_EVENT)
+            val mentionsNotebook = hasNotebookTag ||
+                lower.contains("notebook") ||
+                lower.contains("prep note") ||
+                (lower.contains("save ") && lower.contains("note")) ||
+                lower.contains("log entry") ||
+                (!spark.isOfficial && idx == 0 && spark.actionIcon == SparkIconKind.NOTEBOOK_PAGE)
+            val mentionsHeadsUpNotif = lower.contains("send heads-up") || lower.contains("send reminder")
+
+            val keywordSuffix = spark.params.firstOrNull { it.type == SparkParamType.KEYWORD }
+                ?.value?.takeIf { it.isNotBlank() }
+                ?.let { " ($it)" }
+                .orEmpty()
+            val calTitle = context.eventTitleOverride
+                ?: if (!spark.isOfficial) raw else "${spark.title}$keywordSuffix"
+
+            if (mentionsCalendar && mentionsNotebook) {
+                // Compound action (e.g. "Add to Calendar & save a note") -> expand into both real steps!
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.ADD_CALENDAR_EVENT,
+                        rawLabel = raw,
+                        title = calTitle,
+                        body = "Scheduled automatically by IFX Spark (${spark.title}). Trigger: ${spark.resolvedTriggerText()}",
+                        targetTagOrCalendar = destinationParam,
+                        reminderMinutes = parsedMinutes.coerceIn(5, 1440),
+                        durationMinutes = 45
+                    )
+                )
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
+                        rawLabel = raw,
+                        title = "${spark.title} · Summary",
+                        body = buildNotebookBody(spark, context, formattedTime),
+                        targetTagOrCalendar = destinationParam
+                    )
+                )
+            } else if (mentionsHeadsUpNotif && mentionsNotebook) {
+                // Compound action (e.g. "Send heads-up & open prep note" in Meeting Heads-Up)
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SEND_NOTIFICATION,
+                        rawLabel = raw,
+                        title = spark.title,
+                        body = "$raw · ${spark.resolvedTriggerText()}",
+                        targetTagOrCalendar = destinationParam,
+                        durationMinutes = parsedMinutes
+                    )
+                )
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
+                        rawLabel = raw,
+                        title = "${spark.title} · Prep Note",
+                        body = buildNotebookBody(spark, context, formattedTime),
+                        targetTagOrCalendar = destinationParam
+                    )
+                )
+            } else if (mentionsCalendar) {
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.ADD_CALENDAR_EVENT,
+                        rawLabel = raw,
+                        title = calTitle,
+                        body = "Created by IFX Spark \"$raw\" ($formattedTime).",
+                        targetTagOrCalendar = destinationParam,
+                        reminderMinutes = parsedMinutes.coerceIn(5, 1440),
+                        durationMinutes = 45
+                    )
+                )
+            } else if (mentionsNotebook) {
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
+                        rawLabel = raw,
+                        title = "${spark.title} (${SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(context.referenceTimeMillis))})",
+                        body = buildNotebookBody(spark, context, formattedTime),
+                        targetTagOrCalendar = destinationParam
+                    )
+                )
+            } else {
+                result.add(
+                    ParsedSparkAction(
+                        stepNumber = result.size + 1,
+                        kind = SparkActionKind.SEND_NOTIFICATION,
+                        rawLabel = raw,
+                        title = spark.title,
+                        body = "$raw · ${spark.resolvedTriggerText()}",
+                        targetTagOrCalendar = destinationParam,
+                        durationMinutes = parsedMinutes
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun evaluateTrigger(
+        spark: SparkRoutineItem,
+        triggerKind: SparkTriggerKind,
+        context: SparkExecutionContext
+    ): String? {
+        if (!context.enforceStrictTriggerMatch && context.sampleIncomingText == null) {
+            return null
+        }
+
+        if (triggerKind == SparkTriggerKind.EMAIL_KEYWORD) {
+            val keyword = spark.params.firstOrNull { it.type == SparkParamType.KEYWORD }?.value?.trim().orEmpty()
+            val sample = context.sampleIncomingText?.trim().orEmpty()
+            if (keyword.isNotEmpty() && sample.isNotEmpty() && !sample.contains(keyword, ignoreCase = true)) {
+                return "Incoming text did not contain keyword \"$keyword\"."
+            }
+        }
+        return null
+    }
+
+    private data class ConditionCheck(
+        val passedNote: String? = null,
+        val blockedReason: String? = null
+    )
+
+    private fun evaluateCondition(
+        spark: SparkRoutineItem,
+        context: SparkExecutionContext
+    ): ConditionCheck {
+        val dayParam = spark.params.firstOrNull { it.type == SparkParamType.DAY }?.value?.trim()
+            ?: return ConditionCheck()
+
+        val activeDay = context.sampleDayOfWeek ?: run {
+            if (!context.enforceStrictTriggerMatch) return ConditionCheck(passedNote = "Schedule rule \"$dayParam\" active")
+            SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date(context.referenceTimeMillis))
+        }
+
+        val isWeekend = activeDay.equals("Saturday", ignoreCase = true) ||
+            activeDay.equals("Sunday", ignoreCase = true)
+
+        return when {
+            dayParam.equals("Daily", ignoreCase = true) ->
+                ConditionCheck(passedNote = "Daily schedule matched ($activeDay)")
+            dayParam.equals("Weekdays", ignoreCase = true) -> {
+                if (isWeekend && context.enforceStrictTriggerMatch) {
+                    ConditionCheck(blockedReason = "Skipped because $activeDay is not in Weekdays.")
+                } else {
+                    ConditionCheck(passedNote = "Schedule window: Weekdays")
+                }
+            }
+            dayParam.equals("Weekends", ignoreCase = true) -> {
+                if (!isWeekend && context.enforceStrictTriggerMatch) {
+                    ConditionCheck(blockedReason = "Skipped because $activeDay is not in Weekends.")
+                } else {
+                    ConditionCheck(passedNote = "Schedule window: Weekends")
+                }
+            }
+            else -> {
+                if (!dayParam.equals(activeDay, ignoreCase = true) && context.enforceStrictTriggerMatch) {
+                    ConditionCheck(blockedReason = "Skipped because today is $activeDay (expects $dayParam).")
+                } else {
+                    ConditionCheck(passedNote = "Day rule: $dayParam")
+                }
+            }
+        }
+    }
+
+    private fun buildNotebookBody(
+        spark: SparkRoutineItem,
+        context: SparkExecutionContext,
+        formattedTime: String
+    ): String {
+        val sampleSnippet = context.sampleIncomingText?.takeIf { it.isNotBlank() }
+        return buildString {
+            append("Saved offline by \"${spark.title}\" on $formattedTime.\n")
+            append("Trigger: ${spark.resolvedTriggerText()}")
+            if (sampleSnippet != null) {
+                append("\nCaptured details: $sampleSnippet")
+            }
+        }
+    }
+
+    private fun parseMinutesFromLabel(raw: String, defaultMinutes: Int): Int {
+        val lower = raw.lowercase()
+        val num = numberPrefixRegex.find(lower.trim())?.value?.toIntOrNull() ?: return defaultMinutes
+        return when {
+            lower.contains("day") -> num * 24 * 60
+            lower.contains("hour") || lower.contains("hr") -> num * 60
+            else -> num
+        }
+    }
+
+    fun computeSuggestedEventStartMillis(
+        spark: SparkRoutineItem,
+        nowMillis: Long
+    ): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+
+        // Apply explicit date if user picked a specific date in Builder (e.g. "Dec 14, 2026")
+        val dayParam = spark.params.firstOrNull { it.type == SparkParamType.DAY }?.value?.trim()
+        var hasExplicitDate = false
+        if (!dayParam.isNullOrBlank()) {
+            try {
+                val parsedDate = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH).parse(dayParam)
+                if (parsedDate != null) {
+                    val dateCal = Calendar.getInstance().apply { time = parsedDate }
+                    cal.set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
+                    cal.set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
+                    cal.set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+                    hasExplicitDate = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val timeParam = spark.params.firstOrNull { it.type == SparkParamType.TIME }?.value
+        if (timeParam != null) {
+            val parsedHourMin = parseHourMinute(timeParam)
+            if (parsedHourMin != null) {
+                cal.set(Calendar.HOUR_OF_DAY, parsedHourMin.first)
+                cal.set(Calendar.MINUTE, parsedHourMin.second)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                // Only roll to tomorrow if no explicit date was chosen AND the time was more than 5 min ago
+                if (!hasExplicitDate && cal.timeInMillis < nowMillis - 5 * 60_000L) {
+                    cal.add(Calendar.DAY_OF_YEAR, 1)
+                }
+                return cal.timeInMillis
+            }
+        }
+
+        if (hasExplicitDate) {
+            cal.set(Calendar.HOUR_OF_DAY, 9)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
+
+        // Default when no time param exists: 15 minutes from now so it lands visibly right on today's timeline!
+        cal.add(Calendar.MINUTE, 15)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    internal fun parseHourMinute(raw: String): Pair<Int, Int>? {
+        val clean = raw.trim().uppercase(Locale.US)
+        if (time24hRegex.matches(clean)) {
+            val parts = clean.split(":")
+            val h = parts[0].toIntOrNull() ?: return null
+            val m = parts[1].toIntOrNull() ?: return null
+            return h to m
+        }
+        val match12 = Regex("""^(0?[1-9]|1[0-2]):([0-5]\d)\s?(AM|PM)$""").matchEntire(clean) ?: return null
+        var hour = match12.groupValues[1].toInt()
+        val minute = match12.groupValues[2].toInt()
+        val amPm = match12.groupValues[3]
+        if (amPm == "PM" && hour != 12) hour += 12
+        if (amPm == "AM" && hour == 12) hour = 0
+        return hour to minute
+    }
+
+    private fun buildOutcome(
+        spark: SparkRoutineItem,
+        mode: RunExecutionMode,
+        status: RunExecutionStatus,
+        triggerKind: SparkTriggerKind,
+        startedNano: Long,
+        summary: String,
+        trace: List<String>,
+        actionsCount: Int
+    ): WorkflowExecutionOutcome {
+        val elapsedMs = ((System.nanoTime() - startedNano) / 1_000_000L).coerceAtLeast(1L)
+        val now = System.currentTimeMillis()
+        val history = RunHistoryEntry(
+            id = "run_${mode.name.lowercase()}_$now",
+            sparkId = spark.id,
+            sparkTitle = spark.title,
+            iconKind = spark.primaryIcon,
+            mode = mode,
+            status = status,
+            durationMs = elapsedMs,
+            summary = summary,
+            stepTrace = trace,
+            timestampMillis = now
+        )
+        return WorkflowExecutionOutcome(
+            status = status,
+            mode = mode,
+            triggerKind = triggerKind,
+            durationMs = elapsedMs,
+            summary = summary,
+            stepTrace = trace,
+            actionsExecutedCount = actionsCount,
+            historyEntry = history
+        )
+    }
+}

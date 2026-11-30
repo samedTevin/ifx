@@ -1,6 +1,8 @@
 package com.samedtevin.ifx.home.ui
 
 import android.content.Intent
+import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -51,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samedtevin.ifx.engine.IfxWorkflowEngine
+import com.samedtevin.ifx.engine.SparkActionKind
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -76,6 +80,8 @@ fun SparkDetailScreen(
     spark: SparkRoutineItem,
     onBackClick: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    onRunNowClick: () -> Unit = {},
+    onScheduleDemoIn10sClick: () -> Unit = {},
     onEditInBuilderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -263,25 +269,109 @@ fun SparkDetailScreen(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 5. Single Primary CTA Button (navigates straight to Drag-and-Drop Builder Canvas)
-        Button(
-            onClick = onEditInBuilderClick,
+        // 5. Live Execution + Builder Action Buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onRunNowClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = IfxBlack
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
+                modifier = Modifier.weight(0.95f)
+            ) {
+                Text(
+                    text = "▶ Run Now",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+
+            Button(
+                onClick = onEditInBuilderClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = topic.pillAccent,
+                    contentColor = IfxBlack
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
+                modifier = Modifier.weight(1.05f)
+            ) {
+                Text(
+                    text = "Builder  →",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Background AlarmManager 10-second live test trigger (ideal for offline / minimized app testing)
+        Surface(
+            onClick = onScheduleDemoIn10sClick,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = topic.pillAccent,
-                contentColor = IfxBlack
-            ),
-            contentPadding = PaddingValues(vertical = 15.dp),
+            color = DetailFlowCardBg,
+            border = BorderStroke(1.2.dp, DetailFlowCardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp)
+                .height(46.dp)
         ) {
-            Text(
-                text = if (spark.isOfficial) "Open in Builder  →" else "Edit in Builder  →",
-                fontFamily = Inter,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.5.sp
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "⏱ Fire in 10s (Background Alarm Test)",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = DetailBodyText
+                )
+            }
+        }
+
+        val hasCalendarAction = remember(spark) {
+            IfxWorkflowEngine.parseActions(spark).any { it.kind == SparkActionKind.ADD_CALENDAR_EVENT }
+        }
+        if (hasCalendarAction) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = {
+                    try {
+                        val calUri = CalendarContract.CONTENT_URI.buildUpon()
+                            .appendPath("time")
+                            .appendPath(System.currentTimeMillis().toString())
+                            .build()
+                        context.startActivity(Intent(Intent.ACTION_VIEW).setData(calUri))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                shape = CircleShape,
+                color = DetailFlowCardBg,
+                border = BorderStroke(1.2.dp, topic.pillAccent.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .height(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Open Google Calendar  ↗",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = topic.pillAccent
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(18.dp))

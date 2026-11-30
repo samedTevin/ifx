@@ -1,7 +1,11 @@
 package com.samedtevin.ifx.home.ui
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -119,6 +123,10 @@ import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.data.local.formatDurationShort
 import com.samedtevin.ifx.data.local.formatRelativeTime
+import com.samedtevin.ifx.engine.IfxPlatformActionDispatcher
+import com.samedtevin.ifx.engine.IfxSparkScheduler
+import com.samedtevin.ifx.engine.IfxWorkflowEngine
+import com.samedtevin.ifx.engine.SparkActionKind
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -184,7 +192,8 @@ data class SparkRoutineItem(
     private fun interpolate(template: String): String {
         var result = template
         params.forEach { param ->
-            result = result.replace("{${param.key}}", param.value)
+            val displayVal = param.value.ifBlank { "…" }
+            result = result.replace("{${param.key}}", displayVal)
         }
         return result
     }
@@ -774,6 +783,107 @@ fun HomeScreen(
         coroutineScope.launch {
             localRepo.upsertSpark(updated)
         }
+        val nextSchedule = IfxSparkScheduler.syncSparkSchedule(context, updated)
+        if (targetEnabled && nextSchedule != null) {
+            Toast.makeText(context, "Scheduled next run: $nextSchedule", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val platformDispatcher = remember(context) {
+        IfxPlatformActionDispatcher(
+            context = context,
+            onInAppAlertDispatched = { sparkTitle, msg ->
+                val matchedIcon = sparks.firstOrNull { it.title == sparkTitle }?.primaryIcon
+                    ?: SparkIconKind.BELL_ALERT
+                notifications = listOf(
+                    SparkNotificationItem(
+                        id = "notif_live_${System.currentTimeMillis()}",
+                        sparkTitle = sparkTitle,
+                        message = msg,
+                        timestamp = "Just now",
+                        isRead = false,
+                        iconKind = matchedIcon
+                    )
+                ) + notifications
+            }
+        )
+    }
+
+    var pendingRunSparkId by remember { mutableStateOf<String?>(null) }
+    var pendingDelayedDemo by remember { mutableStateOf(false) }
+
+    fun executeSparkLive(spark: SparkRoutineItem) {
+        coroutineScope.launch {
+            val outcome = localRepo.executeSpark(
+                sparkId = spark.id,
+                mode = RunExecutionMode.MANUAL,
+                dispatcher = platformDispatcher
+            )
+            if (outcome != null) {
+                Toast.makeText(context, outcome.summary, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun startDelayedBackgroundAlarm(spark: SparkRoutineItem) {
+        IfxSparkScheduler.scheduleDelayedBackgroundRun(context, spark.id, delaySeconds = 10)
+        Toast.makeText(
+            context,
+            "Background alarm set! Minimize IFX or lock screen — fires in 10s.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    val runtimePermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val pendingId = pendingRunSparkId
+        val isDelayed = pendingDelayedDemo
+        pendingRunSparkId = null
+        pendingDelayedDemo = false
+        val target = pendingId?.let { id -> sparks.firstOrNull { it.id == id } }
+        val allGranted = grants.values.all { it }
+        if (allGranted && target != null) {
+            if (isDelayed) {
+                startDelayedBackgroundAlarm(target)
+            } else {
+                executeSparkLive(target)
+            }
+        } else if (!allGranted) {
+            Toast.makeText(
+                context,
+                "Grant the requested permissions to run this Spark's actions.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun requestAndExecuteSpark(spark: SparkRoutineItem, delayedBackgroundDemo: Boolean = false) {
+        val actions = IfxWorkflowEngine.parseActions(spark)
+        val requiredPermissions = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !IfxPlatformActionDispatcher.hasNotificationPermission(context) &&
+                (delayedBackgroundDemo || actions.any { it.kind == SparkActionKind.SEND_NOTIFICATION })
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (!IfxPlatformActionDispatcher.hasCalendarPermissions(context) &&
+                actions.any { it.kind == SparkActionKind.ADD_CALENDAR_EVENT }
+            ) {
+                add(Manifest.permission.READ_CALENDAR)
+                add(Manifest.permission.WRITE_CALENDAR)
+            }
+        }
+
+        if (requiredPermissions.isNotEmpty()) {
+            pendingRunSparkId = spark.id
+            pendingDelayedDemo = delayedBackgroundDemo
+            runtimePermissionsLauncher.launch(requiredPermissions.toTypedArray())
+        } else if (delayedBackgroundDemo) {
+            startDelayedBackgroundAlarm(spark)
+        } else {
+            executeSparkLive(spark)
+        }
     }
 
     fun activateSpecializedState(preferredSparkId: String? = null, customPromptText: String? = null) {
@@ -863,6 +973,12 @@ fun HomeScreen(
                         onToggleEnabled = { isEnabled ->
                             toggleSparkEnabled(activeDetailSpark.id, isEnabled)
                         },
+                        onRunNowClick = {
+                            requestAndExecuteSpark(activeDetailSpark, delayedBackgroundDemo = false)
+                        },
+                        onScheduleDemoIn10sClick = {
+                            requestAndExecuteSpark(activeDetailSpark, delayedBackgroundDemo = true)
+                        },
                         onEditInBuilderClick = {
                             editingSparkId = activeDetailSpark.id
                             detailSparkId = null
@@ -880,14 +996,25 @@ fun HomeScreen(
                         },
                         onCreateWithAiClick = { showAiCreatorSheet = true },
                         onSaveSpark = { updated ->
-                            coroutineScope.launch {
-                                localRepo.upsertSpark(updated)
+                            val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
+                            val toSave = if (hasTimeSchedule && !updated.enabled) {
+                                updated.copy(enabled = true)
+                            } else {
+                                updated
                             }
-                            selectedSparkId = updated.id
-                            editingSparkId = updated.id
+                            coroutineScope.launch {
+                                localRepo.upsertSpark(toSave)
+                            }
+                            val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
+                            if (nextLabel != null) {
+                                Toast.makeText(context, "Scheduled next run: $nextLabel", Toast.LENGTH_SHORT).show()
+                            }
+                            selectedSparkId = toSave.id
+                            editingSparkId = toSave.id
                         },
                         onDeleteSpark = { target ->
                             val remaining = sparks.filterNot { it.id == target.id }
+                            IfxSparkScheduler.cancelSparkAlarm(context, target.id)
                             coroutineScope.launch {
                                 localRepo.deleteSpark(target.id)
                             }
@@ -1075,16 +1202,27 @@ fun HomeScreen(
                                         editingSparkId = chosen.id
                                     },
                                     onSaveSpark = { updated ->
-                                        coroutineScope.launch {
-                                            localRepo.upsertSpark(updated)
+                                        val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
+                                        val toSave = if (hasTimeSchedule && !updated.enabled) {
+                                            updated.copy(enabled = true)
+                                        } else {
+                                            updated
                                         }
-                                        selectedSparkId = updated.id
+                                        coroutineScope.launch {
+                                            localRepo.upsertSpark(toSave)
+                                        }
+                                        val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
+                                        if (nextLabel != null) {
+                                            Toast.makeText(context, "Scheduled next run: $nextLabel", Toast.LENGTH_SHORT).show()
+                                        }
+                                        selectedSparkId = toSave.id
                                         editingSparkId = null
                                         selectedTab = HomeNavTab.HOME
-                                        detailSparkId = updated.id
+                                        detailSparkId = toSave.id
                                     },
                                     onDeleteSpark = { target ->
                                         val remaining = sparks.filterNot { it.id == target.id }
+                                        IfxSparkScheduler.cancelSparkAlarm(context, target.id)
                                         coroutineScope.launch {
                                             localRepo.deleteSpark(target.id)
                                         }
@@ -3417,6 +3555,44 @@ private fun RunTraceDetailSheet(
                 ) {
                     Text(
                         text = "Open Spark  →",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+
+            val touchedCalendar = remember(entry.stepTrace, entry.summary) {
+                entry.summary.contains("Calendar", ignoreCase = true) ||
+                    entry.stepTrace.any { it.contains("Calendar", ignoreCase = true) || it.contains("@gmail.com", ignoreCase = true) }
+            }
+            if (touchedCalendar && entry.mode != RunExecutionMode.DRY_RUN) {
+                val ctx = LocalContext.current
+                Button(
+                    onClick = {
+                        try {
+                            val calUri = CalendarContract.CONTENT_URI.buildUpon()
+                                .appendPath("time")
+                                .appendPath(entry.timestampMillis.toString())
+                                .build()
+                            val viewIntent = Intent(Intent.ACTION_VIEW).setData(calUri)
+                            ctx.startActivity(viewIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(ctx, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = IfxLime,
+                        contentColor = IfxBlack
+                    ),
+                    border = BorderStroke(1.3.dp, IfxBlack),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Open Google Calendar  ↗",
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp

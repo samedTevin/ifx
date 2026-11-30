@@ -1,6 +1,11 @@
 package com.samedtevin.ifx.data.local
 
 import android.content.Context
+import com.samedtevin.ifx.engine.DryRunNoOpDispatcher
+import com.samedtevin.ifx.engine.IfxActionDispatcher
+import com.samedtevin.ifx.engine.IfxWorkflowEngine
+import com.samedtevin.ifx.engine.SparkExecutionContext
+import com.samedtevin.ifx.engine.WorkflowExecutionOutcome
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,6 +155,48 @@ class IfxLocalRepository private constructor(context: Context) {
                 _runHistory.value = emptyList()
             }
         }
+    }
+
+    /**
+     * Executes a Spark through [IfxWorkflowEngine], persists its [RunHistoryEntry] to SQLite,
+     * and increments `totalRunsCount` / `runsToday` when a real (non-dry-run) run succeeds.
+     */
+    suspend fun executeSpark(
+        sparkId: String,
+        mode: RunExecutionMode,
+        executionContext: SparkExecutionContext = SparkExecutionContext(),
+        dispatcher: IfxActionDispatcher = DryRunNoOpDispatcher
+    ): WorkflowExecutionOutcome? {
+        val currentSpark = withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                _sparks.value.firstOrNull { it.id == sparkId }
+                    ?: dbHelper.getAllSparks().firstOrNull { it.id == sparkId }
+            }
+        } ?: return null
+
+        val outcome = IfxWorkflowEngine.execute(
+            spark = currentSpark,
+            mode = mode,
+            context = executionContext,
+            dispatcher = dispatcher
+        )
+
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                dbHelper.insertRunHistory(outcome.historyEntry)
+                if (mode != RunExecutionMode.DRY_RUN && outcome.status == RunExecutionStatus.PASSED) {
+                    val incremented = currentSpark.copy(
+                        runsToday = currentSpark.runsToday + 1,
+                        totalRunsCount = currentSpark.totalRunsCount + 1
+                    )
+                    dbHelper.upsertSpark(incremented)
+                    _sparks.value = dbHelper.getAllSparks()
+                }
+                _runHistory.value = dbHelper.getAllRunHistory()
+                _notes.value = dbHelper.getAllNotes()
+            }
+        }
+        return outcome
     }
 
     // endregion

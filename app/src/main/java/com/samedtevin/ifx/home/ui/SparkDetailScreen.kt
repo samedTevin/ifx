@@ -76,6 +76,8 @@ fun SparkDetailScreen(
     spark: SparkRoutineItem,
     onBackClick: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    onRunNowClick: () -> Unit = {},
+    onScheduleDemoIn10sClick: () -> Unit = {},
     onEditInBuilderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -263,25 +265,72 @@ fun SparkDetailScreen(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 5. Single Primary CTA Button (navigates straight to Drag-and-Drop Builder Canvas)
-        Button(
-            onClick = onEditInBuilderClick,
+        // 5. Live Execution + Builder Action Buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onRunNowClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = IfxBlack
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
+                modifier = Modifier.weight(0.95f)
+            ) {
+                Text(
+                    text = "▶ Run Now",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+
+            Button(
+                onClick = onEditInBuilderClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = topic.pillAccent,
+                    contentColor = IfxBlack
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
+                modifier = Modifier.weight(1.05f)
+            ) {
+                Text(
+                    text = "Builder  →",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Background AlarmManager 10-second live test trigger (ideal for offline / minimized app testing)
+        Surface(
+            onClick = onScheduleDemoIn10sClick,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = topic.pillAccent,
-                contentColor = IfxBlack
-            ),
-            contentPadding = PaddingValues(vertical = 15.dp),
+            color = DetailFlowCardBg,
+            border = BorderStroke(1.2.dp, DetailFlowCardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp)
+                .height(46.dp)
         ) {
-            Text(
-                text = if (spark.isOfficial) "Open in Builder  →" else "Edit in Builder  →",
-                fontFamily = Inter,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.5.sp
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "⏱ Fire in 10s (Background Alarm Test)",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = DetailBodyText
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(18.dp))

@@ -2078,10 +2078,12 @@ private fun IfxDetailedNodeSheet(
                             }
 
                             SparkParamType.DURATION -> {
-                                val (initialNum, initialUnit) = splitDuration(param.value)
-                                var numText by remember(param.key, param.value) { mutableStateOf(initialNum) }
-                                var unitText by remember(param.key, param.value) { mutableStateOf(initialUnit) }
-                                var unitMenuOpen by remember(param.key) { mutableStateOf(false) }
+                                val (initialNum, initialUnit) = remember(node.id, param.key) {
+                                    splitDuration(param.value)
+                                }
+                                var numText by remember(node.id, param.key) { mutableStateOf(initialNum) }
+                                var unitText by remember(node.id, param.key) { mutableStateOf(initialUnit) }
+                                var unitMenuOpen by remember(node.id, param.key) { mutableStateOf(false) }
                                 val unitOptions = listOf("min", "min before", "hours before", "days before")
                                 val numInt = numText.toIntOrNull() ?: 0
                                 val isNumInvalid = numInt <= 0
@@ -2107,7 +2109,6 @@ private fun IfxDetailedNodeSheet(
                                                 val formatted = if (digitsOnly.isBlank()) "" else "$digitsOnly $unitText"
                                                 onUpdateParam(param.key, formatted)
                                             },
-                                            placeholder = { Text("15", fontFamily = Inter) },
                                             isError = isNumInvalid,
                                             supportingText = if (isNumInvalid) {
                                                 { Text("Numbers > 0 only", fontFamily = Inter) }
@@ -2160,8 +2161,8 @@ private fun IfxDetailedNodeSheet(
                                                         onClick = {
                                                             unitMenuOpen = false
                                                             unitText = u
-                                                            val safeNum = numText.ifBlank { "1" }
-                                                            onUpdateParam(param.key, "$safeNum $u")
+                                                            val formatted = if (numText.isBlank()) "" else "$numText $u"
+                                                            onUpdateParam(param.key, formatted)
                                                         }
                                                     )
                                                 }
@@ -2578,8 +2579,10 @@ private fun looksLikeGibberish(text: String): Boolean {
 }
 
 private fun splitDuration(value: String): Pair<String, String> {
-    val match = Regex("""^(\d{1,3})\s*(.*)$""").find(value.trim()) ?: return "15" to "min before"
-    val num = match.groupValues[1].ifBlank { "15" }
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return "" to "min before"
+    val match = Regex("""^(\d{0,3})\s*(.*)$""").find(trimmed) ?: return "" to "min before"
+    val num = match.groupValues[1]
     val rawUnit = match.groupValues[2].trim().lowercase(Locale.ENGLISH)
     val unit = when {
         rawUnit.startsWith("day") -> "days before"

@@ -87,10 +87,10 @@ object AppTourCatalog {
         ),
         AppTourStep(
             index = 3,
-            targetTab = HomeNavTab.HISTORY,
-            category = "HISTORY",
-            title = "Track runs & customize",
-            description = "Inspect every Spark execution trace in History, and tap your avatar at the top-left anytime for profile, permissions, or settings."
+            targetTab = HomeNavTab.PROFILE,
+            category = "PROFILE & HISTORY",
+            title = "Run history & profile",
+            description = "Inspect every Spark execution in your integrated Run History, customize your avatar, or replay this tour anytime from Profile."
         )
     )
 }
@@ -255,7 +255,7 @@ fun AppTourInviteDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TourStopPill(number = "3", label = "Notebook", isLime = true)
-                        TourStopPill(number = "4", label = "History", isLime = false)
+                        TourStopPill(number = "4", label = "Profile", isLime = false)
                     }
                 }
 
@@ -329,7 +329,7 @@ fun AppTourInviteDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Replay it anytime from Settings.",
+                    text = "Replay it anytime from Profile.",
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.5.sp,

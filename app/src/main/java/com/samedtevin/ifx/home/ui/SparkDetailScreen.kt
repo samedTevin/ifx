@@ -54,8 +54,6 @@ import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
-import java.text.NumberFormat
-import java.util.Locale
 
 private val DetailCanvasBg = Color(0xFF0A0A0C)
 private val DetailFlowCardBg = Color(0xFF1A1B1F)
@@ -85,13 +83,9 @@ fun SparkDetailScreen(
     val topic = spark.topic
     BackHandler(onBack = onBackClick)
 
-    val formattedCount = remember(spark.activeUsersCount, spark.totalRunsCount, spark.enabled, spark.isOfficial) {
-        if (spark.isOfficial) {
-            NumberFormat.getIntegerInstance(Locale.US).format(spark.activeUsersCount)
-        } else {
-            val runs = spark.totalRunsCount
-            if (runs == 1) "1 run" else "$runs runs"
-        }
+    val formattedCount = remember(spark.totalRunsCount) {
+        val runs = spark.totalRunsCount
+        if (runs == 1) "1 run" else "$runs runs"
     }
 
     Column(

@@ -69,6 +69,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +112,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.data.local.IfxLocalRepository
+import com.samedtevin.ifx.data.local.NotebookEntry
+import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.data.local.RunExecutionStatus
+import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.data.local.formatDurationShort
+import com.samedtevin.ifx.data.local.formatRelativeTime
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -215,10 +223,9 @@ data class SparkNotificationItem(
 
 enum class HomeNavTab(val label: String) {
     HOME("Home"),
-    PROJECTS("Projects"),
     BUILDER("Builder"),
     NOTEBOOK("Notebook"),
-    HISTORY("History")
+    PROFILE("Profile")
 }
 
 enum class SparkCategory(
@@ -243,7 +250,9 @@ private fun filterSparksByCategory(
         val featuredIds = setOf("deadline_email", "morning_briefing", "routine_reminder", "focus_session")
         sparks.filter { !it.isOfficial || it.id in featuredIds }
     }
-    SparkCategory.MOST_POPULAR -> sparks.sortedByDescending { it.activeUsersCount }
+    SparkCategory.MOST_POPULAR -> sparks.sortedWith(
+        compareByDescending<SparkRoutineItem> { it.totalRunsCount }.thenByDescending { it.enabled }
+    )
     SparkCategory.HEALTHY -> sparks.filter {
         it.topic == SparkTopic.ROUTINE || it.topic == SparkTopic.NIGHT || it.topic == SparkTopic.FOCUS
     }
@@ -265,15 +274,16 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         id = "deadline_email",
         title = "Deadline Email",
         subtitle = "deadline · 1 day before",
-        enabled = true,
-        runsToday = 3,
+        enabled = false,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_mail,
         secondaryIconRes = R.drawable.ic_tile_cal,
         topic = SparkTopic.EMAIL,
         primaryIcon = SparkIconKind.MAIL_DEADLINE,
         actionIcon = SparkIconKind.CALENDAR_EVENT,
         isOfficial = true,
-        activeUsersCount = 1428,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Watches your inbox for deadline emails and saves them to Calendar and Notebook automatically.",
         triggerTitle = "Email arrives containing deadline",
         triggerTemplate = "Email arrives containing \"{keyword}\"",
@@ -306,15 +316,16 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         id = "morning_briefing",
         title = "Morning Briefing",
         subtitle = "08:00 AM · Weekdays",
-        enabled = true,
-        runsToday = 1,
+        enabled = false,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_bell,
         secondaryIconRes = R.drawable.ic_tile_cal,
         topic = SparkTopic.SCHEDULE,
         primaryIcon = SparkIconKind.SUN_BRIEFING,
         actionIcon = SparkIconKind.LIST_BRIEF,
         isOfficial = true,
-        activeUsersCount = 2914,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Sends one short briefing notification with your upcoming events and priorities.",
         triggerTitle = "Clock hits 08:00 AM",
         triggerTemplate = "Clock hits {time} ({repeat})",
@@ -344,15 +355,16 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         id = "routine_reminder",
         title = "Routine Reminder",
         subtitle = "10:00 AM · Go to school",
-        enabled = true,
-        runsToday = 1,
+        enabled = false,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_bell,
         secondaryIconRes = R.drawable.ic_tile_notebook,
         topic = SparkTopic.ROUTINE,
         primaryIcon = SparkIconKind.CLOCK_TRIGGER,
         actionIcon = SparkIconKind.HABIT_ROUTINE,
         isOfficial = true,
-        activeUsersCount = 3650,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Nudges you on schedule for any daily habit — switch the time or activity anytime.",
         triggerTitle = "Clock hits 10:00 AM",
         triggerTemplate = "Clock hits {time}",
@@ -383,14 +395,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Focus Session",
         subtitle = "02:00 PM · 45 min · Deep Work",
         enabled = false,
-        runsToday = 1,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_cal,
         secondaryIconRes = R.drawable.ic_tile_bell,
         topic = SparkTopic.FOCUS,
         primaryIcon = SparkIconKind.FOCUS_TIMER,
         actionIcon = SparkIconKind.SILENT_DND,
         isOfficial = true,
-        activeUsersCount = 1892,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Starts a distraction-free block at your preferred time and notifies you when it ends.",
         triggerTitle = "Clock hits 02:00 PM",
         triggerTemplate = "Clock hits {time}",
@@ -429,14 +442,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Meeting Heads-Up",
         subtitle = "15 min before · Primary",
         enabled = false,
-        runsToday = 2,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_cal,
         secondaryIconRes = R.drawable.ic_tile_notebook,
         topic = SparkTopic.SCHEDULE,
         primaryIcon = SparkIconKind.CALENDAR_EVENT,
         actionIcon = SparkIconKind.VIDEO_MEET,
         isOfficial = true,
-        activeUsersCount = 1105,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Alerts you before Calendar events start and opens a quick note to capture takeaways.",
         triggerTitle = "Calendar event starts in 15 min",
         triggerTemplate = "{calendar} event starts {lead_time}",
@@ -467,14 +481,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Weekly Review",
         subtitle = "Sunday · 07:00 PM",
         enabled = false,
-        runsToday = 1,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_notebook,
         secondaryIconRes = R.drawable.ic_tile_bell,
         topic = SparkTopic.REVIEW,
         primaryIcon = SparkIconKind.WEEKLY_CHART,
         actionIcon = SparkIconKind.TROPHY_STAR,
         isOfficial = true,
-        activeUsersCount = 946,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Compiles your completed tasks and saves a clean weekly summary in your Notebook.",
         triggerTitle = "Every Sunday at 07:00 PM",
         triggerTemplate = "Every {day} at {time}",
@@ -505,14 +520,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Night Wind-Down",
         subtitle = "11:00 PM · Prepare for sleep",
         enabled = false,
-        runsToday = 1,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_bell,
         secondaryIconRes = R.drawable.ic_tile_notebook,
         topic = SparkTopic.NIGHT,
         primaryIcon = SparkIconKind.MOON_SLEEP,
         actionIcon = SparkIconKind.BED_REST,
         isOfficial = true,
-        activeUsersCount = 2318,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Reminds you to wind down on time so tomorrow starts rested and organized.",
         triggerTitle = "Clock hits 11:00 PM",
         triggerTemplate = "Clock hits {time}",
@@ -543,14 +559,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Receipt Tracker",
         subtitle = "receipt · Expenses",
         enabled = false,
-        runsToday = 1,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_mail,
         secondaryIconRes = R.drawable.ic_tile_notebook,
         topic = SparkTopic.FINANCE,
         primaryIcon = SparkIconKind.RECEIPT_DOC,
         actionIcon = SparkIconKind.WALLET_VAULT,
         isOfficial = true,
-        activeUsersCount = 784,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Catches purchase confirmations in your inbox and logs them neatly in your Notebook.",
         triggerTitle = "Email arrives containing receipt",
         triggerTemplate = "Email arrives containing \"{keyword}\"",
@@ -581,14 +598,15 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
         title = "Bill Due Alert",
         subtitle = "bill due · 2 days before",
         enabled = false,
-        runsToday = 1,
+        runsToday = 0,
         iconRes = R.drawable.ic_tile_cal,
         secondaryIconRes = R.drawable.ic_tile_bell,
         topic = SparkTopic.FINANCE,
         primaryIcon = SparkIconKind.WALLET_VAULT,
         actionIcon = SparkIconKind.BELL_ALERT,
         isOfficial = true,
-        activeUsersCount = 1265,
+        activeUsersCount = 0,
+        totalRunsCount = 0,
         about = "Spots upcoming bills in your inbox and reminds you before the due date.",
         triggerTitle = "Email arrives containing bill due",
         triggerTemplate = "Email arrives containing \"{keyword}\"",
@@ -614,35 +632,7 @@ private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
     )
 )
 
-private fun defaultNotifications(): List<SparkNotificationItem> = listOf(
-    SparkNotificationItem(
-        id = "notif_1",
-        sparkTitle = "Deadline Email",
-        message = "Added 'Q4 Design Review' (due Friday 5:00 PM) to Calendar and Notebook.",
-        timestamp = "12m ago",
-        isRead = false,
-        iconRes = R.drawable.ic_tile_mail,
-        iconKind = SparkIconKind.MAIL_DEADLINE
-    ),
-    SparkNotificationItem(
-        id = "notif_2",
-        sparkTitle = "Morning Briefing",
-        message = "Sent your 8:00 AM daily agenda with 3 priority items.",
-        timestamp = "2h ago",
-        isRead = false,
-        iconRes = R.drawable.ic_tile_bell,
-        iconKind = SparkIconKind.SUN_BRIEFING
-    ),
-    SparkNotificationItem(
-        id = "notif_3",
-        sparkTitle = "Weekly Review",
-        message = "Saved 9 completed items into your Sunday review note.",
-        timestamp = "Yesterday",
-        isRead = true,
-        iconRes = R.drawable.ic_tile_notebook,
-        iconKind = SparkIconKind.WEEKLY_CHART
-    )
-)
+private fun defaultNotifications(): List<SparkNotificationItem> = emptyList()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -660,9 +650,18 @@ fun HomeScreen(
 
     val isGuest = account == null || account.provider.equals("Guest", ignoreCase = true)
 
-    // Two-state home flow: State 1 = Empty State, State 2 = Specialized Sparks State
+    // Offline-first SQLite repository (persists Sparks, Notebook notes, and Run History locally)
+    val localRepo = remember(context) { IfxLocalRepository.getInstance(context) }
+    val persistedSparks by localRepo.sparks.collectAsState()
+    val persistedNotes by localRepo.notes.collectAsState()
+    val persistedRunHistory by localRepo.runHistory.collectAsState()
+    val isLocalDbLoaded by localRepo.isLoaded.collectAsState()
+
+    // Fallback to starter Sparks while SQLite initializes on first frame (~2ms)
+    val sparks = if (isLocalDbLoaded) persistedSparks else remember { defaultPreferenceSparks() }
+
+    // Two-state home flow: State 1 = Empty State, State 2 = Specialized Sparks State (persisted in DataStore)
     var isEmptyState by rememberSaveable { mutableStateOf(initialEmptyState) }
-    var sparks by rememberSaveable { mutableStateOf(defaultPreferenceSparks()) }
     var selectedSparkId by rememberSaveable { mutableStateOf<String?>("deadline_email") }
     var detailSparkId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingSparkId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -686,8 +685,19 @@ fun HomeScreen(
     var tourStepIndex by rememberSaveable { mutableIntStateOf(0) }
     var wasEmptyBeforeTour by rememberSaveable { mutableStateOf(initialEmptyState) }
 
+    fun updateEmptyState(targetEmpty: Boolean) {
+        isEmptyState = targetEmpty
+        coroutineScope.launch {
+            UserPreferencesDataStore.setHomeEmptyState(context, targetEmpty)
+        }
+    }
+
     LaunchedEffect(Unit) {
+        localRepo.ensureInitialized { defaultPreferenceSparks() }
         val prefs = UserPreferencesDataStore.readPreferences(context)
+        if (prefs.homeEmptyState != null) {
+            isEmptyState = prefs.homeEmptyState
+        }
         if (!prefs.hasSeenAppTour) {
             showTourInviteDialog = true
         }
@@ -758,26 +768,11 @@ fun HomeScreen(
     val unreadNotificationsCount = notifications.count { !it.isRead }
 
     fun toggleSparkEnabled(sparkId: String, targetEnabled: Boolean) {
-        sparks = sparks.map { item ->
-            if (item.id == sparkId && item.enabled != targetEnabled) {
-                val updatedUsers = if (item.isOfficial) {
-                    (item.activeUsersCount + if (targetEnabled) 1 else -1).coerceAtLeast(0)
-                } else {
-                    item.activeUsersCount
-                }
-                val updatedRuns = if (!item.isOfficial && targetEnabled) {
-                    item.totalRunsCount + 1
-                } else {
-                    item.totalRunsCount
-                }
-                item.copy(
-                    enabled = targetEnabled,
-                    activeUsersCount = updatedUsers,
-                    totalRunsCount = updatedRuns
-                )
-            } else {
-                item
-            }
+        val current = sparks.firstOrNull { it.id == sparkId } ?: return
+        if (current.enabled == targetEnabled) return
+        val updated = current.copy(enabled = targetEnabled)
+        coroutineScope.launch {
+            localRepo.upsertSpark(updated)
         }
     }
 
@@ -799,11 +794,11 @@ fun HomeScreen(
                 title = cleanPrompt.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() },
                 subtitle = "Custom Spark · by You",
                 enabled = true,
-                runsToday = 1,
+                runsToday = 0,
                 iconRes = iconForPrompt,
                 secondaryIconRes = R.drawable.ic_tile_notebook,
                 isOfficial = false,
-                totalRunsCount = 1,
+                totalRunsCount = 0,
                 about = "Created by you: \"$cleanPrompt\". Open in Builder anytime to edit every step.",
                 triggerTitle = "When \"$cleanPrompt\" triggers",
                 actions = listOf(
@@ -812,7 +807,9 @@ fun HomeScreen(
                 ),
                 sparkCode = "USR-${(1000..9999).random()}"
             )
-            sparks = listOf(newSpark) + sparks
+            coroutineScope.launch {
+                localRepo.upsertSpark(newSpark)
+            }
             selectedSparkId = newId
             notifications = listOf(
                 SparkNotificationItem(
@@ -828,7 +825,7 @@ fun HomeScreen(
             toggleSparkEnabled(preferredSparkId, true)
             selectedSparkId = preferredSparkId
         }
-        isEmptyState = false
+        updateEmptyState(false)
     }
 
     Box(
@@ -883,21 +880,23 @@ fun HomeScreen(
                         },
                         onCreateWithAiClick = { showAiCreatorSheet = true },
                         onSaveSpark = { updated ->
-                            sparks = sparks.map { item ->
-                                if (item.id == updated.id) updated else item
+                            coroutineScope.launch {
+                                localRepo.upsertSpark(updated)
                             }
                             selectedSparkId = updated.id
                             editingSparkId = updated.id
                         },
                         onDeleteSpark = { target ->
                             val remaining = sparks.filterNot { it.id == target.id }
-                            sparks = remaining
+                            coroutineScope.launch {
+                                localRepo.deleteSpark(target.id)
+                            }
                             editingSparkId = remaining.firstOrNull()?.id
                             if (selectedSparkId == target.id) {
                                 selectedSparkId = remaining.firstOrNull()?.id
                             }
                             if (remaining.isEmpty()) {
-                                isEmptyState = true
+                                updateEmptyState(true)
                                 selectedTab = HomeNavTab.HOME
                             }
                         },
@@ -905,6 +904,11 @@ fun HomeScreen(
                             editingSparkId = null
                             selectedTab = HomeNavTab.HOME
                             detailSparkId = target.id
+                        },
+                        onRecordDryRun = { entry ->
+                            coroutineScope.launch {
+                                localRepo.recordRun(entry)
+                            }
                         }
                     )
                 } else {
@@ -929,7 +933,13 @@ fun HomeScreen(
                             photoUri = customPhotoUri,
                             studioAvatarIndex = studioAvatarIndex,
                             initialsPlaceholder = currentInitials.ifBlank { "AM" },
-                            onClick = { showProfileSheet = true }
+                            onClick = {
+                                if (selectedTab == HomeNavTab.PROFILE) {
+                                    showProfileSheet = true
+                                } else {
+                                    selectedTab = HomeNavTab.PROFILE
+                                }
+                            }
                         )
 
                         NotificationBellButton(
@@ -1056,11 +1066,6 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            HomeNavTab.PROJECTS -> {
-                                ProjectsTabSection(
-                                    onCreateSparkClick = { showSparkBuilderSheet = true }
-                                )
-                            }
                             HomeNavTab.BUILDER -> {
                                 val sparkBeingEdited = editingSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
                                 BuilderTabSection(
@@ -1070,8 +1075,8 @@ fun HomeScreen(
                                         editingSparkId = chosen.id
                                     },
                                     onSaveSpark = { updated ->
-                                        sparks = sparks.map { item ->
-                                            if (item.id == updated.id) updated else item
+                                        coroutineScope.launch {
+                                            localRepo.upsertSpark(updated)
                                         }
                                         selectedSparkId = updated.id
                                         editingSparkId = null
@@ -1080,13 +1085,15 @@ fun HomeScreen(
                                     },
                                     onDeleteSpark = { target ->
                                         val remaining = sparks.filterNot { it.id == target.id }
-                                        sparks = remaining
+                                        coroutineScope.launch {
+                                            localRepo.deleteSpark(target.id)
+                                        }
                                         editingSparkId = null
                                         if (selectedSparkId == target.id) {
                                             selectedSparkId = remaining.firstOrNull()?.id
                                         }
                                         if (remaining.isEmpty()) {
-                                            isEmptyState = true
+                                            updateEmptyState(true)
                                         }
                                         selectedTab = HomeNavTab.HOME
                                     },
@@ -1095,14 +1102,76 @@ fun HomeScreen(
                                         selectedTab = HomeNavTab.HOME
                                         detailSparkId = target.id
                                     },
-                                    onOpenBuilderClick = { showSparkBuilderSheet = true }
+                                    onOpenBuilderClick = { showSparkBuilderSheet = true },
+                                    onRecordDryRun = { entry ->
+                                        coroutineScope.launch {
+                                            localRepo.recordRun(entry)
+                                        }
+                                    }
                                 )
                             }
                             HomeNavTab.NOTEBOOK -> {
-                                NotebookTabSection()
+                                NotebookTabSection(
+                                    notes = persistedNotes,
+                                    onSaveNote = { entry ->
+                                        coroutineScope.launch {
+                                            localRepo.saveNote(entry)
+                                        }
+                                        Toast.makeText(context, "Saved offline to Notebook", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onTogglePin = { noteId ->
+                                        coroutineScope.launch {
+                                            localRepo.togglePinNote(noteId)
+                                        }
+                                    },
+                                    onDeleteNote = { noteId ->
+                                        coroutineScope.launch {
+                                            localRepo.deleteNote(noteId)
+                                        }
+                                        Toast.makeText(context, "Note deleted", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
                             }
-                            HomeNavTab.HISTORY -> {
-                                HistoryTabSection()
+                            HomeNavTab.PROFILE -> {
+                                ProfileTabSection(
+                                    displayName = customDisplayName,
+                                    email = if (isGuest) "Local guest profile" else account.email,
+                                    provider = if (isGuest) "Guest" else account.provider,
+                                    initials = currentInitials.ifBlank { "AM" },
+                                    photoUri = customPhotoUri,
+                                    studioAvatarIndex = studioAvatarIndex,
+                                    isEmptyState = isEmptyState,
+                                    isGuest = isGuest,
+                                    sparks = sparks,
+                                    notesCount = persistedNotes.size,
+                                    runHistory = persistedRunHistory,
+                                    onPickFromGallery = { photoPickerLauncher.launch("image/*") },
+                                    onEditProfileClick = { showProfileSheet = true },
+                                    onToggleEmptyState = { targetEmpty ->
+                                        updateEmptyState(targetEmpty)
+                                    },
+                                    onReplayAppTour = {
+                                        wasEmptyBeforeTour = isEmptyState
+                                        tourStepIndex = 0
+                                        isTourActive = true
+                                        coroutineScope.launch {
+                                            UserPreferencesDataStore.resetAppTour(context)
+                                        }
+                                    },
+                                    onOpenSparkDetail = { spark ->
+                                        selectedSparkId = spark.id
+                                        detailSparkId = spark.id
+                                    },
+                                    onClearRunHistory = {
+                                        coroutineScope.launch {
+                                            localRepo.clearRunHistory()
+                                        }
+                                        Toast.makeText(context, "Run history cleared", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onSwitchAccountClick = onSwitchAccountClick,
+                                    onLogoutClick = onLogoutClick,
+                                    onSignInClick = onSignInClick
+                                )
                             }
                         }
                     }
@@ -1179,10 +1248,12 @@ fun HomeScreen(
         AiSparkCreatorSheet(
             onDismiss = { showAiCreatorSheet = false },
             onSparkGenerated = { generated ->
-                sparks = listOf(generated) + sparks
+                coroutineScope.launch {
+                    localRepo.upsertSpark(generated)
+                }
                 selectedSparkId = generated.id
                 editingSparkId = generated.id
-                isEmptyState = false
+                updateEmptyState(false)
                 showAiCreatorSheet = false
                 detailSparkId = null
                 selectedTab = HomeNavTab.BUILDER
@@ -1235,9 +1306,6 @@ fun HomeScreen(
             },
             onClearAll = {
                 notifications = emptyList()
-            },
-            onRestoreSampleNotifications = {
-                notifications = defaultNotifications()
             }
         )
     }
@@ -1293,7 +1361,7 @@ fun HomeScreen(
                 }
             },
             onToggleEmptyState = { targetEmpty ->
-                isEmptyState = targetEmpty
+                updateEmptyState(targetEmpty)
                 showProfileSheet = false
             },
             onReplayAppTour = {
@@ -1334,31 +1402,35 @@ fun HomeScreen(
                     title = cleanTitle,
                     subtitle = cleanSub,
                     enabled = true,
-                    runsToday = 1,
+                    runsToday = 0,
                     iconRes = chosenIconRes,
                     secondaryIconRes = R.drawable.ic_tile_notebook,
                     isOfficial = false,
-                    totalRunsCount = 1,
+                    totalRunsCount = 0,
                     about = "$cleanTitle — $cleanSub. Open in Builder anytime to edit the full flowchart.",
                     triggerTitle = "Trigger for $cleanTitle",
                     actions = listOf(cleanSub),
                     sparkCode = "USR-${(1000..9999).random()}"
                 )
-                sparks = listOf(created) + sparks
+                coroutineScope.launch {
+                    localRepo.upsertSpark(created)
+                }
                 selectedSparkId = newId
-                isEmptyState = false
+                updateEmptyState(false)
                 showSparkBuilderSheet = false
                 Toast.makeText(context, "Added \"$title\"", Toast.LENGTH_SHORT).show()
             },
             onResetToEmptyState = {
-                isEmptyState = true
+                updateEmptyState(true)
                 showSparkBuilderSheet = false
             },
             onRestoreDefaults = {
-                sparks = defaultPreferenceSparks()
+                coroutineScope.launch {
+                    localRepo.restoreDefaultSparks(defaultPreferenceSparks())
+                }
                 selectedSparkId = "deadline_email"
                 geminiSuggestionAdded = false
-                isEmptyState = false
+                updateEmptyState(false)
                 showSparkBuilderSheet = false
             }
         )
@@ -1960,11 +2032,10 @@ private fun HomeSpecializedSparksSection(
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                sparks.forEachIndexed { index, spark ->
+                sparks.forEach { spark ->
                     val isSelected = spark.id == selectedSparkId
                     Spark3DCard(
                         spark = spark,
-                        cardIndex = index,
                         isSelected = isSelected,
                         onClick = { onSparkClick(spark) },
                         onToggle = { enabled -> onSparkToggle(spark, enabled) }
@@ -1975,15 +2046,9 @@ private fun HomeSpecializedSparksSection(
     }
 }
 
-private enum class HomeCardVisualTone {
-    LIME,
-    DARK,
-    LIGHT
-}
-
 /**
- * Editorial High-Contrast IFX Spark Card:
- * - Alternating bold Electric Lime, Deep Ink Black, and Crisp White card surfaces.
+ * Editorial IFX Spark Card matched to each Spark's Detail Page topic palette (`spark.topic`):
+ * - Uses `spark.topic.heroBg`, `heroContent`, and `heroSubtle` so Home & Detail colors match seamlessly.
  * - Top row: Overlapping horizontal circular service icons + bold `N STEPS` capsule pill.
  * - Middle: ExtraBold title + concise 2-3 line summary.
  * - Bottom: Stacked `USED` / `RUNS` live counter with formatted number + wide tactile `Active`/`Start` pill.
@@ -1991,57 +2056,34 @@ private enum class HomeCardVisualTone {
 @Composable
 private fun Spark3DCard(
     spark: SparkRoutineItem,
-    cardIndex: Int,
     isSelected: Boolean,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardTone = when {
-        spark.topic == SparkTopic.NIGHT -> HomeCardVisualTone.DARK
-        cardIndex % 3 == 0 -> HomeCardVisualTone.LIME
-        cardIndex % 3 == 1 -> HomeCardVisualTone.DARK
-        else -> HomeCardVisualTone.LIGHT
-    }
-    val isDarkCard = cardTone == HomeCardVisualTone.DARK
+    val topic = spark.topic
+    val isDarkCard = topic == SparkTopic.NIGHT
 
-    val cardBg = when (cardTone) {
-        HomeCardVisualTone.LIME -> IfxLime
-        HomeCardVisualTone.DARK -> IfxBlack
-        HomeCardVisualTone.LIGHT -> Color.White
-    }
-    val titleColor = if (isDarkCard) Color.White else IfxBlack
-    val descColor = when (cardTone) {
-        HomeCardVisualTone.LIME -> IfxBlack.copy(alpha = 0.78f)
-        HomeCardVisualTone.DARK -> Color(0xFFB5BAC4)
-        HomeCardVisualTone.LIGHT -> Color(0xFF4B525E)
-    }
-    val microLabelColor = when (cardTone) {
-        HomeCardVisualTone.LIME -> IfxBlack.copy(alpha = 0.65f)
-        HomeCardVisualTone.DARK -> Color(0xFF8C93A0)
-        HomeCardVisualTone.LIGHT -> Color(0xFF686D76)
-    }
-    val badgeBg = when (cardTone) {
-        HomeCardVisualTone.LIME -> Color.White
-        HomeCardVisualTone.DARK -> IfxLime
-        HomeCardVisualTone.LIGHT -> IfxLime
-    }
+    val cardBg = topic.heroBg
+    val titleColor = topic.heroContent
+    val descColor = topic.heroSubtle
+    val microLabelColor = topic.heroSubtle.copy(alpha = 0.78f)
+    val badgeBg = if (isDarkCard) IfxLime else Color.White
     val stepsBg = if (isDarkCard) IfxLime else IfxBlack
-    val stepsText = if (isDarkCard) IfxBlack else IfxLime
+    val stepsText = if (isDarkCard) IfxBlack else topic.tileIcon
 
     val cardBorderColor by animateColorAsState(
         targetValue = when {
-            cardTone == HomeCardVisualTone.LIGHT && isSelected -> IfxBlack
-            cardTone == HomeCardVisualTone.LIGHT -> IfxBlack.copy(alpha = 0.85f)
             isSelected && isDarkCard -> IfxLime
             isSelected -> IfxBlack
-            else -> Color.Transparent
+            isDarkCard -> Color.White.copy(alpha = 0.16f)
+            else -> IfxBlack.copy(alpha = 0.12f)
         },
         animationSpec = tween(durationMillis = 200),
         label = "sparkCardBorderColor"
     )
     val cardElevation by animateDpAsState(
-        targetValue = if (isSelected) 8.dp else 3.dp,
+        targetValue = if (isSelected) 10.dp else 4.dp,
         animationSpec = tween(durationMillis = 200),
         label = "sparkCardElevation"
     )
@@ -2060,8 +2102,8 @@ private fun Spark3DCard(
         list
     }
 
-    val counterLabel = if (spark.isOfficial) "USED" else "RUNS"
-    val rawCounter = if (spark.isOfficial) spark.activeUsersCount else spark.totalRunsCount
+    val counterLabel = "RUNS"
+    val rawCounter = spark.totalRunsCount
     val formattedCounter = remember(rawCounter) {
         NumberFormat.getIntegerInstance(Locale.US).format(rawCounter)
     }
@@ -2071,14 +2113,10 @@ private fun Spark3DCard(
         shape = RoundedCornerShape(28.dp),
         color = cardBg,
         shadowElevation = cardElevation,
-        border = if (cardBorderColor != Color.Transparent) {
-            BorderStroke(
-                width = if (isSelected) 1.8.dp else 1.3.dp,
-                color = cardBorderColor
-            )
-        } else {
-            null
-        },
+        border = BorderStroke(
+            width = if (isSelected) 1.8.dp else 1.2.dp,
+            color = cardBorderColor
+        ),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -2642,22 +2680,6 @@ private fun BottomNavIcon(
                     style = Stroke(width = stroke, join = StrokeJoin.Round)
                 )
             }
-            HomeNavTab.PROJECTS -> {
-                val folderPath = Path().apply {
-                    moveTo(w * 0.10f, h * 0.24f)
-                    lineTo(w * 0.40f, h * 0.24f)
-                    lineTo(w * 0.48f, h * 0.36f)
-                    lineTo(w * 0.90f, h * 0.36f)
-                    lineTo(w * 0.90f, h * 0.84f)
-                    lineTo(w * 0.10f, h * 0.84f)
-                    close()
-                }
-                drawPath(
-                    path = folderPath,
-                    color = tint,
-                    style = Stroke(width = stroke, join = StrokeJoin.Round)
-                )
-            }
             HomeNavTab.BUILDER -> {
                 drawRoundRect(
                     color = tint,
@@ -2714,30 +2736,692 @@ private fun BottomNavIcon(
                     cap = StrokeCap.Round
                 )
             }
-            HomeNavTab.HISTORY -> {
-                drawArc(
+            HomeNavTab.PROFILE -> {
+                // Minimal architectural user head + arched shoulders
+                drawCircle(
                     color = tint,
-                    startAngle = -60f,
-                    sweepAngle = 300f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.12f, h * 0.12f),
-                    size = Size(w * 0.76f, h * 0.76f),
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    radius = w * 0.19f,
+                    center = Offset(w * 0.50f, h * 0.31f),
+                    style = Stroke(width = stroke)
                 )
-                drawLine(
+                val shoulders = Path().apply {
+                    moveTo(w * 0.16f, h * 0.86f)
+                    cubicTo(
+                        w * 0.18f, h * 0.58f,
+                        w * 0.82f, h * 0.58f,
+                        w * 0.84f, h * 0.86f
+                    )
+                }
+                drawPath(
+                    path = shoulders,
                     color = tint,
-                    start = Offset(w * 0.50f, h * 0.50f),
-                    end = Offset(w * 0.50f, h * 0.30f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
+                    style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.50f, h * 0.50f),
-                    end = Offset(w * 0.66f, h * 0.58f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
+            }
+        }
+    }
+}
+
+private enum class RunHistoryFilter(val label: String) {
+    ALL("All"),
+    LIVE("Live"),
+    DRY_RUN("Dry-Run")
+}
+
+/**
+ * First-class Profile Tab integrating:
+ * 1. User identity hero card with live Spark, Notes & Run History metrics.
+ * 2. Real SQLite-backed Spark Run History with filter chips, Clear action, and interactive Run Trace Sheet.
+ * 3. Account preferences (Home layout toggle, Replay Quick Tour, Switch Account / Log out).
+ */
+@Composable
+private fun ProfileTabSection(
+    displayName: String,
+    email: String,
+    provider: String,
+    initials: String,
+    photoUri: String?,
+    studioAvatarIndex: Int,
+    isEmptyState: Boolean,
+    isGuest: Boolean,
+    sparks: List<SparkRoutineItem>,
+    notesCount: Int,
+    runHistory: List<RunHistoryEntry>,
+    onPickFromGallery: () -> Unit,
+    onEditProfileClick: () -> Unit,
+    onToggleEmptyState: (Boolean) -> Unit,
+    onReplayAppTour: () -> Unit,
+    onOpenSparkDetail: (SparkRoutineItem) -> Unit,
+    onClearRunHistory: () -> Unit,
+    onSwitchAccountClick: () -> Unit,
+    onLogoutClick: () -> Unit,
+    onSignInClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeSparksCount = remember(sparks) { sparks.count { it.enabled } }
+    var historyFilter by rememberSaveable { mutableStateOf(RunHistoryFilter.ALL) }
+    var inspectingRun by remember { mutableStateOf<RunHistoryEntry?>(null) }
+
+    val filteredRuns = remember(runHistory, historyFilter) {
+        when (historyFilter) {
+            RunHistoryFilter.ALL -> runHistory
+            RunHistoryFilter.LIVE -> runHistory.filter { it.mode != RunExecutionMode.DRY_RUN }
+            RunHistoryFilter.DRY_RUN -> runHistory.filter { it.mode == RunExecutionMode.DRY_RUN }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column {
+            Text(
+                text = "Profile",
+                fontFamily = Inter,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 30.sp,
+                letterSpacing = (-0.8).sp,
+                color = IfxBlack
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Your account, preferences, and persisted Spark run history.",
+                fontFamily = Inter,
+                fontSize = 14.sp,
+                color = Color(0xFF525866)
+            )
+        }
+
+        // 1. Dark Identity & Activity Summary Card
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = IfxBlack,
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        ProfileAvatarButton(
+                            photoUri = photoUri,
+                            studioAvatarIndex = studioAvatarIndex,
+                            initialsPlaceholder = initials,
+                            onClick = onPickFromGallery,
+                            modifier = Modifier
+                                .size(58.dp)
+                                .border(1.5.dp, IfxLime.copy(alpha = 0.7f), CircleShape)
+                        )
+                        Surface(
+                            onClick = onPickFromGallery,
+                            shape = CircleShape,
+                            color = IfxLime,
+                            border = BorderStroke(1.8.dp, IfxBlack),
+                            modifier = Modifier.size(22.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "+",
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    color = IfxBlack
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName.ifBlank { "Alex" },
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            letterSpacing = (-0.4).sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "$email · $provider",
+                            fontFamily = Inter,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFFB3B8C2),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        onClick = onEditProfileClick,
+                        shape = CircleShape,
+                        color = IfxLime
+                    ) {
+                        Text(
+                            text = "Edit",
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp,
+                            color = IfxBlack,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ProfileMetricStat(
+                        value = "$activeSparksCount",
+                        label = "ACTIVE",
+                        valueColor = IfxLime,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileMetricStat(
+                        value = "$notesCount",
+                        label = "NOTES",
+                        valueColor = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileMetricStat(
+                        value = "${runHistory.size}",
+                        label = "RUNS",
+                        valueColor = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 2. Integrated SQLite Run History Section
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Run History",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.4).sp,
+                        color = IfxBlack
+                    )
+                    Text(
+                        text = "Tap any run to inspect its execution trace.",
+                        fontFamily = Inter,
+                        fontSize = 13.sp,
+                        color = Color(0xFF686D76)
+                    )
+                }
+
+                if (runHistory.isNotEmpty()) {
+                    Text(
+                        text = "Clear",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF686D76),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearRunHistory)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Filter Pills (`All` | `Live` | `Dry-Run`)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RunHistoryFilter.entries.forEach { filter ->
+                    val selected = historyFilter == filter
+                    Surface(
+                        onClick = { historyFilter = filter },
+                        shape = CircleShape,
+                        color = if (selected) IfxBlack else Color.White,
+                        border = BorderStroke(1.dp, if (selected) IfxBlack else Color(0xFFE0E4EA))
+                    ) {
+                        Text(
+                            text = filter.label,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = if (selected) IfxLime else IfxBlack,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (filteredRuns.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (runHistory.isEmpty()) {
+                            "No Spark runs recorded yet. Try Dry-Run in Builder or activate a Spark to log traces offline."
+                        } else {
+                            "No ${historyFilter.label.lowercase()} runs recorded yet."
+                        },
+                        fontFamily = Inter,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        color = Color(0xFF686D76),
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                filteredRuns.take(8).forEach { entry ->
+                    ProfileHistoryRunCard(
+                        entry = entry,
+                        onClick = { inspectingRun = entry }
+                    )
+                }
+            }
+        }
+
+        val selectedTrace = inspectingRun
+        if (selectedTrace != null) {
+            val linkedSpark = sparks.firstOrNull { it.id == selectedTrace.sparkId }
+            RunTraceDetailSheet(
+                entry = selectedTrace,
+                hasLinkedSpark = linkedSpark != null,
+                onDismiss = { inspectingRun = null },
+                onOpenSpark = {
+                    inspectingRun = null
+                    if (linkedSpark != null) {
+                        onOpenSparkDetail(linkedSpark)
+                    }
+                }
+            )
+        }
+
+        // 3. Preferences & Quick Actions Card
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.White,
+            border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "PREFERENCES",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.sp,
+                    color = Color(0xFF686D76)
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Home layout",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        color = IfxBlack
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFECEEF2))
+                            .padding(2.dp)
+                    ) {
+                        listOf(true to "Empty", false to "Sparks").forEach { (emptyFlag, label) ->
+                            val active = isEmptyState == emptyFlag
+                            Surface(
+                                onClick = { onToggleEmptyState(emptyFlag) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) Color.White else Color.Transparent,
+                                shadowElevation = if (active) 1.dp else 0.dp
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontFamily = Inter,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    color = if (active) IfxBlack else Color(0xFF686D76),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFFF1F3F5))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onEditProfileClick)
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Customize name & avatar",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        color = IfxBlack
+                    )
+                    Text(
+                        text = "›",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        color = Color(0xFF8C929D)
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFFF1F3F5))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onReplayAppTour)
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Replay quick tour",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        color = IfxBlack
+                    )
+                    Text(
+                        text = "›",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        color = Color(0xFF8C929D)
+                    )
+                }
+            }
+        }
+
+        // 4. Account Action Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = if (isGuest) onSignInClick else onSwitchAccountClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = IfxBlack,
+                    contentColor = Color.White
+                ),
+                shape = CircleShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+            ) {
+                Text(
+                    text = if (isGuest) "Sign in" else "Switch account",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+
+            Button(
+                onClick = onLogoutClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFFDC2626)
+                ),
+                border = BorderStroke(1.2.dp, Color(0xFFF3D1D1)),
+                shape = CircleShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+            ) {
+                Text(
+                    text = if (isGuest) "Exit guest" else "Log out",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileMetricStat(
+    value: String,
+    label: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text(
+            text = value,
+            fontFamily = Inter,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 22.sp,
+            letterSpacing = (-0.5).sp,
+            color = valueColor
+        )
+        Text(
+            text = label,
+            fontFamily = Inter,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+            color = Color(0xFF8C93A0)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RunTraceDetailSheet(
+    entry: RunHistoryEntry,
+    hasLinkedSpark: Boolean,
+    onDismiss: () -> Unit,
+    onOpenSpark: () -> Unit
+) {
+    val isFailed = entry.status == RunExecutionStatus.FAILED
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    SparkGlyphTile(
+                        iconKind = entry.iconKind,
+                        size = 42.dp,
+                        cornerRadius = 12.dp,
+                        containerColor = IfxBlack,
+                        iconTint = if (isFailed) Color(0xFFFCA5A5) else IfxLime,
+                        borderColor = Color.Transparent,
+                        borderWidth = 0.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = entry.sparkTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.3).sp,
+                            color = IfxBlack,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${entry.mode.label} · ${formatRelativeTime(entry.timestampMillis)} · ${formatDurationShort(entry.durationMs)}",
+                            fontFamily = Inter,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF686D76)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF3F4F6))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
+                }
+            }
+
+            if (entry.summary.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isFailed) Color(0xFFFEF2F2) else Color(0xFFF8F9FA),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isFailed) Color(0xFFFECACA) else Color(0xFFE5E7EB)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = entry.summary,
+                        fontFamily = Inter,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        color = if (isFailed) Color(0xFF991B1B) else Color(0xFF374151),
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (entry.stepTrace.isNotEmpty()) {
+                Text(
+                    text = "EXECUTION TRACE",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.9.sp,
+                    color = Color(0xFF686D76)
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    entry.stepTrace.forEachIndexed { index, stepLine ->
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isFailed) Color(0xFFFEE2E2) else IfxLime),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.5.sp,
+                                    color = if (isFailed) Color(0xFFB91C1C) else IfxBlack
+                                )
+                            }
+                            Text(
+                                text = stepLine,
+                                fontFamily = Inter,
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = IfxBlack,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasLinkedSpark) {
+                Button(
+                    onClick = onOpenSpark,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = IfxBlack,
+                        contentColor = IfxLime
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Open Spark  →",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp
+                    )
+                }
             }
         }
     }
@@ -2756,8 +3440,7 @@ private fun NotificationsCenterSheet(
     onDismiss: () -> Unit,
     onToggleRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
-    onClearAll: () -> Unit,
-    onRestoreSampleNotifications: () -> Unit
+    onClearAll: () -> Unit
 ) {
     var showUnreadOnly by rememberSaveable { mutableStateOf(false) }
     val unreadCount = notifications.count { !it.isRead }
@@ -2892,23 +3575,6 @@ private fun NotificationsCenterSheet(
                         color = Color(0xFF686D76),
                         textAlign = TextAlign.Center
                     )
-                    if (notifications.isEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            onClick = onRestoreSampleNotifications,
-                            shape = CircleShape,
-                            color = IfxBlack
-                        ) {
-                            Text(
-                                text = "Restore sample activity",
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
                 }
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {

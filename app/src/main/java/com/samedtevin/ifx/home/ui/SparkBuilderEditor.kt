@@ -91,6 +91,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.data.local.RunExecutionStatus
+import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -164,6 +167,7 @@ fun SparkBuilderEditor(
     onSaveSpark: (SparkRoutineItem) -> Unit,
     onDeleteSpark: (SparkRoutineItem) -> Unit,
     onBackToDetail: (SparkRoutineItem) -> Unit,
+    onRecordDryRun: (RunHistoryEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -336,6 +340,7 @@ fun SparkBuilderEditor(
 
     LaunchedEffect(isTestingFlow) {
         if (isTestingFlow) {
+            val startedAt = System.currentTimeMillis()
             testedCount = 0
             for (i in 1..nodes.size) {
                 delay(360)
@@ -344,6 +349,23 @@ fun SparkBuilderEditor(
             delay(300)
             isTestingFlow = false
             showDryRunSuccessDialog = true
+            val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(25L)
+            onRecordDryRun(
+                RunHistoryEntry(
+                    id = "run_dry_${System.currentTimeMillis()}",
+                    sparkId = spark.id,
+                    sparkTitle = spark.title,
+                    iconKind = spark.primaryIcon,
+                    mode = RunExecutionMode.DRY_RUN,
+                    status = RunExecutionStatus.PASSED,
+                    durationMs = elapsedMs,
+                    summary = "Dry-run validated ${nodes.size} step${if (nodes.size == 1) "" else "s"} with zero errors.",
+                    stepTrace = nodes.mapIndexed { idx, node ->
+                        "${idx + 1}. [${node.roleTag}] ${node.title} — validated OK"
+                    },
+                    timestampMillis = System.currentTimeMillis()
+                )
+            )
         }
     }
 
@@ -364,10 +386,27 @@ fun SparkBuilderEditor(
     val maxEdgeDistPx = with(density) { 236.dp.toPx() }
 
     fun triggerDryRun() {
+        val startedAt = System.currentTimeMillis()
         val issues = validateWorkflow()
         validationIssues = issues
         if (issues.isNotEmpty()) {
             showValidationDialog = true
+            onRecordDryRun(
+                RunHistoryEntry(
+                    id = "run_dry_err_${System.currentTimeMillis()}",
+                    sparkId = spark.id,
+                    sparkTitle = spark.title,
+                    iconKind = spark.primaryIcon,
+                    mode = RunExecutionMode.DRY_RUN,
+                    status = RunExecutionStatus.FAILED,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(12L),
+                    summary = "Blocked by ${issues.size} validation issue${if (issues.size == 1) "" else "s"}: ${issues.first().message}",
+                    stepTrace = issues.mapIndexed { idx, issue ->
+                        "${idx + 1}. [${issue.nodeLabel}] ${issue.message}"
+                    },
+                    timestampMillis = System.currentTimeMillis()
+                )
+            )
         } else {
             isTestingFlow = true
         }

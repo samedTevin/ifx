@@ -25,7 +25,8 @@ data class UserSessionPreferences(
     val cachedAuthIdToken: String? = null,
     val cachedAuthPassword: String? = null,
     val appTourSkipped: Boolean = false,
-    val appTourCompleted: Boolean = false
+    val appTourCompleted: Boolean = false,
+    val homeEmptyState: Boolean? = null
 ) {
     val hasSeenAppTour: Boolean
         get() = appTourSkipped || appTourCompleted
@@ -53,6 +54,7 @@ object UserPreferencesDataStore {
     private val CACHED_AUTH_PASSWORD = stringPreferencesKey("cached_auth_password")
     private val APP_TOUR_SKIPPED = booleanPreferencesKey("app_tour_skipped")
     private val APP_TOUR_COMPLETED = booleanPreferencesKey("app_tour_completed")
+    private val HOME_EMPTY_STATE = booleanPreferencesKey("home_empty_state")
 
     fun observePreferences(context: Context): Flow<UserSessionPreferences> {
         return context.userPreferencesDataStore.data.map { prefs ->
@@ -83,7 +85,8 @@ object UserPreferencesDataStore {
                 cachedAuthIdToken = prefs[CACHED_AUTH_ID_TOKEN],
                 cachedAuthPassword = prefs[CACHED_AUTH_PASSWORD],
                 appTourSkipped = prefs[APP_TOUR_SKIPPED] ?: false,
-                appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false
+                appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false,
+                homeEmptyState = prefs[HOME_EMPTY_STATE]
             )
         }
     }
@@ -117,6 +120,12 @@ object UserPreferencesDataStore {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[APP_TOUR_SKIPPED] = false
             prefs[APP_TOUR_COMPLETED] = false
+        }
+    }
+
+    suspend fun setHomeEmptyState(context: Context, isEmpty: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[HOME_EMPTY_STATE] = isEmpty
         }
     }
 

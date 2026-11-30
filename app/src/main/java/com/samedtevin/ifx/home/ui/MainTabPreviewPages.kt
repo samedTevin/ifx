@@ -1,9 +1,7 @@
 package com.samedtevin.ifx.home.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,126 +23,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.data.local.RunExecutionStatus
+import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.data.local.formatDurationShort
+import com.samedtevin.ifx.data.local.formatRelativeTime
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
-
-/**
- * Projects tab overview shown when the user (or Guided App Tour) visits the Projects tab.
- */
-@Composable
-fun ProjectsTabSection(
-    onCreateSparkClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "Projects",
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 30.sp,
-            letterSpacing = (-0.8).sp,
-            color = IfxBlack
-        )
-        Text(
-            text = "Group related Sparks so you can run or pause workflows together.",
-            fontFamily = Inter,
-            fontSize = 14.sp,
-            color = Color(0xFF686D76)
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        ProjectOverviewCard(
-            title = "Study & Deadlines",
-            sparksCount = "2 active Sparks",
-            detail = "Deadline Email · Weekly Review",
-            highlighted = true,
-            iconRes = R.drawable.ic_tile_mail,
-            onClick = onCreateSparkClick
-        )
-        ProjectOverviewCard(
-            title = "Daily Routine",
-            sparksCount = "2 active Sparks",
-            detail = "Morning Briefing · Routine Reminder",
-            highlighted = false,
-            iconRes = R.drawable.ic_tile_bell,
-            onClick = onCreateSparkClick
-        )
-    }
-}
-
-@Composable
-private fun ProjectOverviewCard(
-    title: String,
-    sparksCount: String,
-    detail: String,
-    highlighted: Boolean,
-    iconRes: Int,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
-        color = if (highlighted) IfxLime else Color.White,
-        border = BorderStroke(if (highlighted) 1.5.dp else 1.dp, if (highlighted) IfxBlack else Color(0xFFE4E7EC)),
-        shadowElevation = if (highlighted) 8.dp else 4.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                painter = painterResource(id = iconRes),
-                contentDescription = title,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.5.sp,
-                    color = IfxBlack
-                )
-                Text(
-                    text = detail,
-                    fontFamily = Inter,
-                    fontSize = 13.sp,
-                    color = if (highlighted) IfxBlack.copy(alpha = 0.78f) else Color(0xFF686D76)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (highlighted) IfxBlack else Color(0xFFF3F4F6))
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = sparksCount,
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = if (highlighted) IfxLime else IfxBlack
-                )
-            }
-        }
-    }
-}
 
 /**
  * Visual Builder tab:
@@ -163,6 +51,7 @@ fun BuilderTabSection(
     onDeleteSpark: (SparkRoutineItem) -> Unit,
     onBackToDetail: (SparkRoutineItem) -> Unit,
     onOpenBuilderClick: () -> Unit,
+    onRecordDryRun: (RunHistoryEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (editingSpark != null) {
@@ -174,6 +63,7 @@ fun BuilderTabSection(
             onSaveSpark = onSaveSpark,
             onDeleteSpark = onDeleteSpark,
             onBackToDetail = onBackToDetail,
+            onRecordDryRun = onRecordDryRun,
             modifier = modifier
         )
     } else {
@@ -290,183 +180,93 @@ private fun BuilderNodePreviewCard(
 }
 
 /**
- * Notebook tab overview shown when the user (or Guided App Tour) visits the Notebook tab.
+ * Persisted Run History card embedded inside the Profile tab.
  */
 @Composable
-fun NotebookTabSection(
-    modifier: Modifier = Modifier
+fun ProfileHistoryRunCard(
+    entry: RunHistoryEntry,
+    onClick: () -> Unit = {}
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "Notebook",
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 30.sp,
-            letterSpacing = (-0.8).sp,
-            color = IfxBlack
-        )
-        Text(
-            text = "Smart notes automatically saved by your Sparks.",
-            fontFamily = Inter,
-            fontSize = 14.sp,
-            color = Color(0xFF686D76)
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        NotebookEntryCard(
-            title = "Q4 Design Review Deadline",
-            source = "Saved by Deadline Email · 12m ago",
-            preview = "Deliver final onboarding screens and navigation map by Friday 5:00 PM."
-        )
-        NotebookEntryCard(
-            title = "Sunday Weekly Review",
-            source = "Saved by Weekly Review · Yesterday",
-            preview = "9 tasks completed, 3 upcoming deadlines synced to Calendar."
-        )
+    val isFailed = entry.status == RunExecutionStatus.FAILED
+    val statusBg = when (entry.status) {
+        RunExecutionStatus.PASSED -> IfxLime
+        RunExecutionStatus.FAILED -> Color(0xFFFEE2E2)
+        RunExecutionStatus.SKIPPED -> Color(0xFFF1F3F5)
     }
-}
+    val statusFg = when (entry.status) {
+        RunExecutionStatus.PASSED -> IfxBlack
+        RunExecutionStatus.FAILED -> Color(0xFFB91C1C)
+        RunExecutionStatus.SKIPPED -> Color(0xFF525866)
+    }
+    val metaText = "${formatRelativeTime(entry.timestampMillis)} · ${formatDurationShort(entry.durationMs)}"
 
-@Composable
-private fun NotebookEntryCard(
-    title: String,
-    source: String,
-    preview: String
-) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White,
-        border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
-        shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = title,
-                fontFamily = Inter,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp,
-                color = IfxBlack
-            )
-            Text(
-                text = source,
-                fontFamily = Inter,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = Color(0xFF686D76)
-            )
-            Text(
-                text = preview,
-                fontFamily = Inter,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
-                color = Color(0xFF374151)
-            )
-        }
-    }
-}
-
-/**
- * History tab overview shown when the user (or Guided App Tour) visits the History tab.
- */
-@Composable
-fun HistoryTabSection(
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "History",
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 30.sp,
-            letterSpacing = (-0.8).sp,
-            color = IfxBlack
-        )
-        Text(
-            text = "Step-by-step run traces for every Spark execution.",
-            fontFamily = Inter,
-            fontSize = 14.sp,
-            color = Color(0xFF686D76)
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        HistoryRunCard(
-            sparkName = "Deadline Email",
-            timestamp = "12m ago · 0.4s",
-            status = "PASSED"
-        )
-        HistoryRunCard(
-            sparkName = "Morning Briefing",
-            timestamp = "2h ago · 0.3s",
-            status = "PASSED"
-        )
-        HistoryRunCard(
-            sparkName = "Routine Reminder",
-            timestamp = "Today · 10:00 AM",
-            status = "PASSED"
-        )
-    }
-}
-
-@Composable
-private fun HistoryRunCard(
-    sparkName: String,
-    timestamp: String,
-    status: String
-) {
-    Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = Color.White,
-        border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
-        shadowElevation = 4.dp,
+        border = BorderStroke(
+            width = 1.2.dp,
+            color = if (isFailed) Color(0xFFFECACA) else Color(0xFFE4E7EC)
+        ),
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(IfxLime)
-                        .border(1.2.dp, IfxBlack, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_check),
-                        contentDescription = status,
-                        tint = IfxBlack,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                SparkGlyphTile(
+                    iconKind = entry.iconKind,
+                    size = 38.dp,
+                    cornerRadius = 12.dp,
+                    containerColor = IfxBlack,
+                    iconTint = if (isFailed) Color(0xFFFCA5A5) else IfxLime,
+                    borderColor = Color.Transparent,
+                    borderWidth = 0.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = entry.sparkTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = IfxBlack,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (entry.mode == RunExecutionMode.DRY_RUN) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFF1F3F5))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "DRY-RUN",
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.sp,
+                                    letterSpacing = 0.5.sp,
+                                    color = Color(0xFF4B525E)
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = sparkName,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                        color = IfxBlack
-                    )
-                    Text(
-                        text = timestamp,
+                        text = metaText,
                         fontFamily = Inter,
                         fontSize = 12.5.sp,
                         color = Color(0xFF686D76)
@@ -474,18 +274,21 @@ private fun HistoryRunCard(
                 }
             }
 
+            Spacer(modifier = Modifier.width(10.dp))
+
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(IfxBlack)
+                    .clip(CircleShape)
+                    .background(statusBg)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = status,
+                    text = entry.status.label,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp,
-                    color = IfxLime
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = statusFg
                 )
             }
         }

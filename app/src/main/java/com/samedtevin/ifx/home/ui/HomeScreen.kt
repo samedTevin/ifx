@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -85,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -809,18 +811,35 @@ fun HomeScreen(
         )
     }
 
+    LaunchedEffect(platformDispatcher) {
+        platformDispatcher.warmUpAsync()
+    }
+
     var pendingRunSparkId by remember { mutableStateOf<String?>(null) }
     var pendingDelayedDemo by remember { mutableStateOf(false) }
+    var runningSparkId by remember { mutableStateOf<String?>(null) }
+    var lastCalendarEventTimeMillis by remember { mutableStateOf<Long?>(null) }
 
     fun executeSparkLive(spark: SparkRoutineItem) {
+        if (runningSparkId == spark.id) return
+        runningSparkId = spark.id
         coroutineScope.launch {
-            val outcome = localRepo.executeSpark(
-                sparkId = spark.id,
-                mode = RunExecutionMode.MANUAL,
-                dispatcher = platformDispatcher
-            )
-            if (outcome != null) {
-                Toast.makeText(context, outcome.summary, Toast.LENGTH_SHORT).show()
+            try {
+                val outcome = localRepo.executeSpark(
+                    sparkId = spark.id,
+                    mode = RunExecutionMode.MANUAL,
+                    dispatcher = platformDispatcher
+                )
+                platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
+                    lastCalendarEventTimeMillis = ts
+                }
+                if (outcome != null) {
+                    Toast.makeText(context, outcome.summary, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (runningSparkId == spark.id) {
+                    runningSparkId = null
+                }
             }
         }
     }
@@ -843,6 +862,9 @@ fun HomeScreen(
         pendingDelayedDemo = false
         val target = pendingId?.let { id -> sparks.firstOrNull { it.id == id } }
         val allGranted = grants.values.all { it }
+        if (allGranted) {
+            platformDispatcher.warmUpAsync()
+        }
         if (allGranted && target != null) {
             if (isDelayed) {
                 startDelayedBackgroundAlarm(target)
@@ -942,12 +964,8 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
+            .ifxSquareGridBackground()
     ) {
-        // Full-Screen Architectural Square Grid Background (matching uploaded grid screenshot)
-        IfxSquareGridBackground(
-            modifier = Modifier.fillMaxSize()
-        )
-
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -983,7 +1001,9 @@ fun HomeScreen(
                             editingSparkId = activeDetailSpark.id
                             detailSparkId = null
                             selectedTab = HomeNavTab.BUILDER
-                        }
+                        },
+                        isRunningNow = runningSparkId == activeDetailSpark.id,
+                        calendarTargetTimeMillis = lastCalendarEventTimeMillis
                     )
                 } else if (activeBuilderSpark != null) {
                     // Interactive Drag-and-Drop Workflow Canvas directly on IFX's existing grid background
@@ -1576,36 +1596,33 @@ fun HomeScreen(
 }
 
 /**
- * Full-page architectural square grid background matching the uploaded grid reference image.
+ * Full-page architectural square grid background drawn directly via [drawBehind] (zero extra layout node).
  */
-@Composable
-private fun IfxSquareGridBackground(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val cellSize = 52.dp.toPx()
-        val gridLineColor = Color(0xFFE9ECEF)
-        val strokeWidth = 1.dp.toPx()
+private fun Modifier.ifxSquareGridBackground(): Modifier = this.drawBehind {
+    val cellSize = 52.dp.toPx()
+    val gridLineColor = Color(0xFFE9ECEF)
+    val strokeWidth = 1.dp.toPx()
 
-        var x = cellSize * 0.7f
-        while (x < size.width) {
-            drawLine(
-                color = gridLineColor,
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = strokeWidth
-            )
-            x += cellSize
-        }
+    var x = cellSize * 0.7f
+    while (x < size.width) {
+        drawLine(
+            color = gridLineColor,
+            start = Offset(x, 0f),
+            end = Offset(x, size.height),
+            strokeWidth = strokeWidth
+        )
+        x += cellSize
+    }
 
-        var y = cellSize * 0.5f
-        while (y < size.height) {
-            drawLine(
-                color = gridLineColor,
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = strokeWidth
-            )
-            y += cellSize
-        }
+    var y = cellSize * 0.5f
+    while (y < size.height) {
+        drawLine(
+            color = gridLineColor,
+            start = Offset(0f, y),
+            end = Offset(size.width, y),
+            strokeWidth = strokeWidth
+        )
+        y += cellSize
     }
 }
 
@@ -2171,13 +2188,15 @@ private fun HomeSpecializedSparksSection(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 sparks.forEach { spark ->
-                    val isSelected = spark.id == selectedSparkId
-                    Spark3DCard(
-                        spark = spark,
-                        isSelected = isSelected,
-                        onClick = { onSparkClick(spark) },
-                        onToggle = { enabled -> onSparkToggle(spark, enabled) }
-                    )
+                    key(spark.id) {
+                        val isSelected = spark.id == selectedSparkId
+                        Spark3DCard(
+                            spark = spark,
+                            isSelected = isSelected,
+                            onClick = { onSparkClick(spark) },
+                            onToggle = { enabled -> onSparkToggle(spark, enabled) }
+                        )
+                    }
                 }
             }
         }
@@ -2331,15 +2350,19 @@ private fun Spark3DCard(
 
             // Bottom Row: Live Countable Metric + Full-Width Active/Start Toggle Pill
             val counterScale = remember(spark.id) { Animatable(1f) }
+            var lastSeenCounter by remember(spark.id) { mutableIntStateOf(rawCounter) }
             LaunchedEffect(rawCounter) {
-                counterScale.snapTo(1.14f)
-                counterScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
+                if (rawCounter != lastSeenCounter) {
+                    lastSeenCounter = rawCounter
+                    counterScale.snapTo(1.14f)
+                    counterScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
                     )
-                )
+                }
             }
 
             Row(
@@ -2348,10 +2371,11 @@ private fun Spark3DCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column(
-                    modifier = Modifier.graphicsLayer(
-                        scaleX = counterScale.value,
-                        scaleY = counterScale.value
-                    )
+                    modifier = Modifier.graphicsLayer {
+                        val s = counterScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
                 ) {
                     Text(
                         text = counterLabel,
@@ -2509,7 +2533,10 @@ private fun SparkCardActionPill(
         ),
         modifier = modifier
             .height(50.dp)
-            .graphicsLayer(scaleX = pillScale, scaleY = pillScale)
+            .graphicsLayer {
+                scaleX = pillScale
+                scaleY = pillScale
+            }
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -2517,8 +2544,10 @@ private fun SparkCardActionPill(
         ) {
             if (isIgniting) {
                 // IFX Topic Animation: Live 3-node automation circuit (If ● ━━ ◇ ━━ ✓ Then do)
-                val p = ignitionProgress.value
+                // Reads ignitionProgress.value inside DrawScope + reuses Path (zero recomposition / allocation per frame)
+                val reusablePath = remember { Path() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val p = ignitionProgress.value
                     val w = size.width
                     val h = size.height
                     val cy = h / 2f
@@ -2565,19 +2594,18 @@ private fun SparkCardActionPill(
                     // Node 2: Condition Diamond (lights up at midpoint)
                     val n2Lit = p >= 0.45f
                     val dR = 6.dp.toPx()
-                    val diamond = Path().apply {
-                        moveTo(x2, cy - dR)
-                        lineTo(x2 + dR, cy)
-                        lineTo(x2, cy + dR)
-                        lineTo(x2 - dR, cy)
-                        close()
-                    }
+                    reusablePath.reset()
+                    reusablePath.moveTo(x2, cy - dR)
+                    reusablePath.lineTo(x2 + dR, cy)
+                    reusablePath.lineTo(x2, cy + dR)
+                    reusablePath.lineTo(x2 - dR, cy)
+                    reusablePath.close()
                     drawPath(
-                        path = diamond,
+                        path = reusablePath,
                         color = if (n2Lit) IfxLime else Color(0xFF1F2229)
                     )
                     drawPath(
-                        path = diamond,
+                        path = reusablePath,
                         color = if (n2Lit) IfxLime else Color.White.copy(alpha = 0.4f),
                         style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
                     )
@@ -2590,13 +2618,12 @@ private fun SparkCardActionPill(
                         center = Offset(x3, cy)
                     )
                     if (n3Lit) {
-                        val check = Path().apply {
-                            moveTo(x3 - 3.2.dp.toPx(), cy + 0.2.dp.toPx())
-                            lineTo(x3 - 0.6.dp.toPx(), cy + 2.8.dp.toPx())
-                            lineTo(x3 + 3.6.dp.toPx(), cy - 2.4.dp.toPx())
-                        }
+                        reusablePath.reset()
+                        reusablePath.moveTo(x3 - 3.2.dp.toPx(), cy + 0.2.dp.toPx())
+                        reusablePath.lineTo(x3 - 0.6.dp.toPx(), cy + 2.8.dp.toPx())
+                        reusablePath.lineTo(x3 + 3.6.dp.toPx(), cy - 2.4.dp.toPx())
                         drawPath(
-                            path = check,
+                            path = reusablePath,
                             color = IfxBlack,
                             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )

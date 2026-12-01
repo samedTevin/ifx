@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -343,14 +344,16 @@ fun NotebookTabSection(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 filteredNotes.forEach { note ->
-                    OfflineNotebookCard(
-                        note = note,
-                        onClick = {
-                            editingNote = note
-                            isCreatingNew = false
-                        },
-                        onTogglePin = { onTogglePin(note.id) }
-                    )
+                    key(note.id) {
+                        OfflineNotebookCard(
+                            note = note,
+                            onClick = {
+                                editingNote = note
+                                isCreatingNew = false
+                            },
+                            onTogglePin = { onTogglePin(note.id) }
+                        )
+                    }
                 }
             }
         }

@@ -83,6 +83,8 @@ fun SparkDetailScreen(
     onRunNowClick: () -> Unit = {},
     onScheduleDemoIn10sClick: () -> Unit = {},
     onEditInBuilderClick: () -> Unit,
+    isRunningNow: Boolean = false,
+    calendarTargetTimeMillis: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -278,16 +280,19 @@ fun SparkDetailScreen(
         ) {
             Button(
                 onClick = onRunNowClick,
+                enabled = !isRunningNow,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
-                    contentColor = IfxBlack
+                    contentColor = IfxBlack,
+                    disabledContainerColor = Color.White.copy(alpha = 0.78f),
+                    disabledContentColor = IfxBlack
                 ),
                 contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
                 modifier = Modifier.weight(0.95f)
             ) {
                 Text(
-                    text = "▶ Run Now",
+                    text = if (isRunningNow) "Running…" else "▶ Run Now",
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -345,9 +350,10 @@ fun SparkDetailScreen(
             Surface(
                 onClick = {
                     try {
+                        val targetMillis = calendarTargetTimeMillis ?: (System.currentTimeMillis() + 15 * 60_000L)
                         val calUri = CalendarContract.CONTENT_URI.buildUpon()
                             .appendPath("time")
-                            .appendPath(System.currentTimeMillis().toString())
+                            .appendPath(targetMillis.toString())
                             .build()
                         context.startActivity(Intent(Intent.ACTION_VIEW).setData(calUri))
                     } catch (_: Exception) {

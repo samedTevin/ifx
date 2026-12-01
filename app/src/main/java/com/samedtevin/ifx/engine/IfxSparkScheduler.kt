@@ -25,6 +25,10 @@ object IfxSparkScheduler {
     const val EXTRA_SPARK_ID = "extra_spark_id"
 
     private val demoCounter = AtomicInteger(1000)
+    private val triggerTimeExtractRegex = Regex(
+        """\b(\d{1,2}:\d{2}\s?(?:AM|PM)|\d{1,2}:\d{2})\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     /**
      * Syncs a Spark's background alarm:
@@ -184,8 +188,7 @@ object IfxSparkScheduler {
     }
 
     private fun extractTimeFromTriggerText(triggerText: String): String? {
-        val regex = Regex("""\b(\d{1,2}:\d{2}\s?(?:AM|PM)|\d{1,2}:\d{2})\b""", RegexOption.IGNORE_CASE)
-        return regex.find(triggerText)?.value
+        return triggerTimeExtractRegex.find(triggerText)?.value
     }
 
     private fun buildScheduledPendingIntent(context: Context, sparkId: String): PendingIntent {

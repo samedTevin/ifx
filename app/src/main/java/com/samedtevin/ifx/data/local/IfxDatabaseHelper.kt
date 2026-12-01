@@ -357,6 +357,42 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     /**
+     * Atomically writes the run history trace and optional Spark run-count increment in one SQLite transaction.
+     */
+    fun recordExecutionAtomically(entry: RunHistoryEntry, updatedSpark: SparkRoutineItem?) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val historyCv = ContentValues().apply {
+                put("id", entry.id)
+                put("spark_id", entry.sparkId)
+                put("spark_title", entry.sparkTitle)
+                put("icon_kind", entry.iconKind.name)
+                put("mode", entry.mode.name)
+                put("status", entry.status.name)
+                put("duration_ms", entry.durationMs)
+                put("summary", entry.summary)
+                put("step_trace_json", LocalJsonCodec.encodeStringList(entry.stepTrace))
+                put("timestamp_millis", entry.timestampMillis)
+            }
+            db.insertWithOnConflict(TABLE_RUN_HISTORY, null, historyCv, SQLiteDatabase.CONFLICT_REPLACE)
+
+            if (updatedSpark != null) {
+                val resolvedOrder = findSparkOrder(updatedSpark.id) ?: (minSparkOrder() - 1)
+                db.insertWithOnConflict(
+                    TABLE_SPARKS,
+                    null,
+                    updatedSpark.toContentValues(resolvedOrder),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
      * Purges any legacy seeded dummy notes, dummy run history, and resets fake initial counters.
      */
     fun purgeLegacyDummyData() {

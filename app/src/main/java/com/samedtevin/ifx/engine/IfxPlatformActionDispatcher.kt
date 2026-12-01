@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -18,7 +19,10 @@ import com.samedtevin.ifx.MainActivity
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.data.local.NotebookEntry
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,11 +30,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Real Android platform implementation of [IfxActionDispatcher]:
- * - Dispatches real system status-bar / heads-up notifications via [NotificationManagerCompat].
- * - Writes real offline [NotebookEntry] rows into SQLite (`ifx_local.db`).
- * - Inserts real Calendar events + alert reminders via [CalendarContract.Events] & [CalendarContract.Reminders]
- *   (including automatic local offline calendar provisioning when an emulator/device has no Google account).
+ * Real Android platform implementation of [IfxActionDispatcher], optimized for instant first-run speed:
+ * - Pre-warms `com.android.providers.calendar` and caches the resolved target calendar ID on `Dispatchers.IO`.
+ * - Batches `CalendarContract.Events` + `CalendarContract.Reminders` into a single atomic `applyBatch` IPC call.
+ * - Tracks [lastCalendarEventStartMillis] so "Open Google Calendar ↗" jumps directly to the newly added event.
  */
 class IfxPlatformActionDispatcher(
     context: Context,
@@ -39,9 +42,31 @@ class IfxPlatformActionDispatcher(
 
     private val appContext = context.applicationContext
     private val localRepository = IfxLocalRepository.getInstance(appContext)
+    private val warmUpScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var cachedCalendar: ResolvedCalendar? = null
+
+    @Volatile
+    var lastCalendarEventStartMillis: Long? = null
+        private set
 
     init {
         ensureNotificationChannel()
+    }
+
+    /**
+     * Pre-warms the Android Calendar ContentProvider process and caches the primary writable calendar
+     * in the background so the very first Calendar Spark run executes with zero cold-IPC delay.
+     */
+    fun warmUpAsync() {
+        if (!hasCalendarPermissions(appContext) || cachedCalendar != null) return
+        warmUpScope.launch {
+            try {
+                cachedCalendar = findWritableCalendar()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override suspend fun sendNotification(
@@ -151,7 +176,9 @@ class IfxPlatformActionDispatcher(
 
         return withContext(Dispatchers.IO) {
             try {
-                val targetCalendar = findWritableCalendar() ?: ensureLocalOfflineCalendar()
+                val targetCalendar = cachedCalendar
+                    ?: findWritableCalendar()?.also { cachedCalendar = it }
+                    ?: ensureLocalOfflineCalendar()?.also { cachedCalendar = it }
                     ?: return@withContext ActionDispatchResult(
                         succeeded = false,
                         detail = "No writable Calendar found on this device."
@@ -161,38 +188,40 @@ class IfxPlatformActionDispatcher(
                 val endMillis = startMillis + safeDurationMs
                 val tzId = TimeZone.getDefault().id
 
-                val eventValues = ContentValues().apply {
-                    put(CalendarContract.Events.CALENDAR_ID, targetCalendar.id)
-                    put(CalendarContract.Events.TITLE, title)
-                    put(CalendarContract.Events.DESCRIPTION, description)
-                    put(CalendarContract.Events.DTSTART, startMillis)
-                    put(CalendarContract.Events.DTEND, endMillis)
-                    put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
-                    put(CalendarContract.Events.HAS_ALARM, 1)
-                    put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
-                }
-
-                val insertedUri = appContext.contentResolver.insert(
-                    CalendarContract.Events.CONTENT_URI,
-                    eventValues
-                ) ?: return@withContext ActionDispatchResult(
-                    succeeded = false,
-                    detail = "Calendar provider rejected event insertion."
+                // Single atomic cross-process batch IPC for both Event + Reminder!
+                val ops = ArrayList<ContentProviderOperation>(2)
+                ops.add(
+                    ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI)
+                        .withValue(CalendarContract.Events.CALENDAR_ID, targetCalendar.id)
+                        .withValue(CalendarContract.Events.TITLE, title)
+                        .withValue(CalendarContract.Events.DESCRIPTION, description)
+                        .withValue(CalendarContract.Events.DTSTART, startMillis)
+                        .withValue(CalendarContract.Events.DTEND, endMillis)
+                        .withValue(CalendarContract.Events.EVENT_TIMEZONE, tzId)
+                        .withValue(CalendarContract.Events.HAS_ALARM, if (reminderMinutes > 0) 1 else 0)
+                        .withValue(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
+                        .build()
                 )
-
-                val eventId = ContentUris.parseId(insertedUri)
-                if (eventId > 0 && reminderMinutes > 0) {
-                    val reminderValues = ContentValues().apply {
-                        put(CalendarContract.Reminders.EVENT_ID, eventId)
-                        put(CalendarContract.Reminders.MINUTES, reminderMinutes)
-                        put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
-                    }
-                    appContext.contentResolver.insert(
-                        CalendarContract.Reminders.CONTENT_URI,
-                        reminderValues
+                if (reminderMinutes > 0) {
+                    ops.add(
+                        ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
+                            .withValueBackReference(CalendarContract.Reminders.EVENT_ID, 0)
+                            .withValue(CalendarContract.Reminders.MINUTES, reminderMinutes)
+                            .withValue(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                            .build()
                     )
                 }
 
+                val results = appContext.contentResolver.applyBatch(CalendarContract.AUTHORITY, ops)
+                if (results.isEmpty() || results[0].uri == null) {
+                    cachedCalendar = null
+                    return@withContext ActionDispatchResult(
+                        succeeded = false,
+                        detail = "Calendar provider rejected event insertion."
+                    )
+                }
+
+                lastCalendarEventStartMillis = startMillis
                 val whenFormatted = SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH)
                     .format(Date(startMillis))
 
@@ -213,6 +242,7 @@ class IfxPlatformActionDispatcher(
                     detail = "Calendar access was denied by Android."
                 )
             } catch (e: Exception) {
+                cachedCalendar = null
                 ActionDispatchResult(
                     succeeded = false,
                     detail = "Calendar insert error: ${e.localizedMessage ?: "unknown"}"
@@ -221,11 +251,6 @@ class IfxPlatformActionDispatcher(
         }
     }
 
-    /**
-     * Prioritizes the user's real Google / synced primary calendar (`com.google`, etc.)
-     * so events immediately appear in the Google Calendar app, falling back to `LOCAL` only if
-     * no synced user calendar exists on the device.
-     */
     private fun findWritableCalendar(): ResolvedCalendar? {
         val projection = arrayOf(
             CalendarContract.Calendars._ID,
@@ -238,28 +263,10 @@ class IfxPlatformActionDispatcher(
         val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?"
         val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
 
-        data class Candidate(
-            val id: Long,
-            val accountName: String,
-            val accountType: String,
-            val displayName: String,
-            val isPrimary: Boolean,
-            val isVisible: Boolean
-        ) {
-            val priorityScore: Int
-                get() {
-                    var score = 0
-                    val isLocal = accountType.equals(CalendarContract.ACCOUNT_TYPE_LOCAL, ignoreCase = true)
-                    if (!isLocal) score += 100
-                    if (accountType.equals("com.google", ignoreCase = true)) score += 50
-                    if (accountName.equals(displayName, ignoreCase = true)) score += 30
-                    if (isPrimary) score += 20
-                    if (isVisible) score += 10
-                    return score
-                }
-        }
+        var bestId = -1L
+        var bestLabel = ""
+        var bestScore = Int.MIN_VALUE
 
-        val candidates = mutableListOf<Candidate>()
         appContext.contentResolver.query(
             CalendarContract.Calendars.CONTENT_URI,
             projection,
@@ -268,30 +275,31 @@ class IfxPlatformActionDispatcher(
             null
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                candidates.add(
-                    Candidate(
-                        id = cursor.getLong(0),
-                        accountName = cursor.getString(1).orEmpty(),
-                        accountType = cursor.getString(2).orEmpty(),
-                        displayName = cursor.getString(3).orEmpty(),
-                        isPrimary = cursor.getInt(4) == 1,
-                        isVisible = cursor.getInt(5) == 1
-                    )
-                )
+                val id = cursor.getLong(0)
+                val accountName = cursor.getString(1).orEmpty()
+                val accountType = cursor.getString(2).orEmpty()
+                val displayName = cursor.getString(3).orEmpty()
+                val isPrimary = cursor.getInt(4) == 1
+                val isVisible = cursor.getInt(5) == 1
+
+                var score = 0
+                if (!accountType.equals(CalendarContract.ACCOUNT_TYPE_LOCAL, ignoreCase = true)) score += 100
+                if (accountType.equals("com.google", ignoreCase = true)) score += 50
+                if (accountName.equals(displayName, ignoreCase = true)) score += 30
+                if (isPrimary) score += 20
+                if (isVisible) score += 10
+
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = id
+                    bestLabel = displayName.ifBlank { accountName.ifBlank { "Calendar" } }
+                }
             }
         }
 
-        val best = candidates.maxByOrNull { it.priorityScore } ?: return null
-        return ResolvedCalendar(
-            id = best.id,
-            displayName = best.displayName.ifBlank { best.accountName.ifBlank { "Calendar" } }
-        )
+        return if (bestId > 0L) ResolvedCalendar(bestId, bestLabel) else null
     }
 
-    /**
-     * Provisions a visible local offline calendar (`ACCOUNT_TYPE_LOCAL`) if the device/emulator
-     * has no signed-in Google/Exchange calendar account yet — ensuring 100% offline reliability.
-     */
     private fun ensureLocalOfflineCalendar(): ResolvedCalendar? {
         val accountName = "IFX Local"
         val accountType = CalendarContract.ACCOUNT_TYPE_LOCAL

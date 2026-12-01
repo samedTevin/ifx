@@ -17,8 +17,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Offline-first repository backed by [IfxDatabaseHelper] (SQLite).
- * Exposes reactive [StateFlow] streams for Sparks, Offline Notebook notes, and Run History so every
- * create/edit/toggle/delete/dry-run persists seamlessly across app restarts without network access.
+ * Optimized to update in-memory [StateFlow] snapshots directly on mutations (`O(1)` / tiny list copy,
+ * zero redundant full-table SQLite scans or JSON re-decoding per click) while committing atomically to disk.
  */
 class IfxLocalRepository private constructor(context: Context) {
 
@@ -38,11 +38,13 @@ class IfxLocalRepository private constructor(context: Context) {
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
     /**
-     * Loads persisted rows from SQLite (zero dummy notes or fake run history seeded).
+     * Loads persisted rows from SQLite once on initial startup (idempotent fast-return if already loaded).
      */
     suspend fun ensureInitialized(defaultSparksProvider: () -> List<SparkRoutineItem>) {
+        if (_isLoaded.value) return
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
+                if (_isLoaded.value) return@withLock
                 if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED)) {
                     val existingSparks = dbHelper.getAllSparks()
                     if (existingSparks.isEmpty()) {
@@ -66,7 +68,13 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.upsertSpark(spark)
-                _sparks.value = dbHelper.getAllSparks()
+                val current = _sparks.value
+                val idx = current.indexOfFirst { it.id == spark.id }
+                _sparks.value = if (idx >= 0) {
+                    current.toMutableList().apply { set(idx, spark) }
+                } else {
+                    listOf(spark) + current
+                }
             }
         }
     }
@@ -75,7 +83,7 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.deleteSpark(sparkId)
-                _sparks.value = dbHelper.getAllSparks()
+                _sparks.value = _sparks.value.filterNot { it.id == sparkId }
             }
         }
     }
@@ -84,7 +92,7 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.replaceAllSparks(defaults)
-                _sparks.value = dbHelper.getAllSparks()
+                _sparks.value = defaults
             }
         }
     }
@@ -94,10 +102,12 @@ class IfxLocalRepository private constructor(context: Context) {
     // region Offline Notebook Operations
 
     suspend fun saveNote(entry: NotebookEntry) {
+        val stamped = entry.copy(updatedAtMillis = System.currentTimeMillis())
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
-                dbHelper.upsertNote(entry.copy(updatedAtMillis = System.currentTimeMillis()))
-                _notes.value = dbHelper.getAllNotes()
+                dbHelper.upsertNote(stamped)
+                val withoutTarget = _notes.value.filterNot { it.id == stamped.id }
+                _notes.value = sortNotes(listOf(stamped) + withoutTarget)
             }
         }
     }
@@ -106,13 +116,14 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 val target = _notes.value.firstOrNull { it.id == noteId } ?: return@withLock
-                dbHelper.upsertNote(
-                    target.copy(
-                        isPinned = !target.isPinned,
-                        updatedAtMillis = System.currentTimeMillis()
-                    )
+                val toggled = target.copy(
+                    isPinned = !target.isPinned,
+                    updatedAtMillis = System.currentTimeMillis()
                 )
-                _notes.value = dbHelper.getAllNotes()
+                dbHelper.upsertNote(toggled)
+                _notes.value = sortNotes(
+                    _notes.value.map { if (it.id == noteId) toggled else it }
+                )
             }
         }
     }
@@ -121,10 +132,13 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.deleteNote(noteId)
-                _notes.value = dbHelper.getAllNotes()
+                _notes.value = _notes.value.filterNot { it.id == noteId }
             }
         }
     }
+
+    private fun sortNotes(list: List<NotebookEntry>): List<NotebookEntry> =
+        list.sortedWith(compareByDescending<NotebookEntry> { it.isPinned }.thenByDescending { it.updatedAtMillis })
 
     // endregion
 
@@ -134,7 +148,7 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.insertRunHistory(entry)
-                _runHistory.value = dbHelper.getAllRunHistory()
+                _runHistory.value = (listOf(entry) + _runHistory.value).take(MAX_HISTORY_ITEMS)
             }
         }
     }
@@ -143,7 +157,7 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 dbHelper.deleteRunHistory(runId)
-                _runHistory.value = dbHelper.getAllRunHistory()
+                _runHistory.value = _runHistory.value.filterNot { it.id == runId }
             }
         }
     }
@@ -158,8 +172,9 @@ class IfxLocalRepository private constructor(context: Context) {
     }
 
     /**
-     * Executes a Spark through [IfxWorkflowEngine], persists its [RunHistoryEntry] to SQLite,
-     * and increments `totalRunsCount` / `runsToday` when a real (non-dry-run) run succeeds.
+     * Executes a Spark through [IfxWorkflowEngine], commits its [RunHistoryEntry] + Spark counter update
+     * in a single atomic SQLite transaction, and updates in-memory [StateFlow]s immediately without
+     * re-scanning or re-parsing JSON across all tables.
      */
     suspend fun executeSpark(
         sparkId: String,
@@ -167,12 +182,13 @@ class IfxLocalRepository private constructor(context: Context) {
         executionContext: SparkExecutionContext = SparkExecutionContext(),
         dispatcher: IfxActionDispatcher = DryRunNoOpDispatcher
     ): WorkflowExecutionOutcome? {
-        val currentSpark = withContext(Dispatchers.IO) {
-            ioMutex.withLock {
-                _sparks.value.firstOrNull { it.id == sparkId }
-                    ?: dbHelper.getAllSparks().firstOrNull { it.id == sparkId }
+        val currentSpark = _sparks.value.firstOrNull { it.id == sparkId }
+            ?: withContext(Dispatchers.IO) {
+                ioMutex.withLock {
+                    dbHelper.getAllSparks().firstOrNull { it.id == sparkId }
+                }
             }
-        } ?: return null
+            ?: return null
 
         val outcome = IfxWorkflowEngine.execute(
             spark = currentSpark,
@@ -181,19 +197,22 @@ class IfxLocalRepository private constructor(context: Context) {
             dispatcher = dispatcher
         )
 
+        val updatedSpark = if (mode != RunExecutionMode.DRY_RUN && outcome.status == RunExecutionStatus.PASSED) {
+            currentSpark.copy(
+                runsToday = currentSpark.runsToday + 1,
+                totalRunsCount = currentSpark.totalRunsCount + 1
+            )
+        } else {
+            null
+        }
+
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
-                dbHelper.insertRunHistory(outcome.historyEntry)
-                if (mode != RunExecutionMode.DRY_RUN && outcome.status == RunExecutionStatus.PASSED) {
-                    val incremented = currentSpark.copy(
-                        runsToday = currentSpark.runsToday + 1,
-                        totalRunsCount = currentSpark.totalRunsCount + 1
-                    )
-                    dbHelper.upsertSpark(incremented)
-                    _sparks.value = dbHelper.getAllSparks()
+                dbHelper.recordExecutionAtomically(outcome.historyEntry, updatedSpark)
+                if (updatedSpark != null) {
+                    _sparks.value = _sparks.value.map { if (it.id == updatedSpark.id) updatedSpark else it }
                 }
-                _runHistory.value = dbHelper.getAllRunHistory()
-                _notes.value = dbHelper.getAllNotes()
+                _runHistory.value = (listOf(outcome.historyEntry) + _runHistory.value).take(MAX_HISTORY_ITEMS)
             }
         }
         return outcome
@@ -204,10 +223,12 @@ class IfxLocalRepository private constructor(context: Context) {
     private fun refreshAllLocked() {
         _sparks.value = dbHelper.getAllSparks()
         _notes.value = dbHelper.getAllNotes()
-        _runHistory.value = dbHelper.getAllRunHistory()
+        _runHistory.value = dbHelper.getAllRunHistory(MAX_HISTORY_ITEMS)
     }
 
     companion object {
+        private const val MAX_HISTORY_ITEMS = 100
+
         @Volatile
         private var INSTANCE: IfxLocalRepository? = null
 

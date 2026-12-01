@@ -30,10 +30,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.samedtevin.ifx.auth.AuthResult
 import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.home.ui.HomeScreen
 import com.samedtevin.ifx.login.ui.ForgotPasswordScreen
 import com.samedtevin.ifx.login.ui.LoginScreen
@@ -154,12 +156,20 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         mutableStateOf<SavedAccountInfo?>(fallbackFirebaseAccount)
     }
 
-    // Load persisted Onboarding & Login state from DataStore on initial app launch
+    // Load persisted Onboarding & Login state locally first (~2ms) without blocking on network
     LaunchedEffect(Unit) {
         if (!isSessionInitialized) {
-            FirebaseAuthService.refreshAndCacheCurrentUserToken()?.let { (email, token) ->
-                UserPreferencesDataStore.saveAuthToken(context, email, token)
+            // Pre-warm SQLite connection in parallel on IO while Splash animates
+            launch(Dispatchers.IO) {
+                IfxLocalRepository.getInstance(context)
             }
+            // Refresh Firebase token asynchronously in background so slow/offline networks never delay startup
+            launch(Dispatchers.IO) {
+                FirebaseAuthService.refreshAndCacheCurrentUserToken()?.let { (email, token) ->
+                    UserPreferencesDataStore.saveAuthToken(context, email, token)
+                }
+            }
+
             val prefs = UserPreferencesDataStore.readPreferences(context)
             val resolvedAccount = prefs.savedAccount ?: fallbackFirebaseAccount
 

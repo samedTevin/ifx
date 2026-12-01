@@ -79,7 +79,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -880,9 +880,9 @@ fun SparkBuilderEditor(
                                     val p = nodeOffsets[node.id] ?: Offset(24f, topStartYPx + idx * gapYPx)
                                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                                 }
-                                .onGloballyPositioned { coords ->
-                                    if (nodeSizes[node.id] != coords.size) {
-                                        nodeSizes[node.id] = coords.size
+                                .onSizeChanged { size ->
+                                    if (nodeSizes[node.id] != size) {
+                                        nodeSizes[node.id] = size
                                     }
                                 }
                                 .pointerInput(node.id, canvasZoom, edges, spark.isOfficial) {
@@ -2567,18 +2567,29 @@ private fun SelectorInputRow(
     }
 }
 
-// --- Strict Validation & Formatting Helpers ---
+// --- Strict Validation & Formatting Helpers (Pre-compiled Regexes for zero per-keystroke allocation) ---
+
+private val timeParamRegex = Regex("""^\d{1,2}:\d{2}\s?(AM|PM)$""", RegexOption.IGNORE_CASE)
+private val durationParamRegex = Regex(
+    """^(\d{1,3})\s+(min|min before|hour before|hours before|day before|days before)$""",
+    RegexOption.IGNORE_CASE
+)
+private val repeatedCharRegex = Regex("""(.)\1{3,}""")
+private val whitespaceSplitRegex = Regex("""\s+""")
+private val splitDurationRegex = Regex("""^(\d{0,3})\s*(.*)$""")
+private val parseHourMinuteRegex = Regex("""(\d{1,2}):(\d{2})\s*(AM|PM)?""", RegexOption.IGNORE_CASE)
+private val gibberishMashPatterns = listOf("asdf", "qwer", "zxcv", "aada", "dsad", "fghj", "hjkl", "jkl")
 
 private fun validateParamValue(param: SparkEditableParam): String? {
     val v = param.value.trim()
     if (v.isEmpty()) return "${param.label} cannot be empty."
     return when (param.type) {
         SparkParamType.TIME -> {
-            val ok = Regex("""^\d{1,2}:\d{2}\s?(AM|PM)$""", RegexOption.IGNORE_CASE).matches(v)
+            val ok = timeParamRegex.matches(v)
             if (!ok) "Pick a valid time using the clock picker." else null
         }
         SparkParamType.DURATION -> {
-            val match = Regex("""^(\d{1,3})\s+(min|min before|hour before|hours before|day before|days before)$""", RegexOption.IGNORE_CASE).find(v)
+            val match = durationParamRegex.find(v)
             val num = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
             if (match == null || num <= 0) "Enter a valid number greater than 0 with a unit." else null
         }
@@ -2600,10 +2611,9 @@ private fun looksLikeGibberish(text: String): Boolean {
     val clean = text.trim().lowercase(Locale.ENGLISH)
     val letters = clean.filter { it.isLetter() }
     if (letters.length < 2) return true
-    if (Regex("""(.)\1{3,}""").containsMatchIn(letters)) return true
-    val mashPatterns = listOf("asdf", "qwer", "zxcv", "aada", "dsad", "fghj", "hjkl", "jkl")
-    if (mashPatterns.any { letters.contains(it) }) return true
-    val words = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (repeatedCharRegex.containsMatchIn(letters)) return true
+    if (gibberishMashPatterns.any { letters.contains(it) }) return true
+    val words = clean.split(whitespaceSplitRegex).filter { it.isNotBlank() }
     if (words.size == 1 && letters.length >= 4 && letters.none { it in "aeiouy" }) return true
     return false
 }
@@ -2611,7 +2621,7 @@ private fun looksLikeGibberish(text: String): Boolean {
 private fun splitDuration(value: String): Pair<String, String> {
     val trimmed = value.trim()
     if (trimmed.isEmpty()) return "" to "min before"
-    val match = Regex("""^(\d{0,3})\s*(.*)$""").find(trimmed) ?: return "" to "min before"
+    val match = splitDurationRegex.find(trimmed) ?: return "" to "min before"
     val num = match.groupValues[1]
     val rawUnit = match.groupValues[2].trim().lowercase(Locale.ENGLISH)
     val unit = when {
@@ -2625,8 +2635,7 @@ private fun splitDuration(value: String): Pair<String, String> {
 }
 
 private fun parseHourMinute(value: String): Pair<Int, Int> {
-    val regex = Regex("""(\d{1,2}):(\d{2})\s*(AM|PM)?""", RegexOption.IGNORE_CASE)
-    val match = regex.find(value) ?: return 9 to 0
+    val match = parseHourMinuteRegex.find(value) ?: return 9 to 0
     var hour = match.groupValues[1].toIntOrNull() ?: 9
     val minute = match.groupValues[2].toIntOrNull() ?: 0
     val period = match.groupValues[3].uppercase(Locale.ENGLISH)

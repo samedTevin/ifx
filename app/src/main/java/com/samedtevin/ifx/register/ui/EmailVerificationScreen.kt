@@ -62,6 +62,8 @@ import kotlinx.coroutines.launch
 import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.auth.AuthResult
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.components.IfxWaitingIndicator
 import com.samedtevin.ifx.ui.theme.IFXTheme
@@ -161,20 +163,26 @@ fun EmailVerificationScreen(
         }
     }
 
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val linkFg = if (isDark) IfxLime else IfxBlack
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White)
+                .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
         ) {
-        // 1. Top Bar with Back action
+        // 1. Top Bar with Back action + Theme & Language pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -184,10 +192,11 @@ fun EmailVerificationScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_back_arrow),
                     contentDescription = "Back",
-                    tint = IfxBlack,
+                    tint = fg,
                     modifier = Modifier.size(22.dp)
                 )
             }
+            IfxCompactHeaderControls()
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -231,7 +240,7 @@ fun EmailVerificationScreen(
                 fontSize = 32.sp,
                 lineHeight = 38.sp,
                 letterSpacing = (-0.5).sp,
-                color = IfxBlack
+                color = fg
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -239,7 +248,7 @@ fun EmailVerificationScreen(
             // Dynamic Subtitle with user's email
             val subtitleText = buildAnnotatedString {
                 append("We sent a verification link to ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = IfxBlack)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = fg)) {
                     append(displayEmail)
                 }
                 append(".")
@@ -251,7 +260,7 @@ fun EmailVerificationScreen(
                 fontWeight = FontWeight.Normal,
                 fontSize = 15.sp,
                 lineHeight = 21.sp,
-                color = Color(0xFF6B7280)
+                color = subFg
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -261,25 +270,28 @@ fun EmailVerificationScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFFF9FAFB))
-                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(22.dp))
+                    .background(if (isDark) Color(0xFF151917) else Color(0xFFF9FAFB))
+                    .border(1.dp, if (isDark) Color(0xFF29302B) else Color(0xFFE5E7EB), RoundedCornerShape(22.dp))
                     .padding(20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     InstructionStepRow(
                         number = "1",
                         title = "Open the email from ifx",
-                        subtitle = "Not there? Check spam or promotions."
+                        subtitle = "Not there? Check spam or promotions.",
+                        isDark = isDark
                     )
                     InstructionStepRow(
                         number = "2",
                         title = "Tap Verify email",
-                        subtitle = "The link opens in your browser."
+                        subtitle = "The link opens in your browser.",
+                        isDark = isDark
                     )
                     InstructionStepRow(
                         number = "3",
                         title = "Come back here",
-                        subtitle = "ifx notices it automatically."
+                        subtitle = "ifx notices it automatically.",
+                        isDark = isDark
                     )
                 }
             }
@@ -362,8 +374,8 @@ fun EmailVerificationScreen(
                 .fillMaxWidth()
                 .height(54.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color.White)
-                .border(1.5.dp, IfxBlack, RoundedCornerShape(28.dp))
+                .background(if (isDark) Color(0xFF151917) else Color.White)
+                .border(1.5.dp, if (isDark) Color(0xFF343B36) else IfxBlack, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -386,7 +398,7 @@ fun EmailVerificationScreen(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.5.sp,
-                color = IfxBlack
+                color = fg
             )
         }
 
@@ -407,7 +419,7 @@ fun EmailVerificationScreen(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 13.5.sp,
-                    color = Color(0xFF6B7280)
+                    color = subFg
                 )
             } else {
                 Text(
@@ -416,7 +428,7 @@ fun EmailVerificationScreen(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
                     textDecoration = TextDecoration.Underline,
-                    color = IfxBlack,
+                    color = linkFg,
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -431,7 +443,7 @@ fun EmailVerificationScreen(
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
                 textDecoration = TextDecoration.Underline,
-                color = IfxBlack,
+                color = linkFg,
                 modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -448,6 +460,7 @@ private fun InstructionStepRow(
     number: String,
     title: String,
     subtitle: String,
+    isDark: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -458,7 +471,7 @@ private fun InstructionStepRow(
             modifier = Modifier
                 .size(26.dp)
                 .clip(CircleShape)
-                .background(IfxBlack),
+                .background(if (isDark) IfxLime else IfxBlack),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -466,7 +479,7 @@ private fun InstructionStepRow(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
-                color = Color.White
+                color = if (isDark) IfxBlack else Color.White
             )
         }
 
@@ -478,7 +491,7 @@ private fun InstructionStepRow(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = IfxBlack
+                color = if (isDark) Color.White else IfxBlack
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -487,7 +500,7 @@ private fun InstructionStepRow(
                 fontWeight = FontWeight.Normal,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = Color(0xFF6B7280)
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
             )
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,23 +68,26 @@ fun BuilderTabSection(
             modifier = modifier
         )
     } else {
+        val appLanguage = LocalIfxLanguage.current
+        val isDark = LocalIfxIsDark.current
+        val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
         Column(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Visual Builder",
+                text = bStrings.visualBuilderTitle,
                 fontFamily = Inter,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 30.sp,
                 letterSpacing = (-0.8).sp,
-                color = IfxBlack
+                color = if (isDark) Color.White else IfxBlack
             )
             Text(
-                text = "Customize IFX Sparks or build and fully edit your own flows.",
+                text = bStrings.visualBuilderSub,
                 fontFamily = Inter,
                 fontSize = 14.sp,
-                color = Color(0xFF686D76)
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -95,12 +99,12 @@ fun BuilderTabSection(
                     containerColor = IfxLime,
                     contentColor = IfxBlack
                 ),
-                border = BorderStroke(1.5.dp, IfxBlack),
+                border = BorderStroke(1.5.dp, if (isDark) IfxLime else IfxBlack),
                 contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "+ Create Your Own Spark",
+                    text = bStrings.createOwnSparkBtn,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -110,13 +114,14 @@ fun BuilderTabSection(
             Spacer(modifier = Modifier.height(2.dp))
 
             sparks.forEach { spark ->
-                val modeLabel = if (spark.isOfficial) "BY IFX · CUSTOMIZE INPUTS" else "BY YOU · FULL BUILDER"
+                val modeLabel = if (spark.isOfficial) bStrings.byIfxInputsTag else bStrings.byYouBuilderTag
                 BuilderNodePreviewCard(
                     iconKind = spark.primaryIcon,
                     accent = spark.topic.tileIcon,
                     tag = modeLabel,
-                    title = spark.title,
-                    isDark = !spark.isOfficial,
+                    title = spark.localizedTitle(appLanguage),
+                    isDark = isDark || !spark.isOfficial,
+                    isCustom = !spark.isOfficial,
                     onClick = { onSelectSparkToEdit(spark) }
                 )
             }
@@ -131,15 +136,28 @@ private fun BuilderNodePreviewCard(
     tag: String,
     title: String,
     isDark: Boolean,
+    isCustom: Boolean = false,
     onClick: () -> Unit
 ) {
-    val bgColor = if (isDark) IfxBlack else Color.White
+    val appDark = LocalIfxIsDark.current
+    val bgColor = when {
+        isCustom -> IfxBlack
+        isDark -> Color(0xFF151917)
+        else -> Color.White
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = bgColor,
-        border = BorderStroke(1.5.dp, IfxBlack),
-        shadowElevation = 4.dp,
+        border = BorderStroke(
+            1.5.dp,
+            when {
+                isCustom && appDark -> IfxLime.copy(alpha = 0.7f)
+                appDark -> Color(0xFF2B312D)
+                else -> IfxBlack
+            }
+        ),
+        shadowElevation = if (appDark) 0.dp else 4.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -165,7 +183,7 @@ private fun BuilderNodePreviewCard(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 10.sp,
                     letterSpacing = 0.8.sp,
-                    color = if (isDark) IfxLime else Color(0xFF686D76)
+                    color = if (isCustom) IfxLime else if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
                 )
                 Text(
                     text = title,
@@ -187,28 +205,34 @@ fun ProfileHistoryRunCard(
     entry: RunHistoryEntry,
     onClick: () -> Unit = {}
 ) {
+    val isDark = LocalIfxIsDark.current
     val isFailed = entry.status == RunExecutionStatus.FAILED
     val statusBg = when (entry.status) {
         RunExecutionStatus.PASSED -> IfxLime
-        RunExecutionStatus.FAILED -> Color(0xFFFEE2E2)
-        RunExecutionStatus.SKIPPED -> Color(0xFFF1F3F5)
+        RunExecutionStatus.FAILED -> if (isDark) Color(0xFF3A1A1D) else Color(0xFFFEE2E2)
+        RunExecutionStatus.SKIPPED -> if (isDark) Color(0xFF232925) else Color(0xFFF1F3F5)
     }
     val statusFg = when (entry.status) {
         RunExecutionStatus.PASSED -> IfxBlack
-        RunExecutionStatus.FAILED -> Color(0xFFB91C1C)
-        RunExecutionStatus.SKIPPED -> Color(0xFF525866)
+        RunExecutionStatus.FAILED -> if (isDark) Color(0xFFF87171) else Color(0xFFB91C1C)
+        RunExecutionStatus.SKIPPED -> if (isDark) Color(0xFFD1D5DB) else Color(0xFF525866)
     }
     val metaText = "${formatRelativeTime(entry.timestampMillis)} · ${formatDurationShort(entry.durationMs)}"
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = Color.White,
+        color = if (isDark) Color(0xFF151917) else Color.White,
         border = BorderStroke(
             width = 1.2.dp,
-            color = if (isFailed) Color(0xFFFECACA) else Color(0xFFE4E7EC)
+            color = when {
+                isFailed && isDark -> Color(0xFF5A252A)
+                isFailed -> Color(0xFFFECACA)
+                isDark -> Color(0xFF2B312D)
+                else -> Color(0xFFE4E7EC)
+            }
         ),
-        shadowElevation = 2.dp,
+        shadowElevation = if (isDark) 0.dp else 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -228,8 +252,8 @@ fun ProfileHistoryRunCard(
                     cornerRadius = 12.dp,
                     containerColor = IfxBlack,
                     iconTint = if (isFailed) Color(0xFFFCA5A5) else IfxLime,
-                    borderColor = Color.Transparent,
-                    borderWidth = 0.dp
+                    borderColor = if (isDark) Color(0xFF2E3631) else Color.Transparent,
+                    borderWidth = if (isDark) 1.dp else 0.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -242,7 +266,7 @@ fun ProfileHistoryRunCard(
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.sp,
-                            color = IfxBlack,
+                            color = if (isDark) Color.White else IfxBlack,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -251,7 +275,7 @@ fun ProfileHistoryRunCard(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFF1F3F5))
+                                    .background(if (isDark) Color(0xFF232925) else Color(0xFFF1F3F5))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -260,7 +284,7 @@ fun ProfileHistoryRunCard(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 9.sp,
                                     letterSpacing = 0.5.sp,
-                                    color = Color(0xFF4B525E)
+                                    color = if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B525E)
                                 )
                             }
                         }
@@ -269,7 +293,7 @@ fun ProfileHistoryRunCard(
                         text = metaText,
                         fontFamily = Inter,
                         fontSize = 12.5.sp,
-                        color = Color(0xFF686D76)
+                        color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
                     )
                 }
             }

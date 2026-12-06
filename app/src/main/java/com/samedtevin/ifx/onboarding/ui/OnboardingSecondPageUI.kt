@@ -40,6 +40,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxLanguage
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -55,12 +57,19 @@ import com.samedtevin.ifx.ui.theme.Inter
 fun OnboardingSecondPageContent(
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val oStrings = androidx.compose.runtime.remember(appLanguage) { onboardingStringsFor(appLanguage) }
+    val headCol = if (isDark) Color.White else IfxBlack
+    val wireColor = if (isDark) Color(0xFF6B766E) else IfxBlack
+    val darkCardBg = if (isDark) Color(0xFF141816) else IfxBlack
     Box(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
     ) {
-        // 1. Existing Full-Bleed Light Grid Background (preserved)
         Image(
-            painter = painterResource(id = R.drawable.ic_bg_grid_light),
+            painter = painterResource(id = if (isDark) R.drawable.ic_bg_grid_dark else R.drawable.ic_bg_grid_light),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize()
@@ -79,25 +88,27 @@ fun OnboardingSecondPageContent(
             // 2. Display Headline: "Create your / flow, [visually]" + Subtitle
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Create your",
+                    text = oStrings.p2HeadTop,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Black,
-                    fontSize = 39.sp,
-                    lineHeight = 43.sp,
+                    fontSize = 37.sp,
+                    lineHeight = 41.sp,
                     letterSpacing = (-1.2).sp,
-                    color = IfxBlack
+                    color = headCol
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "flow, ",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 39.sp,
-                        lineHeight = 43.sp,
-                        letterSpacing = (-1.2).sp,
-                        color = IfxBlack
-                    )
+                    if (oStrings.p2HeadPrefix.isNotEmpty()) {
+                        Text(
+                            text = oStrings.p2HeadPrefix,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 37.sp,
+                            lineHeight = 41.sp,
+                            letterSpacing = (-1.2).sp,
+                            color = headCol
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -105,11 +116,11 @@ fun OnboardingSecondPageContent(
                             .padding(horizontal = 10.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "visually",
+                            text = oStrings.p2HeadHighlight,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Black,
-                            fontSize = 38.sp,
-                            lineHeight = 42.sp,
+                            fontSize = 36.sp,
+                            lineHeight = 40.sp,
                             letterSpacing = (-1.2).sp,
                             color = IfxBlack
                         )
@@ -119,11 +130,11 @@ fun OnboardingSecondPageContent(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Connect triggers, conditions and actions.",
+                    text = oStrings.p2Subtitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
-                    color = Color(0xFF4B5563)
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
                 )
             }
 
@@ -139,8 +150,12 @@ fun OnboardingSecondPageContent(
                     modifier = Modifier
                         .fillMaxWidth(0.76f)
                         .align(Alignment.Start)
-                        .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = Color(0x33000000))
-                        .background(IfxBlack, RoundedCornerShape(24.dp))
+                        .shadow(if (isDark) 0.dp else 8.dp, RoundedCornerShape(24.dp), spotColor = Color(0x33000000))
+                        .background(darkCardBg, RoundedCornerShape(24.dp))
+                        .then(
+                            if (isDark) Modifier.border(1.dp, Color(0xFF2B312D), RoundedCornerShape(24.dp))
+                            else Modifier
+                        )
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -161,7 +176,7 @@ fun OnboardingSecondPageContent(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "TRIGGER",
+                            text = oStrings.p2TriggerTag,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 10.5.sp,
@@ -169,7 +184,7 @@ fun OnboardingSecondPageContent(
                             color = IfxLime
                         )
                         Text(
-                            text = "New email arrives",
+                            text = oStrings.p2TriggerText,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.5.sp,
@@ -189,7 +204,7 @@ fun OnboardingSecondPageContent(
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawLine(
-                            color = IfxBlack,
+                            color = wireColor,
                             start = Offset(size.width / 2f, 0f),
                             end = Offset(size.width / 2f, size.height),
                             strokeWidth = 2.dp.toPx()
@@ -250,7 +265,7 @@ fun OnboardingSecondPageContent(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "CONDITION",
+                            text = oStrings.p2ConditionTag,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 10.5.sp,
@@ -258,7 +273,7 @@ fun OnboardingSecondPageContent(
                             color = IfxBlack
                         )
                         Text(
-                            text = "If it contains 'deadline'",
+                            text = oStrings.p2ConditionText,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.5.sp,
@@ -284,7 +299,7 @@ fun OnboardingSecondPageContent(
                             val bottomY = size.height - 3.dp.toPx()
 
                             drawLine(
-                                color = IfxBlack,
+                                color = wireColor,
                                 start = Offset(centerX, 0f),
                                 end = Offset(centerX, bottomY),
                                 strokeWidth = 2.dp.toPx()
@@ -297,7 +312,7 @@ fun OnboardingSecondPageContent(
                                 close()
                             }
                             drawPath(arrowPath, color = IfxLime)
-                            drawPath(arrowPath, color = IfxBlack, style = Stroke(1.5.dp.toPx()))
+                            drawPath(arrowPath, color = wireColor, style = Stroke(1.5.dp.toPx()))
                         }
                     }
                 }
@@ -309,12 +324,16 @@ fun OnboardingSecondPageContent(
                 ) {
                     ActionFlowCard(
                         iconRes = R.drawable.ic_calendar_outline,
-                        title = "Add to Calendar",
+                        actionTag = oStrings.p2ActionTag,
+                        title = oStrings.p2ActionCalendar,
+                        isDark = isDark,
                         modifier = Modifier.weight(1f)
                     )
                     ActionFlowCard(
                         iconRes = R.drawable.ic_tile_notebook,
-                        title = "Save to Notebook",
+                        actionTag = oStrings.p2ActionTag,
+                        title = oStrings.p2ActionNotebook,
+                        isDark = isDark,
                         useTileImage = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -327,9 +346,12 @@ fun OnboardingSecondPageContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp))
+                        .background(
+                            if (isDark) Color(0xFF141816).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.85f),
+                            RoundedCornerShape(24.dp)
+                        )
                         .dashedBorder(
-                            color = Color(0xFFB0B5BC),
+                            color = if (isDark) Color(0xFF3A423D) else Color(0xFFB0B5BC),
                             strokeWidth = 1.5.dp,
                             dashLength = 7.dp,
                             gapLength = 5.dp,
@@ -346,14 +368,14 @@ fun OnboardingSecondPageContent(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = IfxMuted
+                            color = if (isDark) Color(0xFF9CA3AF) else IfxMuted
                         )
                         Text(
-                            text = "Add step",
+                            text = oStrings.p2AddStep,
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = IfxMuted
+                            color = if (isDark) Color(0xFF9CA3AF) else IfxMuted
                         )
                     }
                 }
@@ -365,14 +387,20 @@ fun OnboardingSecondPageContent(
 @Composable
 private fun ActionFlowCard(
     iconRes: Int,
+    actionTag: String,
     title: String,
+    isDark: Boolean = false,
     modifier: Modifier = Modifier,
     useTileImage: Boolean = false
 ) {
     Column(
         modifier = modifier
-            .shadow(8.dp, RoundedCornerShape(22.dp), spotColor = Color(0x33000000))
-            .background(IfxBlack, RoundedCornerShape(22.dp))
+            .shadow(if (isDark) 0.dp else 8.dp, RoundedCornerShape(22.dp), spotColor = Color(0x33000000))
+            .background(if (isDark) Color(0xFF141816) else IfxBlack, RoundedCornerShape(22.dp))
+            .then(
+                if (isDark) Modifier.border(1.dp, Color(0xFF2B312D), RoundedCornerShape(22.dp))
+                else Modifier
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -420,7 +448,7 @@ private fun ActionFlowCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "ACTION",
+                text = actionTag,
                 fontFamily = Inter,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 10.sp,

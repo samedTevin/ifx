@@ -40,6 +40,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -69,10 +70,14 @@ fun RegisterDoneScreen(
         formData.country.ifBlank { null }
     ).joinToString("  \u00B7  ")
 
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
@@ -107,7 +112,7 @@ fun RegisterDoneScreen(
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack,
+            color = fg,
             textAlign = TextAlign.Center
         )
 
@@ -119,7 +124,7 @@ fun RegisterDoneScreen(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(32.dp))
@@ -129,7 +134,11 @@ fun RegisterDoneScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(IfxBlack)
+                .background(if (isDark) Color(0xFF151917) else IfxBlack)
+                .then(
+                    if (isDark) Modifier.border(1.dp, Color(0xFF2B312D), RoundedCornerShape(24.dp))
+                    else Modifier
+                )
                 .padding(20.dp)
         ) {
             Column {
@@ -320,8 +329,8 @@ fun RegisterDoneScreen(
                 .fillMaxWidth()
                 .height(54.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color.White)
-                .border(1.5.dp, IfxBlack, RoundedCornerShape(28.dp))
+                .background(if (isDark) Color(0xFF151917) else Color.White)
+                .border(1.5.dp, if (isDark) Color(0xFF343C37) else IfxBlack, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -334,7 +343,7 @@ fun RegisterDoneScreen(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.5.sp,
-                color = IfxBlack
+                color = fg
             )
         }
 

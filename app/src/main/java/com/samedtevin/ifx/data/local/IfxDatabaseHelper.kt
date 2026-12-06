@@ -412,6 +412,30 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    /**
+     * Wipes all user notes, run history, and resets Sparks back to clean defaults in one transaction.
+     */
+    fun wipeAllUserData(defaultSparks: List<SparkRoutineItem>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_NOTEBOOK, null, null)
+            db.delete(TABLE_RUN_HISTORY, null, null)
+            db.delete(TABLE_SPARKS, null, null)
+            defaultSparks.forEachIndexed { index, spark ->
+                db.insertWithOnConflict(
+                    TABLE_SPARKS,
+                    null,
+                    spark.toContentValues(index),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun Cursor.toRunHistoryEntry(): RunHistoryEntry {
         val iconName = getString(getColumnIndexOrThrow("icon_kind"))
         return RunHistoryEntry(

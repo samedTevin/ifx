@@ -85,6 +85,8 @@ import com.samedtevin.ifx.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
@@ -118,6 +120,7 @@ fun RegisterScreen(
     var isCreatingAccount by rememberSaveable { mutableStateOf(false) }
     var step1AuthError by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val strings = LocalIfxStrings.current
 
     when {
         isRegistrationDone -> {
@@ -147,12 +150,13 @@ fun RegisterScreen(
         }
         else -> {
             val currentStep = RegisterStep.fromIndex(pagerState.currentPage)
+            val isDark = LocalIfxIsDark.current
 
             Box(modifier = modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.White)
+                        .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(horizontal = 24.dp)
@@ -297,10 +301,10 @@ fun RegisterScreen(
                         .height(54.dp)
                 ) {
                     if (isCreatingAccount) {
-                        IfxButtonProgressContent(text = "Creating account...")
+                        IfxButtonProgressContent(text = "...")
                     } else {
                         Text(
-                            text = if (pagerState.currentPage == 4) "Finish" else "Continue",
+                            text = if (pagerState.currentPage == 4) strings.finishButton else strings.continueButton,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.5.sp,
@@ -314,6 +318,25 @@ fun RegisterScreen(
     }
 }
 
+@Composable
+private fun registerFieldColors(isDark: Boolean) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+    unfocusedBorderColor = if (isDark) Color(0xFF343B36) else Color(0xFFD1D5DB),
+    errorBorderColor = Color(0xFFDC2626),
+    focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+    unfocusedLabelColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
+    focusedTextColor = if (isDark) Color.White else IfxBlack,
+    unfocusedTextColor = if (isDark) Color.White else IfxBlack,
+    focusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+    unfocusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+    cursorColor = if (isDark) IfxLime else IfxBlack,
+    disabledTextColor = if (isDark) Color.White else IfxBlack,
+    disabledBorderColor = if (isDark) Color(0xFF343B36) else IfxBlack,
+    disabledLabelColor = if (isDark) Color(0xFF9CA3AF) else IfxBlack,
+    disabledContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+    disabledPlaceholderColor = Color(0xFF9CA3AF)
+)
+
 // =========================================================================
 // STEP 1: ACCOUNT
 // =========================================================================
@@ -326,6 +349,12 @@ private fun AccountStep(
     var isPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var isConfirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
+    val strings = LocalIfxStrings.current
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val linkFg = if (isDark) IfxLime else IfxBlack
+    val fieldColors = registerFieldColors(isDark)
 
     if (showTermsDialog) {
         TermsAndPrivacyDialog(
@@ -344,13 +373,13 @@ private fun AccountStep(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "Create your account",
+            text = strings.createYourAccountTitle,
             fontFamily = Inter,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -360,7 +389,7 @@ private fun AccountStep(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -369,7 +398,7 @@ private fun AccountStep(
         OutlinedTextField(
             value = formData.email,
             onValueChange = { onUpdate(formData.copy(email = it)) },
-            label = { Text("Email address", fontFamily = Inter, fontSize = 14.sp) },
+            label = { Text(strings.emailLabel, fontFamily = Inter, fontSize = 14.sp) },
             placeholder = { Text("name@example.com", color = Color(0xFF9CA3AF), fontSize = 14.sp) },
             isError = errors.emailError != null,
             keyboardOptions = KeyboardOptions(
@@ -379,14 +408,7 @@ private fun AccountStep(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         FormErrorText(errors.emailError)
 
@@ -396,7 +418,7 @@ private fun AccountStep(
         OutlinedTextField(
             value = formData.password,
             onValueChange = { onUpdate(formData.copy(password = it)) },
-            label = { Text("Password", fontFamily = Inter, fontSize = 14.sp) },
+            label = { Text(strings.passwordLabel, fontFamily = Inter, fontSize = 14.sp) },
             placeholder = { Text("At least 8 characters", color = Color(0xFF9CA3AF), fontSize = 14.sp) },
             isError = errors.passwordError != null,
             visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -414,19 +436,12 @@ private fun AccountStep(
                             id = if (isPasswordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
                         ),
                         contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
-                        tint = Color(0xFF5F6368),
+                        tint = subFg,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         FormErrorText(errors.passwordError)
 
@@ -440,7 +455,7 @@ private fun AccountStep(
         OutlinedTextField(
             value = formData.confirmPassword,
             onValueChange = { onUpdate(formData.copy(confirmPassword = it)) },
-            label = { Text("Confirm password", fontFamily = Inter, fontSize = 14.sp) },
+            label = { Text(strings.confirmPasswordLabel, fontFamily = Inter, fontSize = 14.sp) },
             placeholder = { Text("Re-enter password", color = Color(0xFF9CA3AF), fontSize = 14.sp) },
             isError = errors.confirmPasswordError != null,
             visualTransformation = if (isConfirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -458,19 +473,12 @@ private fun AccountStep(
                             id = if (isConfirmPasswordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
                         ),
                         contentDescription = if (isConfirmPasswordVisible) "Hide password" else "Show password",
-                        tint = Color(0xFF5F6368),
+                        tint = subFg,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         FormErrorText(errors.confirmPasswordError)
 
@@ -508,11 +516,11 @@ private fun AccountStep(
 
             val termsText = buildAnnotatedString {
                 append("I agree to the ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, color = IfxBlack)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, color = linkFg)) {
                     append("Terms")
                 }
                 append(" and ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, color = IfxBlack)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, color = linkFg)) {
                     append("Privacy Policy")
                 }
             }
@@ -521,7 +529,7 @@ private fun AccountStep(
                 text = termsText,
                 fontFamily = Inter,
                 fontSize = 14.sp,
-                color = IfxBlack,
+                color = fg,
                 modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -545,6 +553,10 @@ private fun AboutYouStep(
     onUpdate: (RegisterFormData) -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val fieldColors = registerFieldColors(isDark)
     var genderDropdownExpanded by remember { mutableStateOf(false) }
     var showCountryDialog by remember { mutableStateOf(false) }
     var showPhotoDialog by remember { mutableStateOf(false) }
@@ -622,28 +634,28 @@ private fun AboutYouStep(
                         showDatePicker = false
                     }
                 ) {
-                    Text("OK", fontFamily = Inter, fontWeight = FontWeight.Bold, color = IfxBlack)
+                    Text("OK", fontFamily = Inter, fontWeight = FontWeight.Bold, color = if (isDark) IfxLime else IfxBlack)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel", fontFamily = Inter, fontWeight = FontWeight.Bold, color = Color(0xFF6B7280))
+                    Text("Cancel", fontFamily = Inter, fontWeight = FontWeight.Bold, color = subFg)
                 }
             },
             shape = RoundedCornerShape(24.dp),
             colors = DatePickerDefaults.colors(
-                containerColor = Color.White
+                containerColor = if (isDark) Color(0xFF151917) else Color.White
             ),
-            modifier = Modifier.border(1.5.dp, IfxBlack, RoundedCornerShape(24.dp))
+            modifier = Modifier.border(1.5.dp, if (isDark) Color(0xFF2E3530) else IfxBlack, RoundedCornerShape(24.dp))
         ) {
             DatePicker(
                 state = datePickerState,
                 colors = DatePickerDefaults.colors(
-                    containerColor = Color.White,
+                    containerColor = if (isDark) Color(0xFF151917) else Color.White,
                     selectedDayContainerColor = IfxLime,
                     selectedDayContentColor = IfxBlack,
-                    todayDateBorderColor = IfxBlack,
-                    todayContentColor = IfxBlack
+                    todayDateBorderColor = if (isDark) IfxLime else IfxBlack,
+                    todayContentColor = fg
                 )
             )
         }
@@ -685,7 +697,7 @@ private fun AboutYouStep(
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -695,7 +707,7 @@ private fun AboutYouStep(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -714,8 +726,8 @@ private fun AboutYouStep(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
-                        .border(1.5.dp, IfxBlack, CircleShape),
+                        .background(if (isDark) Color(0xFF1A1F1C) else Color(0xFFF3F4F6))
+                        .border(1.5.dp, if (isDark) Color(0xFF343B36) else IfxBlack, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (profileBitmap != null) {
@@ -764,7 +776,7 @@ private fun AboutYouStep(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.5.sp,
-                    color = IfxBlack
+                    color = fg
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -772,7 +784,7 @@ private fun AboutYouStep(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 13.5.sp,
-                    color = Color(0xFF6B7280)
+                    color = subFg
                 )
             }
         }
@@ -794,14 +806,7 @@ private fun AboutYouStep(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IfxBlack,
-                        unfocusedBorderColor = Color(0xFFD1D5DB),
-                        errorBorderColor = Color(0xFFDC2626),
-                        focusedTextColor = IfxBlack,
-                        unfocusedTextColor = IfxBlack,
-                        cursorColor = IfxBlack
-                    )
+                    colors = fieldColors
                 )
                 FormErrorText(errors.firstNameError)
             }
@@ -816,14 +821,7 @@ private fun AboutYouStep(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IfxBlack,
-                        unfocusedBorderColor = Color(0xFFD1D5DB),
-                        errorBorderColor = Color(0xFFDC2626),
-                        focusedTextColor = IfxBlack,
-                        unfocusedTextColor = IfxBlack,
-                        cursorColor = IfxBlack
-                    )
+                    colors = fieldColors
                 )
                 FormErrorText(errors.lastNameError)
             }
@@ -868,13 +866,13 @@ private fun AboutYouStep(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         painter = painterResource(id = R.drawable.ic_chevron_down),
                         contentDescription = "Select country code",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -882,7 +880,7 @@ private fun AboutYouStep(
                         modifier = Modifier
                             .width(1.dp)
                             .height(26.dp)
-                            .background(Color(0xFFE5E7EB))
+                            .background(if (isDark) Color(0xFF2D3430) else Color(0xFFE5E7EB))
                     )
                 }
             },
@@ -903,14 +901,7 @@ private fun AboutYouStep(
                     )
                 }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         FormErrorText(errors.phoneError)
 
@@ -959,26 +950,19 @@ private fun AboutYouStep(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_calendar_outline),
                             contentDescription = "Pick date from calendar",
-                            tint = IfxBlack,
+                            tint = fg,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         FormErrorText(errors.dateOfBirthError)
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Gender Dropdown (Black border, professional styling)
+        // Gender Dropdown
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = formData.gender,
@@ -994,24 +978,20 @@ private fun AboutYouStep(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_chevron_down),
                         contentDescription = "Expand gender",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(18.dp)
                     )
                 },
-                colors = OutlinedTextFieldDefaults.colors(
-                    disabledTextColor = IfxBlack,
-                    disabledBorderColor = IfxBlack,
-                    disabledLabelColor = IfxBlack
-                )
+                colors = fieldColors
             )
 
             DropdownMenu(
                 expanded = genderDropdownExpanded,
                 onDismissRequest = { genderDropdownExpanded = false },
                 shape = RoundedCornerShape(16.dp),
-                containerColor = Color.White,
+                containerColor = if (isDark) Color(0xFF161A18) else Color.White,
                 shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, IfxBlack),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
                 modifier = Modifier.width(240.dp)
             ) {
                 genderOptions.forEach { option ->
@@ -1028,7 +1008,7 @@ private fun AboutYouStep(
                                     fontFamily = Inter,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 14.sp,
-                                    color = IfxBlack
+                                    color = fg
                                 )
                                 if (isSelected) {
                                     Box(
@@ -1063,7 +1043,7 @@ private fun AboutYouStep(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Country / Region Field (Black border, opens searchable modal covering all countries worldwide)
+        // Country / Region Field
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1083,14 +1063,15 @@ private fun AboutYouStep(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_chevron_down),
                         contentDescription = "Select country",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(18.dp)
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    disabledTextColor = IfxBlack,
-                    disabledBorderColor = if (errors.countryError != null) Color(0xFFDC2626) else IfxBlack,
-                    disabledLabelColor = IfxBlack,
+                    disabledTextColor = fg,
+                    disabledBorderColor = if (errors.countryError != null) Color(0xFFDC2626) else if (isDark) Color(0xFF343B36) else IfxBlack,
+                    disabledLabelColor = if (isDark) Color(0xFF9CA3AF) else IfxBlack,
+                    disabledContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
                     disabledPlaceholderColor = Color(0xFF9CA3AF)
                 )
             )
@@ -1111,6 +1092,10 @@ private fun OccupationStep(
     onUpdate: (RegisterFormData) -> Unit
 ) {
     var occupationDropdownExpanded by remember { mutableStateOf(false) }
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val fieldColors = registerFieldColors(isDark)
 
     val occupationTagsRow1 = listOf("Student", "Developer", "Designer")
     val occupationTagsRow2 = listOf("Teacher", "Freelancer", "Manager")
@@ -1140,7 +1125,7 @@ private fun OccupationStep(
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -1150,7 +1135,7 @@ private fun OccupationStep(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -1189,7 +1174,7 @@ private fun OccupationStep(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Occupation Dropdown (Black border, professional styling)
+        // Occupation Dropdown
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = formData.selectedOccupation,
@@ -1207,14 +1192,15 @@ private fun OccupationStep(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_chevron_down),
                         contentDescription = "Expand occupation",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(18.dp)
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    disabledTextColor = IfxBlack,
-                    disabledBorderColor = if (errors.occupationError != null) Color(0xFFDC2626) else IfxBlack,
-                    disabledLabelColor = IfxBlack,
+                    disabledTextColor = fg,
+                    disabledBorderColor = if (errors.occupationError != null) Color(0xFFDC2626) else if (isDark) Color(0xFF343B36) else IfxBlack,
+                    disabledLabelColor = if (isDark) Color(0xFF9CA3AF) else IfxBlack,
+                    disabledContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
                     disabledPlaceholderColor = Color(0xFF9CA3AF)
                 )
             )
@@ -1223,9 +1209,9 @@ private fun OccupationStep(
                 expanded = occupationDropdownExpanded,
                 onDismissRequest = { occupationDropdownExpanded = false },
                 shape = RoundedCornerShape(16.dp),
-                containerColor = Color.White,
+                containerColor = if (isDark) Color(0xFF161A18) else Color.White,
                 shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, IfxBlack),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
                 modifier = Modifier.width(240.dp)
             ) {
                 allOccupations.forEach { option ->
@@ -1242,7 +1228,7 @@ private fun OccupationStep(
                                     fontFamily = Inter,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 14.sp,
-                                    color = IfxBlack
+                                    color = fg
                                 )
                                 if (isSelected) {
                                     Box(
@@ -1286,13 +1272,7 @@ private fun OccupationStep(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFD1D5DB),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -1346,6 +1326,9 @@ private fun RoutinesStep(
     errors: RegisterStepErrors,
     onUpdate: (RegisterFormData) -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     val routineTagsRow1 = listOf("Email deadlines", "Calendar")
     val routineTagsRow2 = listOf("Notes", "Study", "Work")
     val routineTagsRow3 = listOf("Location", "Battery & device")
@@ -1374,7 +1357,7 @@ private fun RoutinesStep(
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -1384,7 +1367,7 @@ private fun RoutinesStep(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -1460,6 +1443,9 @@ private fun PermissionsStep(
     formData: RegisterFormData,
     onUpdate: (RegisterFormData) -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1474,7 +1460,7 @@ private fun PermissionsStep(
             fontSize = 32.sp,
             lineHeight = 38.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -1484,7 +1470,7 @@ private fun PermissionsStep(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -1532,6 +1518,10 @@ private fun PermissionToggleItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -1540,13 +1530,13 @@ private fun PermissionToggleItem(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFFF3F4F6)),
+                .background(if (isDark) Color(0xFF1A201D) else Color(0xFFF3F4F6)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = title,
-                tint = IfxBlack,
+                tint = fg,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1559,7 +1549,7 @@ private fun PermissionToggleItem(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
-                color = IfxBlack
+                color = fg
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -1567,7 +1557,7 @@ private fun PermissionToggleItem(
                 fontFamily = Inter,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                color = Color(0xFF6B7280)
+                color = subFg
             )
         }
 
@@ -1580,7 +1570,7 @@ private fun PermissionToggleItem(
                 checkedThumbColor = IfxBlack,
                 checkedTrackColor = IfxLime,
                 uncheckedThumbColor = Color(0xFF9CA3AF),
-                uncheckedTrackColor = Color(0xFFE5E7EB)
+                uncheckedTrackColor = if (isDark) Color(0xFF262D29) else Color(0xFFE5E7EB)
             )
         )
     }

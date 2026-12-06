@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.IfxMuted
@@ -59,11 +62,12 @@ fun WelcomeHeader(
     modifier: Modifier = Modifier
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isDark = LocalIfxIsDark.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
     ) {
         // Pitch-black card container with rounded bottom corners
         Box(
@@ -72,6 +76,17 @@ fun WelcomeHeader(
                 .height(330.dp + statusBarTop)
                 .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))
                 .background(IfxBlack)
+                .then(
+                    if (isDark) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = Color(0xFF232925),
+                            shape = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             // Circuit diagram, ifx logo and grid art
             Image(
@@ -82,6 +97,14 @@ fun WelcomeHeader(
                     .fillMaxWidth()
                     .height(330.dp)
                     .align(Alignment.BottomCenter)
+            )
+
+            // Subtle compact theme + language pills tucked into top-right
+            IfxCompactHeaderControls(
+                forceDarkSurface = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = statusBarTop + 12.dp, end = 18.dp)
             )
 
             // Dynamic Text overlay positioned on the lower left of the card
@@ -130,45 +153,82 @@ fun AuthOptionCard(
     isSelected: Boolean = false,
     iconSize: Dp = 22.dp
 ) {
-    // Dynamic animated colors matching third photo on selection
+    val isDark = LocalIfxIsDark.current
     val cardBg by animateColorAsState(
-        targetValue = if (isSelected) IfxBlack else Color(0xFFF7F8FA),
+        targetValue = when {
+            isSelected && isDark -> Color(0xFF181F15)
+            isSelected -> IfxBlack
+            isDark -> Color(0xFF141816)
+            else -> Color(0xFFF7F8FA)
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authCardBg"
     )
 
     val cardBorderColor by animateColorAsState(
-        targetValue = if (isSelected) Color.Transparent else Color(0xFFE8EAED),
+        targetValue = when {
+            isSelected && isDark -> IfxLime
+            isSelected -> Color.Transparent
+            isDark -> Color(0xFF282E2A)
+            else -> Color(0xFFE8EAED)
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authCardBorder"
     )
 
     val iconBoxBg by animateColorAsState(
-        targetValue = if (isSelected) IfxLime else Color.White,
+        targetValue = when {
+            isSelected -> IfxLime
+            isDark -> Color(0xFF1E2420)
+            else -> Color.White
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authIconBoxBg"
     )
 
     val iconBoxBorderColor by animateColorAsState(
-        targetValue = if (isSelected) Color.Transparent else Color(0xFFE5E7EB),
+        targetValue = when {
+            isSelected -> Color.Transparent
+            isDark -> Color(0xFF303833)
+            else -> Color(0xFFE5E7EB)
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authIconBoxBorder"
     )
 
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            isSelected -> IfxBlack
+            isDark -> Color.White
+            else -> IfxBlack
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "authIconTint"
+    )
+
     val titleColor by animateColorAsState(
-        targetValue = if (isSelected) Color.White else IfxBlack,
+        targetValue = if (isSelected || isDark) Color.White else IfxBlack,
         animationSpec = tween(durationMillis = 220),
         label = "authTitleColor"
     )
 
     val subtitleColor by animateColorAsState(
-        targetValue = if (isSelected) Color(0xFFA0A5AA) else IfxMuted,
+        targetValue = when {
+            isSelected -> Color(0xFFA0A5AA)
+            isDark -> Color(0xFF9CA3AF)
+            else -> IfxMuted
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authSubtitleColor"
     )
 
     val chevronTint by animateColorAsState(
-        targetValue = if (isSelected) Color.White else Color(0xFF1E2022),
+        targetValue = when {
+            isSelected && isDark -> IfxLime
+            isSelected -> Color.White
+            isDark -> Color(0xFF9CA3AF)
+            else -> Color(0xFF1E2022)
+        },
         animationSpec = tween(durationMillis = 220),
         label = "authChevronTint"
     )
@@ -179,7 +239,7 @@ fun AuthOptionCard(
             .height(74.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(cardBg)
-            .border(1.dp, cardBorderColor, RoundedCornerShape(20.dp))
+            .border(if (isSelected && isDark) 1.3.dp else 1.dp, cardBorderColor, RoundedCornerShape(20.dp))
             .clickable(
                 role = Role.Button,
                 onClick = onClick
@@ -203,7 +263,7 @@ fun AuthOptionCard(
                 Icon(
                     painter = painterResource(id = iconRes),
                     contentDescription = null,
-                    tint = IfxBlack,
+                    tint = iconTint,
                     modifier = Modifier.size(iconSize)
                 )
             }
@@ -249,12 +309,17 @@ fun SavedAccountCard(
     account: SavedAccountInfo?,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(76.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(IfxBlack)
+            .background(if (isDark) Color(0xFF151917) else IfxBlack)
+            .then(
+                if (isDark) Modifier.border(1.dp, Color(0xFF2B312D), RoundedCornerShape(22.dp))
+                else Modifier
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(
@@ -341,11 +406,12 @@ fun ContinueAsAccountButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalIfxStrings.current
     val buttonText = when {
-        account != null && account.firstName.isNotEmpty() -> "Continue as ${account.firstName}"
-        account != null && account.fullName.isNotEmpty() -> "Continue as ${account.fullName}"
-        account != null -> "Continue"
-        else -> "Continue as guest"
+        account != null && account.firstName.isNotEmpty() -> "${strings.continueAsPrefix} ${account.firstName}"
+        account != null && account.fullName.isNotEmpty() -> "${strings.continueAsPrefix} ${account.fullName}"
+        account != null -> strings.continueButton
+        else -> strings.continueAsGuest
     }
 
     Button(
@@ -377,13 +443,14 @@ fun WelcomeSectionHeader(
     text: String,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Text(
         text = text,
         fontFamily = Inter,
         fontWeight = FontWeight.Bold,
         fontSize = 12.sp,
         letterSpacing = 0.8.sp,
-        color = IfxMuted,
+        color = if (isDark) Color(0xFF9CA3AF) else IfxMuted,
         modifier = modifier
     )
 }
@@ -398,6 +465,7 @@ fun WelcomeFooter(
     onLinkClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -410,14 +478,14 @@ fun WelcomeFooter(
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 14.sp,
-            color = IfxMuted
+            color = if (isDark) Color(0xFF9CA3AF) else IfxMuted
         )
         Text(
             text = linkText,
             fontFamily = Inter,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
-            color = IfxBlack,
+            color = if (isDark) IfxLime else IfxBlack,
             textDecoration = TextDecoration.Underline,
             modifier = Modifier.clickable(onClick = onLinkClick)
         )

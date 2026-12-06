@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +49,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxLanguage
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.IfxMuted
@@ -146,6 +150,9 @@ fun IfxTopBar(
     showSkip: Boolean = true,
     onSkip: () -> Unit = {}
 ) {
+    val effectiveDark = isDark || LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val oStrings = remember(appLanguage) { onboardingStringsFor(appLanguage) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -159,7 +166,7 @@ fun IfxTopBar(
             modifier = Modifier
                 .size(42.dp)
                 .then(
-                    if (isDark) {
+                    if (effectiveDark) {
                         Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0xFF2B2F27), RoundedCornerShape(12.dp))
@@ -169,25 +176,32 @@ fun IfxTopBar(
                 )
         )
 
-        if (showSkip) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        role = Role.Button,
-                        onClick = onSkip
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IfxCompactHeaderControls(forceDarkSurface = effectiveDark)
+
+            if (showSkip) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onSkip
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .semantics { contentDescription = "Skip onboarding" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = oStrings.skip,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.5.sp,
+                        color = if (effectiveDark) Color(0xFFC2C8C4) else IfxMuted
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .semantics { contentDescription = "Skip onboarding" },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Skip",
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = if (isDark) Color(0xFFA0A0A0) else IfxMuted
-                )
+                }
             }
         }
     }

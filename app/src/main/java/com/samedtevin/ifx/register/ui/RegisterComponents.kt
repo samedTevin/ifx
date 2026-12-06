@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.window.DialogProperties
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.components.IfxSignalBar
 import com.samedtevin.ifx.ui.components.IfxStepRail
 import com.samedtevin.ifx.ui.theme.IfxBlack
@@ -87,10 +89,12 @@ fun RegisterTopBar(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -100,10 +104,12 @@ fun RegisterTopBar(
             Icon(
                 painter = painterResource(id = R.drawable.ic_back_arrow),
                 contentDescription = "Back",
-                tint = IfxBlack,
+                tint = if (isDark) Color.White else IfxBlack,
                 modifier = Modifier.size(24.dp)
             )
         }
+
+        IfxCompactHeaderControls()
     }
 }
 
@@ -136,13 +142,15 @@ fun IfxCompactSearchField(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .border(1.5.dp, IfxBlack, RoundedCornerShape(12.dp))
+            .background(if (isDark) Color(0xFF1A201D) else Color.White)
+            .border(1.5.dp, if (isDark) Color(0xFF343B36) else IfxBlack, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -152,13 +160,13 @@ fun IfxCompactSearchField(
             val radius = size.minDimension * 0.34f
             val center = Offset(size.width * 0.42f, size.height * 0.42f)
             drawCircle(
-                color = Color(0xFF4B5563),
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563),
                 radius = radius,
                 center = center,
                 style = Stroke(width = stroke)
             )
             drawLine(
-                color = Color(0xFF4B5563),
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563),
                 start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
                 end = Offset(size.width * 0.90f, size.height * 0.90f),
                 strokeWidth = stroke,
@@ -191,9 +199,9 @@ fun IfxCompactSearchField(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
-                    color = IfxBlack
+                    color = fg
                 ),
-                cursorBrush = SolidColor(IfxBlack),
+                cursorBrush = SolidColor(if (isDark) IfxLime else IfxBlack),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -204,14 +212,14 @@ fun IfxCompactSearchField(
                 modifier = Modifier
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFF3F4F6))
+                    .background(if (isDark) Color(0xFF282E2A) else Color(0xFFF3F4F6))
                     .clickable { onValueChange("") },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_close),
                     contentDescription = "Clear search",
-                    tint = IfxBlack,
+                    tint = fg,
                     modifier = Modifier.size(12.dp)
                 )
             }
@@ -354,14 +362,15 @@ fun RegisterSelectChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Box(
         modifier = modifier
             .height(42.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) IfxLime else Color.White)
+            .background(if (isSelected) IfxLime else if (isDark) Color(0xFF151917) else Color.White)
             .border(
                 width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) IfxBlack else Color(0xFF0B0B0B),
+                color = if (isSelected) IfxBlack else if (isDark) Color(0xFF343B36) else Color(0xFF0B0B0B),
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(
@@ -391,7 +400,7 @@ fun RegisterSelectChip(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = IfxBlack
+                color = if (isSelected) IfxBlack else if (isDark) Color.White else IfxBlack
             )
         }
     }
@@ -407,14 +416,16 @@ fun ExperienceToggle(
     modifier: Modifier = Modifier
 ) {
     val options = listOf("New", "Some", "Pro")
+    val isDark = LocalIfxIsDark.current
+    val borderCol = if (isDark) Color(0xFF343B36) else Color(0xFF0B0B0B)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White)
-            .border(1.dp, Color(0xFF0B0B0B), RoundedCornerShape(24.dp))
+            .background(if (isDark) Color(0xFF151917) else Color.White)
+            .border(1.dp, borderCol, RoundedCornerShape(24.dp))
     ) {
         options.forEachIndexed { index, option ->
             val isSelected = selectedExperience.equals(option, ignoreCase = true)
@@ -446,7 +457,7 @@ fun ExperienceToggle(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = IfxBlack
+                        color = if (isSelected) IfxBlack else if (isDark) Color.White else IfxBlack
                     )
                 }
             }
@@ -455,7 +466,7 @@ fun ExperienceToggle(
                     modifier = Modifier
                         .width(1.dp)
                         .height(46.dp)
-                        .background(Color(0xFF0B0B0B))
+                        .background(borderCol)
                 )
             }
         }
@@ -471,14 +482,15 @@ fun IfxCheckbox(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Box(
         modifier = modifier
             .size(22.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (checked) IfxLime else Color.White)
+            .background(if (checked) IfxLime else if (isDark) Color(0xFF151917) else Color.White)
             .border(
                 width = 1.5.dp,
-                color = if (checked) IfxBlack else Color(0xFF0B0B0B),
+                color = if (checked) IfxBlack else if (isDark) Color(0xFF424A45) else Color(0xFF0B0B0B),
                 shape = RoundedCornerShape(6.dp)
             )
             .clickable(
@@ -530,11 +542,17 @@ fun CountryPickerDialog(
         }
     }
 
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val dialogBg = if (isDark) Color(0xFF141816) else Color.White
+    val dialogBorder = if (isDark) Color(0xFF2D3430) else IfxBlack
+    val dividerCol = if (isDark) Color(0xFF252B27) else Color(0xFFF3F4F6)
+
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.5.dp, IfxBlack),
+            color = dialogBg,
+            border = BorderStroke(1.5.dp, dialogBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
@@ -553,7 +571,7 @@ fun CountryPickerDialog(
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp,
-                        color = IfxBlack,
+                        color = fg,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -562,12 +580,12 @@ fun CountryPickerDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6))
+                            .background(if (isDark) Color(0xFF202622) else Color(0xFFF3F4F6))
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
                             contentDescription = "Close",
-                            tint = IfxBlack,
+                            tint = fg,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -601,10 +619,10 @@ fun CountryPickerDialog(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 15.sp,
-                                color = IfxBlack
+                                color = fg
                             )
                         }
-                        HorizontalDivider(color = Color(0xFFF3F4F6), thickness = 1.dp)
+                        HorizontalDivider(color = dividerCol, thickness = 1.dp)
                     }
 
                     if (filteredCountries.isEmpty()) {
@@ -641,11 +659,13 @@ fun PhotoSourceDialog(
     onChooseGallery: () -> Unit,
     onRemovePhoto: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.5.dp, IfxBlack),
+            color = if (isDark) Color(0xFF141816) else Color.White,
+            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
@@ -654,7 +674,7 @@ fun PhotoSourceDialog(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 20.sp,
-                    color = IfxBlack
+                    color = fg
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -663,7 +683,7 @@ fun PhotoSourceDialog(
                     text = "Choose an option to set your avatar photo.",
                     fontFamily = Inter,
                     fontSize = 13.5.sp,
-                    color = Color(0xFF6B7280)
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -683,7 +703,7 @@ fun PhotoSourceDialog(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_camera),
                         contentDescription = "Camera",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -692,7 +712,7 @@ fun PhotoSourceDialog(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                 }
 
@@ -713,7 +733,7 @@ fun PhotoSourceDialog(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_gallery),
                         contentDescription = "Gallery",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -722,7 +742,7 @@ fun PhotoSourceDialog(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                 }
 
@@ -905,11 +925,16 @@ fun PhoneCodePickerDialog(
         }
     }
 
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
+    val divCol = if (isDark) Color(0xFF252B27) else Color(0xFFF3F4F6)
+
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.5.dp, IfxBlack),
+            color = if (isDark) Color(0xFF141816) else Color.White,
+            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
@@ -926,7 +951,7 @@ fun PhoneCodePickerDialog(
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp,
-                        color = IfxBlack,
+                        color = fg,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -935,12 +960,12 @@ fun PhoneCodePickerDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6))
+                            .background(if (isDark) Color(0xFF202622) else Color(0xFFF3F4F6))
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
                             contentDescription = "Close",
-                            tint = IfxBlack,
+                            tint = fg,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -976,7 +1001,7 @@ fun PhoneCodePickerDialog(
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 14.5.sp,
-                                    color = IfxBlack,
+                                    color = fg,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
@@ -984,11 +1009,11 @@ fun PhoneCodePickerDialog(
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.5.sp,
-                                    color = Color(0xFF4B5563)
+                                    color = subFg
                                 )
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFF3F4F6), thickness = 1.dp)
+                        HorizontalDivider(color = divCol, thickness = 1.dp)
                     }
 
                     if (filteredList.isEmpty()) {
@@ -1085,6 +1110,13 @@ fun TermsAndPrivacyDialog(
         }
     }
 
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val bodyCol = if (isDark) Color(0xFFD1D5DB) else Color(0xFF2D333D)
+    val subCol = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val surfBg = if (isDark) Color(0xFF141816) else Color.White
+    val divCol = if (isDark) Color(0xFF252B27) else Color(0xFFE5E7EB)
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -1095,15 +1127,15 @@ fun TermsAndPrivacyDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.5.dp, IfxBlack),
+            color = surfBg,
+            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .fillMaxHeight(0.90f)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Clean Top Breadcrumb Bar (like a dedicated Privacy & Trust portal header)
+                // 1. Clean Top Breadcrumb Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1115,11 +1147,10 @@ fun TermsAndPrivacyDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Clean Split-Book / Document Icon
                         Canvas(modifier = Modifier.size(20.dp)) {
                             val stroke = 1.8.dp.toPx()
                             drawRoundRect(
-                                color = IfxBlack,
+                                color = fg,
                                 topLeft = Offset(1.dp.toPx(), 2.dp.toPx()),
                                 size = androidx.compose.ui.geometry.Size(
                                     size.width - 2.dp.toPx(),
@@ -1129,7 +1160,7 @@ fun TermsAndPrivacyDialog(
                                 style = Stroke(width = stroke)
                             )
                             drawLine(
-                                color = IfxBlack,
+                                color = fg,
                                 start = Offset(size.width * 0.42f, 2.dp.toPx()),
                                 end = Offset(size.width * 0.42f, size.height - 2.dp.toPx()),
                                 strokeWidth = stroke
@@ -1140,7 +1171,7 @@ fun TermsAndPrivacyDialog(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp,
-                            color = Color(0xFF4B5563)
+                            color = subCol
                         )
                     }
 
@@ -1149,20 +1180,20 @@ fun TermsAndPrivacyDialog(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6))
+                            .background(if (isDark) Color(0xFF202622) else Color(0xFFF3F4F6))
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
                             contentDescription = "Close",
-                            tint = IfxBlack,
+                            tint = fg,
                             modifier = Modifier.size(15.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 1.dp)
+                HorizontalDivider(color = divCol, thickness = 1.dp)
 
-                // 2. Scrollable Editorial Article Body (clean pure white, zero nested box clutter)
+                // 2. Scrollable Editorial Article Body
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -1177,7 +1208,7 @@ fun TermsAndPrivacyDialog(
                         fontSize = 30.sp,
                         lineHeight = 35.sp,
                         letterSpacing = (-0.8).sp,
-                        color = IfxBlack
+                        color = fg
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1187,7 +1218,7 @@ fun TermsAndPrivacyDialog(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.5.sp,
-                        color = Color(0xFF6B7280)
+                        color = subCol
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -1198,7 +1229,7 @@ fun TermsAndPrivacyDialog(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.5.sp,
                         lineHeight = 23.sp,
-                        color = IfxBlack
+                        color = fg
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -1208,8 +1239,8 @@ fun TermsAndPrivacyDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White)
-                            .border(1.2.dp, Color(0xFFE2E6EC), RoundedCornerShape(18.dp))
+                            .background(if (isDark) Color(0xFF1A201D) else Color.White)
+                            .border(1.2.dp, if (isDark) Color(0xFF2D3430) else Color(0xFFE2E6EC), RoundedCornerShape(18.dp))
                             .padding(20.dp)
                     ) {
                         Text(
@@ -1218,7 +1249,7 @@ fun TermsAndPrivacyDialog(
                             fontWeight = FontWeight.Black,
                             fontSize = 40.sp,
                             lineHeight = 36.sp,
-                            color = IfxBlack
+                            color = if (isDark) IfxLime else IfxBlack
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1228,7 +1259,7 @@ fun TermsAndPrivacyDialog(
                             fontSize = 18.sp,
                             lineHeight = 25.sp,
                             letterSpacing = (-0.3).sp,
-                            color = IfxBlack
+                            color = fg
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
@@ -1247,7 +1278,7 @@ fun TermsAndPrivacyDialog(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = Color(0xFF6B7280)
+                                color = subCol
                             )
                         }
                     }
@@ -1262,7 +1293,7 @@ fun TermsAndPrivacyDialog(
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.5.sp,
                             lineHeight = 22.sp,
-                            color = Color(0xFF1F242D)
+                            color = bodyCol
                         )
                         if (idx < LegalTermsContent.introParagraphs.lastIndex) {
                             Spacer(modifier = Modifier.height(14.dp))
@@ -1279,7 +1310,7 @@ fun TermsAndPrivacyDialog(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.5.sp,
                             letterSpacing = (-0.2).sp,
-                            color = IfxBlack
+                            color = fg
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         section.paragraphs.forEachIndexed { pIdx, para ->
@@ -1289,7 +1320,7 @@ fun TermsAndPrivacyDialog(
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 14.5.sp,
                                 lineHeight = 22.sp,
-                                color = Color(0xFF2D333D)
+                                color = bodyCol
                             )
                             if (pIdx < section.paragraphs.lastIndex) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -1297,7 +1328,7 @@ fun TermsAndPrivacyDialog(
                         }
                         if (idx < LegalTermsContent.sections.lastIndex) {
                             Spacer(modifier = Modifier.height(22.dp))
-                            HorizontalDivider(color = Color(0xFFF1F3F5), thickness = 1.dp)
+                            HorizontalDivider(color = divCol, thickness = 1.dp)
                             Spacer(modifier = Modifier.height(20.dp))
                         }
                     }
@@ -1305,13 +1336,13 @@ fun TermsAndPrivacyDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 1.dp)
+                HorizontalDivider(color = divCol, thickness = 1.dp)
 
                 // 3. Docked Bottom Reading Progress + Accept Controls
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White)
+                        .background(surfBg)
                         .padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
                     IfxSignalBar(
@@ -1329,10 +1360,10 @@ fun TermsAndPrivacyDialog(
                         Button(
                             onClick = onDismissRequest,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = IfxBlack
+                                containerColor = if (isDark) Color(0xFF1C221F) else Color.White,
+                                contentColor = fg
                             ),
-                            border = BorderStroke(1.5.dp, IfxBlack),
+                            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF343B36) else IfxBlack),
                             shape = RoundedCornerShape(22.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier
@@ -1344,7 +1375,7 @@ fun TermsAndPrivacyDialog(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = IfxBlack,
+                                color = fg,
                                 maxLines = 1,
                                 softWrap = false
                             )

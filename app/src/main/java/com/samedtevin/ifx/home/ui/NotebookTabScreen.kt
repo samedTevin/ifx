@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,22 +45,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.NotebookEntry
-import com.samedtevin.ifx.data.local.formatRelativeTime
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
 
-private enum class NotebookFilter(val label: String) {
-    ALL("All"),
-    AUTO("Auto-saved"),
-    MANUAL("Manual"),
-    PINNED("Pinned")
+private enum class NotebookFilter {
+    ALL,
+    AUTO,
+    MANUAL,
+    PINNED;
+
+    fun localizedLabel(s: IfxLocalizedStrings): String = when (this) {
+        ALL -> s.catAll
+        AUTO -> s.nbFilterAutoSaved
+        MANUAL -> s.nbFilterManual
+        PINNED -> s.nbFilterPinned
+    }
 }
 
 /**
@@ -73,8 +83,12 @@ fun NotebookTabSection(
     onSaveNote: (NotebookEntry) -> Unit,
     onTogglePin: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
+    isDarkTheme: Boolean = false,
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
     modifier: Modifier = Modifier
 ) {
+    val strings = remember(appLanguage) { stringsForLanguage(appLanguage) }
+    val layoutDirection = if (appLanguage == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf(NotebookFilter.ALL) }
     var editingNote by remember { mutableStateOf<NotebookEntry?>(null) }
@@ -98,6 +112,7 @@ fun NotebookTabSection(
         }
     }
 
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -114,35 +129,35 @@ fun NotebookTabSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Notebook",
+                        text = strings.notebookTitle,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 30.sp,
                         letterSpacing = (-0.8).sp,
-                        color = IfxBlack
+                        color = if (isDarkTheme) Color.White else IfxBlack
                     )
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(IfxBlack)
+                            .background(if (isDarkTheme) IfxLime else IfxBlack)
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "OFFLINE",
+                            text = strings.offlineBadge,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 9.5.sp,
                             letterSpacing = 0.8.sp,
-                            color = IfxLime
+                            color = if (isDarkTheme) IfxBlack else IfxLime
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Local smart notes saved by your Sparks or written by you.",
+                    text = strings.notebookSubtitle,
                     fontFamily = Inter,
                     fontSize = 13.5.sp,
-                    color = Color(0xFF525866)
+                    color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF525866)
                 )
             }
 
@@ -159,7 +174,7 @@ fun NotebookTabSection(
                 shadowElevation = 2.dp
             ) {
                 Text(
-                    text = "+ Note",
+                    text = strings.addNoteShort,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 13.5.sp,
@@ -175,7 +190,7 @@ fun NotebookTabSection(
             onValueChange = { searchQuery = it },
             placeholder = {
                 Text(
-                    text = "Search notes, tags, or Sparks...",
+                    text = strings.searchNotesPlaceholder,
                     fontFamily = Inter,
                     fontSize = 14.sp,
                     color = Color(0xFF8C929D)
@@ -187,7 +202,7 @@ fun NotebookTabSection(
                         text = "✕",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = Color(0xFF525866),
+                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF525866),
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable { searchQuery = "" }
@@ -198,11 +213,13 @@ fun NotebookTabSection(
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFFE0E4EA),
-                cursorColor = IfxBlack,
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White
+                focusedBorderColor = if (isDarkTheme) IfxLime else IfxBlack,
+                unfocusedBorderColor = if (isDarkTheme) Color(0xFF2B312D) else Color(0xFFE0E4EA),
+                focusedTextColor = if (isDarkTheme) Color.White else IfxBlack,
+                unfocusedTextColor = if (isDarkTheme) Color.White else IfxBlack,
+                cursorColor = if (isDarkTheme) IfxLime else IfxBlack,
+                focusedContainerColor = if (isDarkTheme) Color(0xFF151917) else Color.White,
+                unfocusedContainerColor = if (isDarkTheme) Color(0xFF151917) else Color.White
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -226,26 +243,53 @@ fun NotebookTabSection(
                     }
                 }
                 val pillBg by animateColorAsState(
-                    targetValue = if (isSelected) IfxBlack else Color.White,
+                    targetValue = when {
+                        isSelected && isDarkTheme -> IfxLime
+                        isSelected -> IfxBlack
+                        isDarkTheme -> Color(0xFF151917)
+                        else -> Color.White
+                    },
                     animationSpec = tween(180),
                     label = "nbPillBg"
                 )
                 val labelColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else IfxBlack,
+                    targetValue = when {
+                        isSelected && isDarkTheme -> IfxBlack
+                        isSelected -> Color.White
+                        isDarkTheme -> Color.White
+                        else -> IfxBlack
+                    },
                     animationSpec = tween(180),
                     label = "nbLabelColor"
                 )
                 val badgeBg by animateColorAsState(
-                    targetValue = if (isSelected) IfxLime else Color(0xFFF1F3F5),
+                    targetValue = when {
+                        isSelected && isDarkTheme -> IfxBlack
+                        isSelected -> IfxLime
+                        isDarkTheme -> Color(0xFF252B27)
+                        else -> Color(0xFFF1F3F5)
+                    },
                     animationSpec = tween(180),
                     label = "nbBadgeBg"
                 )
+                val badgeFg = when {
+                    isSelected && isDarkTheme -> IfxLime
+                    isSelected -> IfxBlack
+                    isDarkTheme -> Color.White
+                    else -> IfxBlack
+                }
+                val borderCol = when {
+                    isSelected && isDarkTheme -> IfxLime
+                    isSelected -> IfxBlack
+                    isDarkTheme -> Color(0xFF2B312D)
+                    else -> Color(0xFFE0E4EA)
+                }
 
                 Surface(
                     onClick = { activeFilter = filter },
                     shape = CircleShape,
                     color = pillBg,
-                    border = BorderStroke(1.dp, if (isSelected) IfxBlack else Color(0xFFE0E4EA)),
+                    border = BorderStroke(1.dp, borderCol),
                     modifier = Modifier.height(40.dp)
                 ) {
                     Row(
@@ -254,7 +298,7 @@ fun NotebookTabSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = filter.label,
+                            text = filter.localizedLabel(strings),
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
@@ -272,7 +316,7 @@ fun NotebookTabSection(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 11.5.sp,
-                                color = IfxBlack
+                                color = badgeFg
                             )
                         }
                     }
@@ -284,8 +328,8 @@ fun NotebookTabSection(
         if (filteredNotes.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = Color.White,
-                border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
+                color = if (isDarkTheme) Color(0xFF151917) else Color.White,
+                border = BorderStroke(1.2.dp, if (isDarkTheme) Color(0xFF2B312D) else Color(0xFFE4E7EC)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -295,23 +339,19 @@ fun NotebookTabSection(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (searchQuery.isNotBlank()) "No matching notes" else "No notes here yet",
+                        text = if (searchQuery.isNotBlank()) strings.noMatchingNotes else strings.noNotesYet,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp,
-                        color = IfxBlack
+                        color = if (isDarkTheme) Color.White else IfxBlack
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (searchQuery.isNotBlank()) {
-                            "Try another keyword or clear your search filter."
-                        } else {
-                            "Notes saved by your Sparks or created manually stay stored locally even offline."
-                        },
+                        text = strings.notebookSubtitle,
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
-                        color = Color(0xFF686D76),
+                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF686D76),
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -327,13 +367,13 @@ fun NotebookTabSection(
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = IfxBlack,
-                            contentColor = IfxLime
+                            containerColor = if (isDarkTheme) IfxLime else IfxBlack,
+                            contentColor = if (isDarkTheme) IfxBlack else IfxLime
                         ),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = if (searchQuery.isNotBlank()) "Reset filter" else "+ Create Note",
+                            text = if (searchQuery.isNotBlank()) strings.resetFilter else strings.createNoteButton,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.5.sp
@@ -347,6 +387,9 @@ fun NotebookTabSection(
                     key(note.id) {
                         OfflineNotebookCard(
                             note = note,
+                            appLanguage = appLanguage,
+                            strings = strings,
+                            isDarkTheme = isDarkTheme,
                             onClick = {
                                 editingNote = note
                                 isCreatingNew = false
@@ -362,6 +405,7 @@ fun NotebookTabSection(
     if (isCreatingNew || editingNote != null) {
         NotebookEditorSheet(
             initialNote = editingNote,
+            strings = strings,
             onDismiss = {
                 isCreatingNew = false
                 editingNote = null
@@ -378,23 +422,32 @@ fun NotebookTabSection(
             }
         )
     }
+    }
 }
 
 @Composable
 private fun OfflineNotebookCard(
     note: NotebookEntry,
+    appLanguage: AppLanguage,
+    strings: IfxLocalizedStrings,
+    isDarkTheme: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        color = Color.White,
+        color = if (isDarkTheme) Color(0xFF151917) else Color.White,
         border = BorderStroke(
             width = if (note.isPinned) 1.5.dp else 1.2.dp,
-            color = if (note.isPinned) IfxBlack else Color(0xFFE4E7EC)
+            color = when {
+                note.isPinned && isDarkTheme -> IfxLime
+                note.isPinned -> IfxBlack
+                isDarkTheme -> Color(0xFF2B312D)
+                else -> Color(0xFFE4E7EC)
+            }
         ),
-        shadowElevation = if (note.isPinned) 4.dp else 2.dp,
+        shadowElevation = if (isDarkTheme) 0.dp else if (note.isPinned) 4.dp else 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -417,52 +470,77 @@ private fun OfflineNotebookCard(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (note.isAutoGenerated) IfxBlack else Color(0xFFF1F3F5))
+                            .background(
+                                when {
+                                    note.isAutoGenerated -> IfxBlack
+                                    isDarkTheme -> Color(0xFF242B27)
+                                    else -> Color(0xFFF1F3F5)
+                                }
+                            )
+                            .border(
+                                width = if (isDarkTheme && note.isAutoGenerated) 1.dp else 0.dp,
+                                color = if (isDarkTheme && note.isAutoGenerated) Color(0xFF2E3631) else Color.Transparent,
+                                shape = CircleShape
+                            )
                             .padding(horizontal = 9.dp, vertical = 3.5.dp)
                     ) {
                         Text(
                             text = if (note.isAutoGenerated) {
-                                "AUTO · ${note.sourceSparkTitle ?: "Spark"}"
+                                "${strings.autoBadge} · ${localizeKnownSparkTitle(note.sourceSparkTitle ?: "Spark", appLanguage)}"
                             } else {
-                                "MANUAL"
+                                strings.manualBadge
                             },
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 10.sp,
                             letterSpacing = 0.5.sp,
-                            color = if (note.isAutoGenerated) IfxLime else Color(0xFF4B525E),
+                            color = when {
+                                note.isAutoGenerated -> IfxLime
+                                isDarkTheme -> Color(0xFFD1D5DB)
+                                else -> Color(0xFF4B525E)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Text(
-                        text = formatRelativeTime(note.updatedAtMillis),
+                        text = formatRelativeTimeLocalized(note.updatedAtMillis, appLanguage, strings),
                         fontFamily = Inter,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = Color(0xFF8C929D)
+                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF8C929D)
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (note.isPinned) IfxLime else Color(0xFFF3F4F6))
+                        .background(
+                            when {
+                                note.isPinned -> IfxLime
+                                isDarkTheme -> Color(0xFF242B27)
+                                else -> Color(0xFFF3F4F6)
+                            }
+                        )
                         .border(
-                            width = if (note.isPinned) 1.dp else 0.dp,
-                            color = if (note.isPinned) IfxBlack else Color.Transparent,
+                            width = if (note.isPinned || isDarkTheme) 1.dp else 0.dp,
+                            color = when {
+                                note.isPinned -> IfxBlack
+                                isDarkTheme -> Color(0xFF343B36)
+                                else -> Color.Transparent
+                            },
                             shape = CircleShape
                         )
                         .clickable(onClick = onTogglePin)
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (note.isPinned) "Pinned" else "Pin",
+                        text = if (note.isPinned) strings.pinnedState else strings.pinAction,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = IfxBlack
+                        color = if (note.isPinned) IfxBlack else if (isDarkTheme) Color.White else IfxBlack
                     )
                 }
             }
@@ -474,7 +552,7 @@ private fun OfflineNotebookCard(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 17.sp,
                 letterSpacing = (-0.3).sp,
-                color = IfxBlack,
+                color = if (isDarkTheme) Color.White else IfxBlack,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -484,7 +562,7 @@ private fun OfflineNotebookCard(
                 fontFamily = Inter,
                 fontSize = 13.5.sp,
                 lineHeight = 19.5.sp,
-                color = Color(0xFF4B525E),
+                color = if (isDarkTheme) Color(0xFFB4BBC5) else Color(0xFF4B525E),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
@@ -498,7 +576,7 @@ private fun OfflineNotebookCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFF5F6F8))
+                                .background(if (isDarkTheme) Color(0xFF222824) else Color(0xFFF5F6F8))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -506,7 +584,7 @@ private fun OfflineNotebookCard(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp,
-                                color = Color(0xFF525866)
+                                color = if (isDarkTheme) Color(0xFFD1D5DB) else Color(0xFF525866)
                             )
                         }
                     }
@@ -520,10 +598,15 @@ private fun OfflineNotebookCard(
 @Composable
 private fun NotebookEditorSheet(
     initialNote: NotebookEntry?,
+    strings: IfxLocalizedStrings,
     onDismiss: () -> Unit,
     onSave: (NotebookEntry) -> Unit,
     onDelete: (String) -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     val isEditing = initialNote != null
     var title by rememberSaveable(initialNote?.id) { mutableStateOf(initialNote?.title ?: "") }
     var content by rememberSaveable(initialNote?.id) { mutableStateOf(initialNote?.content ?: "") }
@@ -533,11 +616,22 @@ private fun NotebookEditorSheet(
     var isPinned by rememberSaveable(initialNote?.id) { mutableStateOf(initialNote?.isPinned ?: false) }
 
     val quickTags = listOf("Deadline", "Study", "Personal", "Review", "Work")
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+        focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedLabelColor = subFg,
+        focusedTextColor = fg,
+        unfocusedTextColor = fg,
+        cursorColor = if (isDark) IfxLime else IfxBlack,
+        focusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White,
+        unfocusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -556,19 +650,19 @@ private fun NotebookEditorSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isEditing) "Edit Note" else "New Offline Note",
+                        text = if (isEditing) strings.editNoteTitle else strings.newNoteTitle,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 21.sp,
                         letterSpacing = (-0.4).sp,
-                        color = IfxBlack
+                        color = fg
                     )
                     if (initialNote?.isAutoGenerated == true && !initialNote.sourceSparkTitle.isNullOrBlank()) {
                         Text(
-                            text = "Auto-saved by ${initialNote.sourceSparkTitle}",
+                            text = "${strings.nbFilterAutoSaved} · ${initialNote.sourceSparkTitle}",
                             fontFamily = Inter,
                             fontSize = 12.5.sp,
-                            color = Color(0xFF686D76)
+                            color = subFg
                         )
                     }
                 }
@@ -579,59 +673,42 @@ private fun NotebookEditorSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
+                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = fg)
                 }
             }
 
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title", fontFamily = Inter, fontSize = 13.sp) },
-                placeholder = { Text("e.g. Exam schedule summary", fontFamily = Inter, fontSize = 14.sp) },
+                label = { Text(strings.noteTitleLabel, fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD0D5DD),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = content,
                 onValueChange = { content = it },
-                label = { Text("Note details", fontFamily = Inter, fontSize = 13.sp) },
-                placeholder = { Text("Write details, deadlines, or action items...", fontFamily = Inter, fontSize = 14.sp) },
+                label = { Text(strings.noteDetailsLabel, fontFamily = Inter, fontSize = 13.sp) },
                 minLines = 4,
                 maxLines = 8,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD0D5DD),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = tagsText,
                 onValueChange = { tagsText = it },
-                label = { Text("Tags (comma separated)", fontFamily = Inter, fontSize = 13.sp) },
+                label = { Text(strings.noteTagsLabel, fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD0D5DD),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -655,22 +732,33 @@ private fun NotebookEditorSheet(
                             tagsText = next.joinToString(", ")
                         },
                         shape = CircleShape,
-                        color = if (hasTag) IfxLime else Color(0xFFF3F4F6),
-                        border = BorderStroke(1.dp, if (hasTag) IfxBlack else Color.Transparent)
+                        color = when {
+                            hasTag -> IfxLime
+                            isDark -> Color(0xFF222824)
+                            else -> Color(0xFFF3F4F6)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                hasTag -> IfxBlack
+                                isDark -> Color(0xFF343B36)
+                                else -> Color.Transparent
+                            }
+                        )
                     ) {
                         Text(
                             text = "#$preset",
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = IfxBlack,
+                            color = if (hasTag) IfxBlack else fg,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = Color(0xFFF1F3F5))
+            HorizontalDivider(color = if (isDark) Color(0xFF252B27) else Color(0xFFF1F3F5))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -678,23 +766,33 @@ private fun NotebookEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Pin to top of Notebook",
+                    text = strings.pinToTopLabel,
                     fontFamily = Inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
-                    color = IfxBlack
+                    color = fg
                 )
                 Surface(
                     onClick = { isPinned = !isPinned },
                     shape = CircleShape,
-                    color = if (isPinned) IfxBlack else Color(0xFFF1F3F5)
+                    color = when {
+                        isPinned && isDark -> IfxLime
+                        isPinned -> IfxBlack
+                        isDark -> Color(0xFF222824)
+                        else -> Color(0xFFF1F3F5)
+                    }
                 ) {
                     Text(
-                        text = if (isPinned) "Pinned ✓" else "Off",
+                        text = if (isPinned) "${strings.pinnedState} ✓" else strings.pinAction,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp,
-                        color = if (isPinned) IfxLime else Color(0xFF525866),
+                        color = when {
+                            isPinned && isDark -> IfxBlack
+                            isPinned -> IfxLime
+                            isDark -> Color.White
+                            else -> Color(0xFF525866)
+                        },
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -708,17 +806,17 @@ private fun NotebookEditorSheet(
                     Button(
                         onClick = { onDelete(initialNote.id) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFFDC2626)
+                            containerColor = if (isDark) Color(0xFF231618) else Color.White,
+                            contentColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
                         ),
-                        border = BorderStroke(1.2.dp, Color(0xFFF3D1D1)),
+                        border = BorderStroke(1.2.dp, if (isDark) Color(0xFF4A2528) else Color(0xFFF3D1D1)),
                         shape = CircleShape,
                         modifier = Modifier
                             .weight(0.75f)
                             .height(50.dp)
                     ) {
                         Text(
-                            text = "Delete",
+                            text = strings.deleteShort,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -754,9 +852,9 @@ private fun NotebookEditorSheet(
                     },
                     enabled = title.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
-                        contentColor = IfxLime,
-                        disabledContainerColor = Color(0xFFE5E7EB),
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else IfxLime,
+                        disabledContainerColor = if (isDark) Color(0xFF222824) else Color(0xFFE5E7EB),
                         disabledContentColor = Color(0xFF98A2B3)
                     ),
                     shape = CircleShape,
@@ -765,7 +863,7 @@ private fun NotebookEditorSheet(
                         .height(50.dp)
                 ) {
                     Text(
-                        text = "Save offline",
+                        text = strings.saveOfflineButton,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp

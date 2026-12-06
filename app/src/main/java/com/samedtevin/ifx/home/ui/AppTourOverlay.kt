@@ -105,6 +105,10 @@ fun AppTourInviteDialog(
     onStartTour: () -> Unit,
     onSkip: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFFB4BBC5) else Color(0xFF4B525E)
+
     Dialog(
         onDismissRequest = onSkip,
         properties = DialogProperties(
@@ -114,7 +118,8 @@ fun AppTourInviteDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = Color.White,
+            color = if (isDark) Color(0xFF151917) else Color.White,
+            border = if (isDark) BorderStroke(1.dp, Color(0xFF2D3530)) else null,
             shadowElevation = 18.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -140,21 +145,21 @@ fun AppTourInviteDialog(
                     Surface(
                         onClick = onSkip,
                         shape = CircleShape,
-                        color = Color(0xFFF3F5F0),
+                        color = if (isDark) Color(0xFF222824) else Color(0xFFF3F5F0),
                         modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Canvas(modifier = Modifier.size(13.dp)) {
                                 val stroke = 2.dp.toPx()
                                 drawLine(
-                                    color = IfxBlack,
+                                    color = fg,
                                     start = Offset(0f, 0f),
                                     end = Offset(size.width, size.height),
                                     strokeWidth = stroke,
                                     cap = StrokeCap.Round
                                 )
                                 drawLine(
-                                    color = IfxBlack,
+                                    color = fg,
                                     start = Offset(size.width, 0f),
                                     end = Offset(0f, size.height),
                                     strokeWidth = stroke,
@@ -175,7 +180,7 @@ fun AppTourInviteDialog(
                     fontSize = 34.sp,
                     lineHeight = 38.sp,
                     letterSpacing = (-1.1).sp,
-                    color = IfxBlack
+                    color = fg
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -209,7 +214,7 @@ fun AppTourInviteDialog(
                         fontSize = 34.sp,
                         lineHeight = 38.sp,
                         letterSpacing = (-1.0).sp,
-                        color = IfxBlack,
+                        color = fg,
                         modifier = Modifier.padding(start = 4.dp)
                     )
                 }
@@ -223,7 +228,7 @@ fun AppTourInviteDialog(
                     fontSize = 18.5.sp,
                     lineHeight = 24.sp,
                     letterSpacing = (-0.2).sp,
-                    color = Color(0xFF4B525E)
+                    color = subFg
                 )
 
                 Spacer(modifier = Modifier.height(22.dp))
@@ -234,7 +239,7 @@ fun AppTourInviteDialog(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
                     letterSpacing = 1.1.sp,
-                    color = Color(0xFF525866)
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866)
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -261,12 +266,14 @@ fun AppTourInviteDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Primary CTA: Solid Black Capsule with Electric Lime text & crisp vector arrow
+                // Primary CTA
+                val ctaBg = if (isDark) IfxLime else IfxBlack
+                val ctaFg = if (isDark) IfxBlack else IfxLime
                 Button(
                     onClick = onStartTour,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
-                        contentColor = IfxLime
+                        containerColor = ctaBg,
+                        contentColor = ctaFg
                     ),
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 24.dp),
@@ -280,14 +287,14 @@ fun AppTourInviteDialog(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp,
                         letterSpacing = (-0.2).sp,
-                        color = IfxLime
+                        color = ctaFg
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Canvas(modifier = Modifier.size(15.dp)) {
                         val stroke = 2.2.dp.toPx()
                         val cy = size.height / 2f
                         drawLine(
-                            color = IfxLime,
+                            color = ctaFg,
                             start = Offset(1.dp.toPx(), cy),
                             end = Offset(size.width - 1.5.dp.toPx(), cy),
                             strokeWidth = stroke,
@@ -300,7 +307,7 @@ fun AppTourInviteDialog(
                         }
                         drawPath(
                             path = head,
-                            color = IfxLime,
+                            color = ctaFg,
                             style = Stroke(
                                 width = stroke,
                                 cap = StrokeCap.Round,
@@ -317,7 +324,7 @@ fun AppTourInviteDialog(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp,
-                    color = IfxBlack,
+                    color = fg,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -333,7 +340,7 @@ fun AppTourInviteDialog(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.5.sp,
-                    color = Color(0xFF686D76),
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )

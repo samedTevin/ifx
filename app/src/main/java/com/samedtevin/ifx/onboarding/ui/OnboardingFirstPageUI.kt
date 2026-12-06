@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -102,10 +103,14 @@ fun OnboardingFirstPageScreen(
 fun OnboardingFirstPageContent(
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val appLanguage = com.samedtevin.ifx.home.ui.LocalIfxLanguage.current
+    val oStrings = androidx.compose.runtime.remember(appLanguage) { onboardingStringsFor(appLanguage) }
+    val fg = if (isDark) Color.White else IfxBlack
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(top = 64.dp, bottom = 114.dp)
@@ -118,13 +123,13 @@ fun OnboardingFirstPageContent(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "If ",
+                    text = oStrings.p1IfPrefix,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Black,
                     fontSize = 48.sp,
                     lineHeight = 52.sp,
                     letterSpacing = (-1.8).sp,
-                    color = IfxBlack
+                    color = fg
                 )
                 Box(
                     modifier = Modifier
@@ -148,7 +153,7 @@ fun OnboardingFirstPageContent(
                     fontWeight = FontWeight.Black,
                     fontSize = 48.sp,
                     lineHeight = 52.sp,
-                    color = IfxBlack
+                    color = fg
                 )
             }
 
@@ -156,13 +161,13 @@ fun OnboardingFirstPageContent(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "then do ",
+                    text = oStrings.p1ThenPrefix,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Black,
-                    fontSize = 48.sp,
-                    lineHeight = 52.sp,
-                    letterSpacing = (-1.8).sp,
-                    color = IfxBlack
+                    fontSize = 44.sp,
+                    lineHeight = 48.sp,
+                    letterSpacing = (-1.6).sp,
+                    color = fg
                 )
                 Box(
                     modifier = Modifier
@@ -186,19 +191,19 @@ fun OnboardingFirstPageContent(
                     fontWeight = FontWeight.Black,
                     fontSize = 48.sp,
                     lineHeight = 52.sp,
-                    color = IfxBlack
+                    color = fg
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Turn one sentence into a working\nautomation.",
+                text = oStrings.p1Subtitle,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.5.sp,
                 lineHeight = 21.sp,
-                color = Color(0xFF4B5563)
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
             )
         }
 
@@ -238,11 +243,11 @@ fun OnboardingFirstPageContent(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Say it",
+                        text = oStrings.p1SayIt,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 38.sp,
-                        letterSpacing = (-1.2).sp,
+                        fontSize = 34.sp,
+                        letterSpacing = (-1.0).sp,
                         color = IfxBlack
                     )
                 }
@@ -302,11 +307,11 @@ fun OnboardingFirstPageContent(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "See it",
+                        text = oStrings.p1SeeIt,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 38.sp,
-                        letterSpacing = (-1.2).sp,
+                        fontSize = 34.sp,
+                        letterSpacing = (-1.0).sp,
                         color = Color.White
                     )
                 }
@@ -399,11 +404,11 @@ fun OnboardingFirstPageContent(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Test it",
+                        text = oStrings.p1TestIt,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 38.sp,
-                        letterSpacing = (-1.2).sp,
+                        fontSize = 34.sp,
+                        letterSpacing = (-1.0).sp,
                         color = IfxBlack
                     )
                 }
@@ -432,7 +437,7 @@ fun OnboardingFirstPageContent(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "0 errors",
+                        text = oStrings.p1ZeroErrors,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.5.sp,
@@ -471,11 +476,11 @@ fun OnboardingFirstPageContent(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Run it",
+                        text = oStrings.p1RunIt,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 38.sp,
-                        letterSpacing = (-1.2).sp,
+                        fontSize = 34.sp,
+                        letterSpacing = (-1.0).sp,
                         color = Color.White
                     )
                 }

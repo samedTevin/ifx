@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -526,6 +527,7 @@ fun IfxStepRail(
     categoryName: String = "",
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     val infiniteTransition = rememberInfiniteTransition(label = "stepRailPulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.85f,
@@ -549,7 +551,7 @@ fun IfxStepRail(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 11.5.sp,
                 letterSpacing = 0.8.sp,
-                color = Color(0xFF6B7280)
+                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
             )
             if (categoryName.isNotBlank()) {
                 Text(
@@ -558,7 +560,7 @@ fun IfxStepRail(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.5.sp,
                     letterSpacing = 0.8.sp,
-                    color = IfxBlack
+                    color = if (isDark) IfxLime else IfxBlack
                 )
             }
         }
@@ -597,7 +599,11 @@ fun IfxStepRail(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .background(IfxBlack),
+                                .background(if (isDark) Color(0xFF1E2420) else IfxBlack)
+                                .then(
+                                    if (isDark) Modifier.border(1.3.dp, IfxLime, CircleShape)
+                                    else Modifier
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -613,8 +619,8 @@ fun IfxStepRail(
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
-                                .border(1.5.dp, Color(0xFFD1D5DB), CircleShape)
+                                .background(if (isDark) Color(0xFF141816) else Color.White)
+                                .border(1.5.dp, if (isDark) Color(0xFF343B36) else Color(0xFFD1D5DB), CircleShape)
                         )
                     }
                 }
@@ -622,6 +628,8 @@ fun IfxStepRail(
                 // Connector Line to Next Node
                 if (index < totalSteps - 1) {
                     val isLineCompleted = index < currentStep
+                    val completedLineCol = if (isDark) IfxLime else IfxBlack
+                    val pendingLineCol = if (isDark) Color(0xFF343B36) else Color(0xFFD1D5DB)
                     Canvas(
                         modifier = Modifier
                             .weight(1f)
@@ -631,7 +639,7 @@ fun IfxStepRail(
                         val y = size.height / 2f
                         if (isLineCompleted) {
                             drawLine(
-                                color = IfxBlack,
+                                color = completedLineCol,
                                 start = Offset(0f, y),
                                 end = Offset(size.width, y),
                                 strokeWidth = 2.dp.toPx(),
@@ -639,7 +647,7 @@ fun IfxStepRail(
                             )
                         } else {
                             drawLine(
-                                color = Color(0xFFD1D5DB),
+                                color = pendingLineCol,
                                 start = Offset(0f, y),
                                 end = Offset(size.width, y),
                                 strokeWidth = 1.6.dp.toPx(),
@@ -800,6 +808,7 @@ fun IfxBackendProgressOverlay(
     subtitle: String = "",
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = tween(160)),
@@ -809,7 +818,7 @@ fun IfxBackendProgressOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(IfxBlack.copy(alpha = 0.42f))
+                .background(IfxBlack.copy(alpha = 0.56f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -823,8 +832,8 @@ fun IfxBackendProgressOverlay(
                     .widthIn(max = 290.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color.White)
-                    .border(1.5.dp, IfxBlack, RoundedCornerShape(22.dp))
+                    .background(if (isDark) Color(0xFF151917) else Color.White)
+                    .border(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack, RoundedCornerShape(22.dp))
                     .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -837,7 +846,7 @@ fun IfxBackendProgressOverlay(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.5.sp,
-                    color = IfxBlack,
+                    color = if (isDark) Color.White else IfxBlack,
                     textAlign = TextAlign.Center
                 )
 
@@ -848,7 +857,7 @@ fun IfxBackendProgressOverlay(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Normal,
                         fontSize = 13.sp,
-                        color = Color(0xFF6B7280),
+                        color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
                         textAlign = TextAlign.Center
                     )
                 }

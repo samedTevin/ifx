@@ -59,6 +59,8 @@ import com.samedtevin.ifx.ui.theme.Inter
 fun OnboardingThirdPageContent(
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = com.samedtevin.ifx.home.ui.LocalIfxLanguage.current
+    val oStrings = androidx.compose.runtime.remember(appLanguage) { onboardingStringsFor(appLanguage) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -77,25 +79,27 @@ fun OnboardingThirdPageContent(
             // 1. Top Headline: "Describe it, / let [Gemini] help" + Subtitle
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Describe it,",
+                    text = oStrings.p3HeadTop,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Black,
-                    fontSize = 39.sp,
-                    lineHeight = 43.sp,
+                    fontSize = 37.sp,
+                    lineHeight = 41.sp,
                     letterSpacing = (-1.3).sp,
                     color = IfxBlack
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "let ",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 39.sp,
-                        lineHeight = 43.sp,
-                        letterSpacing = (-1.3).sp,
-                        color = IfxBlack
-                    )
+                    if (oStrings.p3HeadPrefix.isNotEmpty()) {
+                        Text(
+                            text = oStrings.p3HeadPrefix,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 37.sp,
+                            lineHeight = 41.sp,
+                            letterSpacing = (-1.3).sp,
+                            color = IfxBlack
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -106,27 +110,29 @@ fun OnboardingThirdPageContent(
                             text = "Gemini",
                             fontFamily = Inter,
                             fontWeight = FontWeight.Black,
-                            fontSize = 37.sp,
-                            lineHeight = 41.sp,
+                            fontSize = 35.sp,
+                            lineHeight = 39.sp,
                             letterSpacing = (-1.2).sp,
                             color = IfxLime
                         )
                     }
-                    Text(
-                        text = " help",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 39.sp,
-                        lineHeight = 43.sp,
-                        letterSpacing = (-1.3).sp,
-                        color = IfxBlack
-                    )
+                    if (oStrings.p3HeadSuffix.isNotEmpty()) {
+                        Text(
+                            text = oStrings.p3HeadSuffix,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 37.sp,
+                            lineHeight = 41.sp,
+                            letterSpacing = (-1.3).sp,
+                            color = IfxBlack
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Say it in a sentence. The flow builds itself.",
+                    text = oStrings.p3Subtitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
@@ -169,37 +175,41 @@ fun OnboardingThirdPageContent(
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        if (oStrings.p3Prompt1.isNotEmpty()) {
+                            Text(
+                                text = oStrings.p3Prompt1,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = IfxBlack
+                            )
+                        }
+                        HighlightChip(oStrings.p3Chip1)
                         Text(
-                            text = "When a",
+                            text = oStrings.p3Prompt2,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = IfxBlack
                         )
-                        HighlightChip("deadline email")
+                        if (oStrings.p3Prompt3.isNotEmpty()) {
+                            Text(
+                                text = oStrings.p3Prompt3,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = IfxBlack
+                            )
+                        }
+                        HighlightChip(oStrings.p3Chip2)
                         Text(
-                            text = "arrives,",
+                            text = oStrings.p3Prompt4,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = IfxBlack
                         )
-                        Text(
-                            text = "add it to",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = IfxBlack
-                        )
-                        HighlightChip("Calendar")
-                        Text(
-                            text = "and save a",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = IfxBlack
-                        )
-                        HighlightChip("note")
+                        HighlightChip(oStrings.p3Chip3)
                         Text(
                             text = ".|",
                             fontFamily = Inter,
@@ -341,8 +351,8 @@ fun OnboardingThirdPageContent(
                 // Step 01: TRIGGER (Top-left, y = 0..62dp)
                 CascadeStepPill(
                     number = "01",
-                    tag = "TRIGGER",
-                    title = "New email arrives",
+                    tag = oStrings.p2TriggerTag,
+                    title = oStrings.p3Step1Title,
                     isDark = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -353,8 +363,8 @@ fun OnboardingThirdPageContent(
                 // Step 02: CONDITION (Shifted right, y = 76..138dp, center y = 107dp)
                 CascadeStepPill(
                     number = "02",
-                    tag = "CONDITION",
-                    title = "Contains 'deadline'",
+                    tag = oStrings.p2ConditionTag,
+                    title = oStrings.p3Step2Title,
                     isDark = false,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -366,8 +376,8 @@ fun OnboardingThirdPageContent(
                 // Step 03: ACTION (Shifted further right, y = 152..214dp, center y = 183dp)
                 CascadeStepPill(
                     number = "03",
-                    tag = "ACTION",
-                    title = "Calendar + Note",
+                    tag = oStrings.p2ActionTag,
+                    title = oStrings.p3Step3Title,
                     isDark = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)

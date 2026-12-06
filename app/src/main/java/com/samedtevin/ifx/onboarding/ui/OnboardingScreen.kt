@@ -11,11 +11,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxLanguage
 import com.samedtevin.ifx.onboarding.OnboardingModel
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
@@ -42,9 +49,13 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     )
 
     val scope = rememberCoroutineScope()
+    val appDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val oStrings = remember(appLanguage) { onboardingStringsFor(appLanguage) }
+    val layoutDir = if (appLanguage == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val isDarkPage = pagerState.currentPage == 3 || (appDark && pagerState.currentPage != 2)
 
-    val isDarkPage = pagerState.currentPage == 3
-
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -88,7 +99,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             )
 
             // Button: "Next" on pages 1-3, "Get Started" on the end page
-            val buttonText = if (pagerState.currentPage == pages.size - 1) "Get Started" else "Next"
+            val buttonText = if (pagerState.currentPage == pages.size - 1) oStrings.getStarted else oStrings.next
             val buttonBg = if (isDarkPage) IfxLime else IfxBlack
             val buttonTextColor = if (isDarkPage) IfxBlack else IfxLime
 
@@ -107,6 +118,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 }
             )
         }
+    }
     }
 }
 

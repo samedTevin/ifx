@@ -171,6 +171,17 @@ class IfxLocalRepository private constructor(context: Context) {
         }
     }
 
+    suspend fun wipeAllUserData(defaultSparks: List<SparkRoutineItem>) {
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                dbHelper.wipeAllUserData(defaultSparks)
+                _sparks.value = defaultSparks
+                _notes.value = emptyList()
+                _runHistory.value = emptyList()
+            }
+        }
+    }
+
     /**
      * Executes a Spark through [IfxWorkflowEngine], commits its [RunHistoryEntry] + Spark counter update
      * in a single atomic SQLite transaction, and updates in-memory [StateFlow]s immediately without

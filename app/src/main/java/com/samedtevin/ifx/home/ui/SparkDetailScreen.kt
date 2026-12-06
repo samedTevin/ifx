@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.engine.IfxWorkflowEngine
 import com.samedtevin.ifx.engine.SparkActionKind
 import com.samedtevin.ifx.ui.theme.IfxBlack
@@ -88,12 +89,14 @@ fun SparkDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalIfxLanguage.current
+    val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
     val topic = spark.topic
     BackHandler(onBack = onBackClick)
 
-    val formattedCount = remember(spark.totalRunsCount) {
+    val formattedCount = remember(spark.totalRunsCount, bStrings) {
         val runs = spark.totalRunsCount
-        if (runs == 1) "1 run" else "$runs runs"
+        if (runs == 1) "1 ${bStrings.runWord}" else "$runs ${bStrings.runsWord}"
     }
 
     Column(
@@ -179,7 +182,7 @@ fun SparkDetailScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = spark.title,
+                    text = spark.localizedTitle(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 31.sp,
@@ -196,7 +199,7 @@ fun SparkDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     Text(
-                        text = if (spark.isOfficial) "by IFX" else "by You",
+                        text = if (spark.isOfficial) bStrings.byIfx else bStrings.byYou,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -226,6 +229,8 @@ fun SparkDetailScreen(
         SparkActivationPillToggle(
             enabled = spark.enabled,
             accentColor = topic.pillAccent,
+            connectedLabel = bStrings.connected,
+            connectLabel = bStrings.connect,
             onToggle = { onToggleEnabled(!spark.enabled) },
             modifier = Modifier
                 .fillMaxWidth()
@@ -241,7 +246,7 @@ fun SparkDetailScreen(
                 .padding(horizontal = 22.dp)
         ) {
             Text(
-                text = "About this Spark",
+                text = bStrings.aboutThisSpark,
                 fontFamily = Inter,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 20.sp,
@@ -250,7 +255,7 @@ fun SparkDetailScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = spark.about,
+                text = spark.localizedAbout(appLanguage),
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 15.sp,
@@ -264,6 +269,8 @@ fun SparkDetailScreen(
         // 4. Clean Flowchart Card using IFX Language ("If X" -> "Then do Y")
         SparkIfXThenDoYCard(
             spark = spark,
+            appLanguage = appLanguage,
+            bStrings = bStrings,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
@@ -292,7 +299,7 @@ fun SparkDetailScreen(
                 modifier = Modifier.weight(0.95f)
             ) {
                 Text(
-                    text = if (isRunningNow) "Running…" else "▶ Run Now",
+                    text = if (isRunningNow) bStrings.runningNow else bStrings.runNow,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -310,7 +317,7 @@ fun SparkDetailScreen(
                 modifier = Modifier.weight(1.05f)
             ) {
                 Text(
-                    text = "Builder  →",
+                    text = bStrings.openBuilderBtn,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -333,7 +340,7 @@ fun SparkDetailScreen(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    text = "⏱ Fire in 10s (Background Alarm Test)",
+                    text = bStrings.fireIn10sDemo,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -370,7 +377,7 @@ fun SparkDetailScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = "Open Google Calendar  ↗",
+                        text = bStrings.openGoogleCalendar,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -402,6 +409,8 @@ fun SparkDetailScreen(
 private fun SparkActivationPillToggle(
     enabled: Boolean,
     accentColor: Color,
+    connectedLabel: String = "Connected",
+    connectLabel: String = "Connect",
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -438,7 +447,7 @@ private fun SparkActivationPillToggle(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = if (enabled) "Connected" else "Connect",
+            text = if (enabled) connectedLabel else connectLabel,
             fontFamily = Inter,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 18.sp,
@@ -493,10 +502,12 @@ private fun SparkActivationPillToggle(
 @Composable
 private fun SparkIfXThenDoYCard(
     spark: SparkRoutineItem,
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    bStrings: IfxBuilderAndDetailStrings = builderStringsForLanguage(AppLanguage.ENGLISH),
     modifier: Modifier = Modifier
 ) {
-    val resolvedTrigger = spark.resolvedTriggerText()
-    val resolvedActions = spark.resolvedActions()
+    val resolvedTrigger = spark.localizedTriggerText(appLanguage)
+    val resolvedActions = spark.localizedActions(appLanguage)
     val triggerParams = spark.params.filter { it.appliesToTrigger }
     val actionParams = spark.params.filter { !it.appliesToTrigger }
     val accent = spark.topic.pillAccent
@@ -514,7 +525,7 @@ private fun SparkIfXThenDoYCard(
         ) {
             // IF (Trigger)
             FlowchartTimelineRow(
-                label = "If",
+                label = bStrings.ifLabel,
                 iconKind = spark.primaryIcon,
                 accentColor = accent,
                 showConnectorBelow = resolvedActions.isNotEmpty()
@@ -534,7 +545,11 @@ private fun SparkIfXThenDoYCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         triggerParams.forEach { param ->
-                            DetailParamPill(label = param.label, value = param.value, accent = accent)
+                            DetailParamPill(
+                                label = param.localizedLabel(appLanguage),
+                                value = localizePresetParamValue(param.value, appLanguage),
+                                accent = accent
+                            )
                         }
                     }
                 }
@@ -544,7 +559,7 @@ private fun SparkIfXThenDoYCard(
             resolvedActions.forEachIndexed { index, actionText ->
                 val isLast = index == resolvedActions.lastIndex
                 FlowchartTimelineRow(
-                    label = if (index == 0) "Then do" else "And do",
+                    label = if (index == 0) bStrings.thenDoLabel else bStrings.andDoLabel,
                     iconKind = spark.actionIcon,
                     accentColor = accent,
                     showConnectorBelow = !isLast
@@ -564,7 +579,11 @@ private fun SparkIfXThenDoYCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             actionParams.forEach { param ->
-                                DetailParamPill(label = param.label, value = param.value, accent = accent)
+                                DetailParamPill(
+                                    label = param.localizedLabel(appLanguage),
+                                    value = localizePresetParamValue(param.value, appLanguage),
+                                    accent = accent
+                                )
                             }
                         }
                     }

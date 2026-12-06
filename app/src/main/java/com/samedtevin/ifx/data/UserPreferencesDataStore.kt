@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.samedtevin.ifx.welcome.SavedAccountInfo
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,6 +16,90 @@ import kotlinx.coroutines.flow.map
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "ifx_user_preferences"
 )
+
+enum class AppThemeMode(val labelEn: String, val labelTr: String) {
+    LIGHT("Light", "Açık"),
+    DARK("Dark", "Koyu"),
+    AUTO("Auto", "Otomatik");
+
+    fun labelFor(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> labelEn
+        AppLanguage.TURKISH -> labelTr
+        AppLanguage.GERMAN -> when (this) {
+            LIGHT -> "Hell"
+            DARK -> "Dunkel"
+            AUTO -> "Auto"
+        }
+        AppLanguage.SPANISH -> when (this) {
+            LIGHT -> "Claro"
+            DARK -> "Oscuro"
+            AUTO -> "Auto"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            LIGHT -> "Clair"
+            DARK -> "Sombre"
+            AUTO -> "Auto"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            LIGHT -> "Chiaro"
+            DARK -> "Scuro"
+            AUTO -> "Auto"
+        }
+        AppLanguage.PORTUGUESE -> when (this) {
+            LIGHT -> "Claro"
+            DARK -> "Escuro"
+            AUTO -> "Auto"
+        }
+        AppLanguage.ARABIC -> when (this) {
+            LIGHT -> "فاتح"
+            DARK -> "داكن"
+            AUTO -> "تلقائي"
+        }
+        AppLanguage.RUSSIAN -> when (this) {
+            LIGHT -> "Светлая"
+            DARK -> "Тёмная"
+            AUTO -> "Авто"
+        }
+        AppLanguage.JAPANESE -> when (this) {
+            LIGHT -> "ライト"
+            DARK -> "ダーク"
+            AUTO -> "自動"
+        }
+    }
+
+    companion object {
+        fun fromString(raw: String?): AppThemeMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: LIGHT
+    }
+}
+
+enum class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val englishName: String
+) {
+    ENGLISH("en", "English", "English"),
+    TURKISH("tr", "Türkçe", "Turkish"),
+    ARABIC("ar", "العربية", "Arabic"),
+    GERMAN("de", "Deutsch", "German"),
+    SPANISH("es", "Español", "Spanish"),
+    FRENCH("fr", "Français", "French"),
+    ITALIAN("it", "Italiano", "Italian"),
+    PORTUGUESE("pt", "Português", "Portuguese"),
+    RUSSIAN("ru", "Русский", "Russian"),
+    JAPANESE("ja", "日本語", "Japanese");
+
+    val shortBadge: String
+        get() = code.uppercase(Locale.US)
+
+    fun toJavaLocale(): Locale = Locale.forLanguageTag(code)
+
+    companion object {
+        fun fromCode(raw: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
+                ?: ENGLISH
+    }
+}
 
 data class UserSessionPreferences(
     val onboardingCompleted: Boolean = false,
@@ -26,7 +111,9 @@ data class UserSessionPreferences(
     val cachedAuthPassword: String? = null,
     val appTourSkipped: Boolean = false,
     val appTourCompleted: Boolean = false,
-    val homeEmptyState: Boolean? = null
+    val homeEmptyState: Boolean? = null,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val language: AppLanguage = AppLanguage.ENGLISH
 ) {
     val hasSeenAppTour: Boolean
         get() = appTourSkipped || appTourCompleted
@@ -55,6 +142,8 @@ object UserPreferencesDataStore {
     private val APP_TOUR_SKIPPED = booleanPreferencesKey("app_tour_skipped")
     private val APP_TOUR_COMPLETED = booleanPreferencesKey("app_tour_completed")
     private val HOME_EMPTY_STATE = booleanPreferencesKey("home_empty_state")
+    private val THEME_MODE = stringPreferencesKey("app_theme_mode")
+    private val APP_LANGUAGE = stringPreferencesKey("app_language_code")
 
     fun observePreferences(context: Context): Flow<UserSessionPreferences> {
         return context.userPreferencesDataStore.data.map { prefs ->
@@ -86,7 +175,9 @@ object UserPreferencesDataStore {
                 cachedAuthPassword = prefs[CACHED_AUTH_PASSWORD],
                 appTourSkipped = prefs[APP_TOUR_SKIPPED] ?: false,
                 appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false,
-                homeEmptyState = prefs[HOME_EMPTY_STATE]
+                homeEmptyState = prefs[HOME_EMPTY_STATE],
+                themeMode = AppThemeMode.fromString(prefs[THEME_MODE]),
+                language = AppLanguage.fromCode(prefs[APP_LANGUAGE])
             )
         }
     }
@@ -126,6 +217,36 @@ object UserPreferencesDataStore {
     suspend fun setHomeEmptyState(context: Context, isEmpty: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[HOME_EMPTY_STATE] = isEmpty
+        }
+    }
+
+    suspend fun setThemeMode(context: Context, mode: AppThemeMode) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setAppLanguage(context: Context, language: AppLanguage) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[APP_LANGUAGE] = language.code
+        }
+    }
+
+    suspend fun clearAccountCompletely(context: Context) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[IS_LOGGED_IN] = false
+            prefs[IS_GUEST_MODE] = false
+            prefs[HOME_EMPTY_STATE] = true
+            prefs[APP_LANGUAGE] = AppLanguage.ENGLISH.code
+            prefs[THEME_MODE] = AppThemeMode.LIGHT.name
+            prefs.remove(SAVED_FULL_NAME)
+            prefs.remove(SAVED_EMAIL)
+            prefs.remove(SAVED_PROVIDER)
+            prefs.remove(SAVED_INITIALS)
+            prefs.remove(SAVED_PHOTO_URI)
+            prefs.remove(CACHED_AUTH_EMAIL)
+            prefs.remove(CACHED_AUTH_ID_TOKEN)
+            prefs.remove(CACHED_AUTH_PASSWORD)
         }
     }
 

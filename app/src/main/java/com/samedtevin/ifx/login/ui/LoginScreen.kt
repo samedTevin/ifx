@@ -63,6 +63,9 @@ import com.samedtevin.ifx.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.components.IfxProgressBar
 import com.samedtevin.ifx.ui.theme.IFXTheme
@@ -95,6 +98,24 @@ fun LoginScreen(
     var isPasswordVisible by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val strings = LocalIfxStrings.current
+    val isDark = LocalIfxIsDark.current
+    val pageBg = if (isDark) Color(0xFF0C0E0D) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val linkFg = if (isDark) IfxLime else IfxBlack
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedBorderColor = if (isDark) Color(0xFF343B36) else Color(0xFF9CA3AF),
+        errorBorderColor = Color(0xFFDC2626),
+        focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedLabelColor = subFg,
+        focusedTextColor = fg,
+        unfocusedTextColor = fg,
+        focusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+        unfocusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+        cursorColor = if (isDark) IfxLime else IfxBlack
+    )
     var emailError by rememberSaveable { mutableStateOf<String?>(null) }
     var passwordError by rememberSaveable { mutableStateOf<String?>(null) }
     var generalError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,13 +178,14 @@ fun LoginScreen(
     if (showUnverifiedDialog) {
         AlertDialog(
             onDismissRequest = { if (!isDialogActionLoading) showUnverifiedDialog = false },
+            containerColor = if (isDark) Color(0xFF151917) else Color.White,
             title = {
                 Text(
                     text = "Email Not Verified",
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = IfxBlack
+                    color = fg
                 )
             },
             text = {
@@ -173,15 +195,15 @@ fun LoginScreen(
                         fontFamily = Inter,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
-                        color = Color(0xFF4B5563)
+                        color = subFg
                     )
                     if (isDialogActionLoading) {
                         Spacer(modifier = Modifier.height(14.dp))
                         IfxProgressBar(
                             modifier = Modifier.fillMaxWidth(),
                             height = 4.dp,
-                            trackColor = Color(0xFFE5E7EB),
-                            indicatorColor = IfxBlack
+                            trackColor = if (isDark) Color(0xFF282E2A) else Color(0xFFE5E7EB),
+                            indicatorColor = if (isDark) IfxLime else IfxBlack
                         )
                     }
                 }
@@ -243,7 +265,7 @@ fun LoginScreen(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = IfxBlack
+                        color = linkFg
                     )
                 }
             }
@@ -254,16 +276,18 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White)
+                .background(pageBg)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
         ) {
-        // 1. Top Navigation Bar: Back Arrow
-        Box(
+        // 1. Top Navigation Bar: Back Arrow + Compact Theme & Language Chips
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 12.dp)
+                .padding(top = 8.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onBackClick,
@@ -272,33 +296,35 @@ fun LoginScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_back_arrow),
                     contentDescription = "Back",
-                    tint = IfxBlack,
+                    tint = fg,
                     modifier = Modifier.size(22.dp)
                 )
             }
+
+            IfxCompactHeaderControls()
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         // 2. Headline & Subtitle
         Text(
-            text = "Welcome back",
+            text = strings.loginWelcomeBack,
             fontFamily = Inter,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack
+            color = fg
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Sign in to pick up where your Sparks left off.",
+            text = strings.loginSubtitle,
             fontFamily = Inter,
             fontWeight = FontWeight.Normal,
             fontSize = 15.sp,
-            color = Color(0xFF6B7280)
+            color = subFg
         )
 
         Spacer(modifier = Modifier.height(32.dp))
@@ -312,7 +338,7 @@ fun LoginScreen(
             },
             label = {
                 Text(
-                    text = "Email",
+                    text = strings.emailLabel,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
@@ -335,16 +361,7 @@ fun LoginScreen(
                 keyboardType = KeyboardType.Email,
                 imeAction = ImeAction.Next
             ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFF9CA3AF),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedLabelColor = IfxBlack,
-                unfocusedLabelColor = Color(0xFF6B7280),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         if (emailError != null) {
             Text(
@@ -367,7 +384,7 @@ fun LoginScreen(
             },
             label = {
                 Text(
-                    text = "Password",
+                    text = strings.passwordLabel,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
@@ -375,7 +392,7 @@ fun LoginScreen(
             },
             placeholder = {
                 Text(
-                    text = "Enter your password",
+                    text = strings.enterPasswordPlaceholder,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 14.sp,
@@ -403,21 +420,12 @@ fun LoginScreen(
                             id = if (isPasswordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
                         ),
                         contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
-                        tint = Color(0xFF5F6368),
+                        tint = subFg,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IfxBlack,
-                unfocusedBorderColor = Color(0xFF9CA3AF),
-                errorBorderColor = Color(0xFFDC2626),
-                focusedLabelColor = IfxBlack,
-                unfocusedLabelColor = Color(0xFF6B7280),
-                focusedTextColor = IfxBlack,
-                unfocusedTextColor = IfxBlack,
-                cursorColor = IfxBlack
-            )
+            colors = fieldColors
         )
         if (passwordError != null) {
             Text(
@@ -437,12 +445,12 @@ fun LoginScreen(
             contentAlignment = Alignment.CenterEnd
         ) {
             Text(
-                text = "Forgot password?",
+                text = strings.forgotPasswordLink,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 textDecoration = TextDecoration.Underline,
-                color = IfxBlack,
+                color = linkFg,
                 modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(bounded = false, radius = 20.dp),
@@ -479,10 +487,10 @@ fun LoginScreen(
                 .height(54.dp)
         ) {
             if (isLoading) {
-                IfxButtonProgressContent(text = "Signing in...")
+                IfxButtonProgressContent(text = strings.signingIn)
             } else {
                 Text(
-                    text = "Sign in",
+                    text = strings.signIn,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.5.sp,
@@ -494,26 +502,27 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(28.dp))
 
         // 7. "or continue with" Divider
+        val divCol = if (isDark) Color(0xFF282E2A) else Color(0xFFE5E7EB)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HorizontalDivider(
                 modifier = Modifier.weight(1f),
-                color = Color(0xFFE5E7EB),
+                color = divCol,
                 thickness = 1.dp
             )
             Text(
-                text = "or continue with",
+                text = strings.orContinueWith,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 13.sp,
-                color = Color(0xFF6B7280),
+                color = subFg,
                 modifier = Modifier.padding(horizontal = 14.dp)
             )
             HorizontalDivider(
                 modifier = Modifier.weight(1f),
-                color = Color(0xFFE5E7EB),
+                color = divCol,
                 thickness = 1.dp
             )
         }
@@ -538,7 +547,7 @@ fun LoginScreen(
                 modifier = Modifier.weight(1f)
             )
             SocialAuthButton(
-                text = "Guest",
+                text = strings.guestShort,
                 iconRes = R.drawable.ic_auth_guest,
                 onClick = onGuestClick,
                 modifier = Modifier.weight(1f)
@@ -556,19 +565,19 @@ fun LoginScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "New to ifx? ",
+                text = strings.newToIfxPrefix,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 14.sp,
-                color = Color(0xFF6B7280)
+                color = subFg
             )
             Text(
-                text = "Create account",
+                text = strings.createAccountLink,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 textDecoration = TextDecoration.Underline,
-                color = IfxBlack,
+                color = linkFg,
                 modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(bounded = false, radius = 20.dp),
@@ -590,12 +599,14 @@ fun SocialAuthButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
     Box(
         modifier = modifier
             .height(54.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFFF9FAFB))
-            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp))
+            .background(if (isDark) Color(0xFF151917) else Color(0xFFF9FAFB))
+            .border(1.dp, if (isDark) Color(0xFF2A312D) else Color(0xFFE5E7EB), RoundedCornerShape(16.dp))
             .clickable(
                 role = Role.Button,
                 onClick = onClick
@@ -609,7 +620,7 @@ fun SocialAuthButton(
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = null,
-                tint = IfxBlack,
+                tint = fg,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -618,7 +629,7 @@ fun SocialAuthButton(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
-                color = IfxBlack
+                color = fg
             )
         }
     }

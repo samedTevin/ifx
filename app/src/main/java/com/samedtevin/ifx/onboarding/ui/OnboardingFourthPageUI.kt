@@ -59,6 +59,8 @@ import com.samedtevin.ifx.ui.theme.Inter
 fun OnboardingFourthPageContent(
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = com.samedtevin.ifx.home.ui.LocalIfxLanguage.current
+    val oStrings = androidx.compose.runtime.remember(appLanguage) { onboardingStringsFor(appLanguage) }
     val darkBubbleFill = Color(0xFF151811)
     val darkBubbleBorder = Color(0xFF282D21)
 
@@ -89,11 +91,11 @@ fun OnboardingFourthPageContent(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Test it ",
+                        text = oStrings.p4HeadPrefix,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 40.sp,
-                        lineHeight = 45.sp,
+                        fontSize = 37.sp,
+                        lineHeight = 42.sp,
                         letterSpacing = (-1.3).sp,
                         color = Color.White
                     )
@@ -104,11 +106,11 @@ fun OnboardingFourthPageContent(
                             .padding(horizontal = 10.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "before",
+                            text = oStrings.p4HeadHighlight,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Black,
-                            fontSize = 39.sp,
-                            lineHeight = 44.sp,
+                            fontSize = 36.sp,
+                            lineHeight = 41.sp,
                             letterSpacing = (-1.3).sp,
                             color = IfxBlack
                         )
@@ -118,11 +120,11 @@ fun OnboardingFourthPageContent(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
-                    text = "it runs.",
+                    text = oStrings.p4HeadBottom,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Black,
-                    fontSize = 40.sp,
-                    lineHeight = 45.sp,
+                    fontSize = 37.sp,
+                    lineHeight = 42.sp,
                     letterSpacing = (-1.3).sp,
                     color = Color.White
                 )
@@ -130,7 +132,7 @@ fun OnboardingFourthPageContent(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "A safe dry-run. No surprises.",
+                    text = oStrings.p4Subtitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.5.sp,
@@ -164,7 +166,7 @@ fun OnboardingFourthPageContent(
                             .padding(horizontal = 22.dp, vertical = 13.dp)
                     ) {
                         Text(
-                            text = "Test it first",
+                            text = oStrings.p4TestFirst,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.sp,
@@ -198,11 +200,11 @@ fun OnboardingFourthPageContent(
                         )
                         .padding(horizontal = 18.dp, vertical = 6.dp)
                 ) {
-                    DryRunNumberedRow(title = "Trigger matched", number = "01")
+                    DryRunNumberedRow(title = oStrings.p4Row1, number = "01")
                     HorizontalDivider(color = Color(0xFF23271D), thickness = 1.dp)
-                    DryRunNumberedRow(title = "Condition is true", number = "02")
+                    DryRunNumberedRow(title = oStrings.p4Row2, number = "02")
                     HorizontalDivider(color = Color(0xFF23271D), thickness = 1.dp)
-                    DryRunNumberedRow(title = "Actions verified", number = "03")
+                    DryRunNumberedRow(title = oStrings.p4Row3, number = "03")
                 }
 
                 // Card 3: Left-aligned bright Electric Lime "All good" Card
@@ -240,7 +242,7 @@ fun OnboardingFourthPageContent(
 
                     Column {
                         Text(
-                            text = "All good",
+                            text = oStrings.p4AllGood,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
@@ -249,7 +251,7 @@ fun OnboardingFourthPageContent(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "0 errors. Ready to run.",
+                            text = oStrings.p4AllGoodSub,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
@@ -278,7 +280,7 @@ fun OnboardingFourthPageContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Run it",
+                            text = oStrings.p4RunIt,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.5.sp,

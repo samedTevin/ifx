@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -56,10 +57,18 @@ fun GuestBottomSheet(
     onSignInInstead: () -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val handleCol = if (isDark) Color(0xFF343B36) else Color(0xFFE5E7EB)
+    val titleCol = if (isDark) Color.White else IfxBlack
+    val subCol = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val boxBg = if (isDark) Color(0xFF1A1F1C) else Color(0xFFF9FAFB)
+    val boxBorder = if (isDark) Color(0xFF2B322E) else Color(0xFFE5E7EB)
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -68,7 +77,7 @@ fun GuestBottomSheet(
                     .width(44.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5E7EB))
+                    .background(handleCol)
             )
         }
     ) {
@@ -107,7 +116,7 @@ fun GuestBottomSheet(
                 fontSize = 28.sp,
                 lineHeight = 34.sp,
                 letterSpacing = (-0.5).sp,
-                color = IfxBlack
+                color = titleCol
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -118,16 +127,16 @@ fun GuestBottomSheet(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 16.sp,
-                color = Color(0xFF6B7280)
+                color = subCol
             )
 
             Spacer(modifier = Modifier.height(24.dp))
 
             // 3 Feature Checklist Items
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                GuestFeatureRow(text = "Works fully offline")
-                GuestFeatureRow(text = "Sparks and notes stay on this device")
-                GuestFeatureRow(text = "Sign in later to back up and sync")
+                GuestFeatureRow(text = "Works fully offline", textColor = titleCol)
+                GuestFeatureRow(text = "Sparks and notes stay on this device", textColor = titleCol)
+                GuestFeatureRow(text = "Sign in later to back up and sync", textColor = titleCol)
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -137,8 +146,8 @@ fun GuestBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFFF9FAFB))
-                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(18.dp))
+                    .background(boxBg)
+                    .border(1.dp, boxBorder, RoundedCornerShape(18.dp))
                     .padding(16.dp)
             ) {
                 Text(
@@ -147,7 +156,7 @@ fun GuestBottomSheet(
                     fontWeight = FontWeight.Normal,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    color = Color(0xFF6B7280)
+                    color = subCol
                 )
             }
 
@@ -182,8 +191,8 @@ fun GuestBottomSheet(
                     .fillMaxWidth()
                     .height(54.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color.White)
-                    .border(1.5.dp, IfxBlack, RoundedCornerShape(28.dp))
+                    .background(if (isDark) Color(0xFF1C211E) else Color.White)
+                    .border(1.5.dp, if (isDark) Color(0xFF37403B) else IfxBlack, RoundedCornerShape(28.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -196,7 +205,7 @@ fun GuestBottomSheet(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = IfxBlack
+                    color = titleCol
                 )
             }
         }
@@ -204,7 +213,7 @@ fun GuestBottomSheet(
 }
 
 @Composable
-private fun GuestFeatureRow(text: String) {
+private fun GuestFeatureRow(text: String, textColor: Color = IfxBlack) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
@@ -226,7 +235,7 @@ private fun GuestFeatureRow(text: String) {
             fontFamily = Inter,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
-            color = IfxBlack
+            color = textColor
         )
     }
 }

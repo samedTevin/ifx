@@ -1,5 +1,6 @@
 package com.samedtevin.ifx
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -8,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -15,7 +17,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,19 +28,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.samedtevin.ifx.auth.AuthResult
 import com.samedtevin.ifx.auth.FirebaseAuthService
+import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.home.ui.HomeScreen
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxLanguage
+import com.samedtevin.ifx.home.ui.LocalIfxSetLanguage
+import com.samedtevin.ifx.home.ui.LocalIfxSetThemeMode
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
+import com.samedtevin.ifx.home.ui.LocalIfxThemeMode
+import com.samedtevin.ifx.home.ui.stringsForLanguage
 import com.samedtevin.ifx.login.ui.ForgotPasswordScreen
 import com.samedtevin.ifx.login.ui.LoginScreen
 import com.samedtevin.ifx.register.ui.RegisterScreen
@@ -126,11 +141,50 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent(deepLinkLoginTrigger: Int = 0) {
     val context = LocalContext.current
+    val view = LocalView.current
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.ONBOARDING) }
     var isSessionInitialized by rememberSaveable { mutableStateOf(false) }
     var lastResetEmail by rememberSaveable { mutableStateOf("") }
+    var appLanguage by rememberSaveable { mutableStateOf(AppLanguage.ENGLISH) }
+    var themeMode by rememberSaveable { mutableStateOf(AppThemeMode.LIGHT) }
+
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme = when (themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.AUTO -> systemDark
+    }
+
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                val useDarkIcons = !isDarkTheme && currentDestination != AppDestination.WELCOME
+                controller.isAppearanceLightStatusBars = useDarkIcons
+                controller.isAppearanceLightNavigationBars = !isDarkTheme
+            }
+        }
+    }
 
     val coroutineScope = rememberCoroutineScope()
+    val appStrings = remember(appLanguage) { stringsForLanguage(appLanguage) }
+    val setAppLanguage: (AppLanguage) -> Unit = remember(context) {
+        { chosen ->
+            appLanguage = chosen
+            coroutineScope.launch {
+                UserPreferencesDataStore.setAppLanguage(context, chosen)
+            }
+        }
+    }
+    val setAppThemeMode: (AppThemeMode) -> Unit = remember(context) {
+        { chosenMode ->
+            themeMode = chosenMode
+            coroutineScope.launch {
+                UserPreferencesDataStore.setThemeMode(context, chosenMode)
+            }
+        }
+    }
     val currentFirebaseUser = remember { FirebaseAuthService.currentUser }
 
     val fallbackFirebaseAccount = remember(currentFirebaseUser) {
@@ -171,6 +225,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             }
 
             val prefs = UserPreferencesDataStore.readPreferences(context)
+            appLanguage = prefs.language
+            themeMode = prefs.themeMode
             val resolvedAccount = prefs.savedAccount ?: fallbackFirebaseAccount
 
             when {
@@ -270,6 +326,15 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         return
     }
 
+    IFXTheme(darkTheme = isDarkTheme) {
+    CompositionLocalProvider(
+        LocalIfxLanguage provides appLanguage,
+        LocalIfxStrings provides appStrings,
+        LocalIfxSetLanguage provides setAppLanguage,
+        LocalIfxThemeMode provides themeMode,
+        LocalIfxIsDark provides isDarkTheme,
+        LocalIfxSetThemeMode provides setAppThemeMode
+    ) {
     Crossfade(
         targetState = currentDestination,
         animationSpec = tween(350),
@@ -460,6 +525,18 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     },
                     onSignInClick = {
                         currentDestination = AppDestination.LOGIN
+                    },
+                    onDeleteAccountClick = {
+                        savedAccount = null
+                        // Deleting account resets language back to English & theme back to Light Mode
+                        appLanguage = AppLanguage.ENGLISH
+                        themeMode = AppThemeMode.LIGHT
+                        coroutineScope.launch {
+                            FirebaseAuthService.deleteCurrentAccount()
+                            UserPreferencesDataStore.clearAccountCompletely(context)
+                        }
+                        currentDestination = AppDestination.WELCOME
+                        Toast.makeText(context, "Account deleted", Toast.LENGTH_SHORT).show()
                     }
                 )
             }
@@ -517,7 +594,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = IfxBlack
+                    color = if (isDarkTheme) Color.White else IfxBlack
                 )
             },
             text = {
@@ -525,7 +602,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     text = message,
                     fontFamily = Inter,
                     fontSize = 14.sp,
-                    color = Color(0xFF4B5563)
+                    color = if (isDarkTheme) Color(0xFFD1D5DB) else Color(0xFF4B5563)
                 )
             },
             confirmButton = {
@@ -534,11 +611,11 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         text = "Dismiss",
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
-                        color = IfxBlack
+                        color = if (isDarkTheme) com.samedtevin.ifx.ui.theme.IfxLime else IfxBlack
                     )
                 }
             },
-            containerColor = Color.White
+            containerColor = if (isDarkTheme) Color(0xFF161A18) else Color.White
         )
     }
 
@@ -547,6 +624,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         visible = isGoogleLoading || isVerifyingSavedAccount,
         title = if (isGoogleLoading) "Signing in with Google..." else "Restoring session..."
     )
+    }
+    }
 }
 
 @Preview(showBackground = true)

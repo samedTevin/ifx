@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
@@ -172,6 +173,9 @@ fun SparkBuilderEditor(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val appLanguage = LocalIfxLanguage.current
+    val isDark = LocalIfxIsDark.current
+    val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
     val topic = spark.topic
     val canvasFocusRequester = remember { FocusRequester() }
 
@@ -496,9 +500,9 @@ fun SparkBuilderEditor(
                 Surface(
                     onClick = { onBackToDetail(spark) },
                     shape = CircleShape,
-                    color = Color.White,
-                    border = BorderStroke(1.dp, Color(0xFFE2E6EC)),
-                    shadowElevation = 1.dp,
+                    color = if (isDark) Color(0xFF161A18) else Color.White,
+                    border = BorderStroke(1.dp, if (isDark) Color(0xFF2C332E) else Color(0xFFE2E6EC)),
+                    shadowElevation = if (isDark) 0.dp else 1.dp,
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -507,7 +511,7 @@ fun SparkBuilderEditor(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = IfxBlack
+                            color = if (isDark) Color.White else IfxBlack
                         )
                     }
                 }
@@ -524,12 +528,12 @@ fun SparkBuilderEditor(
                             .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = spark.title,
+                            text = spark.localizedTitle(appLanguage),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.5.sp,
                             letterSpacing = (-0.4).sp,
-                            color = IfxBlack,
+                            color = if (isDark) Color.White else IfxBlack,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -537,15 +541,15 @@ fun SparkBuilderEditor(
                         Text(
                             text = "▾",
                             fontSize = 14.sp,
-                            color = Color(0xFF686D76)
+                            color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
                         )
                     }
 
                     DropdownMenu(
                         expanded = showSparkSwitcher,
                         onDismissRequest = { showSparkSwitcher = false },
-                        containerColor = Color.White,
-                        border = BorderStroke(1.2.dp, IfxBlack),
+                        containerColor = if (isDark) Color(0xFF161A18) else Color.White,
+                        border = BorderStroke(1.2.dp, if (isDark) Color(0xFF2E3631) else IfxBlack),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         allSparks.forEach { candidate ->
@@ -564,11 +568,11 @@ fun SparkBuilderEditor(
                                             borderWidth = 0.dp
                                         )
                                         Text(
-                                            text = candidate.title,
+                                            text = candidate.localizedTitle(appLanguage),
                                             fontFamily = Inter,
                                             fontWeight = if (candidate.id == spark.id) FontWeight.ExtraBold else FontWeight.Medium,
                                             fontSize = 14.sp,
-                                            color = IfxBlack
+                                            color = if (isDark) Color.White else IfxBlack
                                         )
                                     }
                                 },
@@ -578,7 +582,7 @@ fun SparkBuilderEditor(
                                 }
                             )
                         }
-                        HorizontalDivider(color = Color(0xFFE5E7EB))
+                        HorizontalDivider(color = if (isDark) Color(0xFF262D29) else Color(0xFFE5E7EB))
                         DropdownMenuItem(
                             text = {
                                 Row(
@@ -591,11 +595,11 @@ fun SparkBuilderEditor(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Create with AI",
+                                        text = bStrings.createWithAi,
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.sp,
-                                        color = IfxBlack
+                                        color = if (isDark) IfxLime else IfxBlack
                                     )
                                 }
                             },
@@ -608,11 +612,11 @@ fun SparkBuilderEditor(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Delete Spark",
+                                        text = bStrings.deleteSpark,
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
-                                        color = Color(0xFFDC2626)
+                                        color = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
                                     )
                                 },
                                 onClick = {
@@ -629,24 +633,24 @@ fun SparkBuilderEditor(
                 Surface(
                     onClick = { saveWorkflow() },
                     shape = CircleShape,
-                    color = IfxBlack
+                    color = if (isDark) IfxLime else IfxBlack
                 ) {
                     Text(
-                        text = "Save",
+                        text = bStrings.save,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = IfxLime,
+                        color = if (isDark) IfxBlack else IfxLime,
                         modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
                     )
                 }
             } else {
                 Text(
-                    text = "Saved",
+                    text = bStrings.saved,
                     fontFamily = Inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
-                    color = Color(0xFF8C929D),
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF8C929D),
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
@@ -781,8 +785,9 @@ fun SparkBuilderEditor(
                         val hasErr = edge.fromId in errorNodeIds || edge.toId in errorNodeIds
                         val edgeColor = when {
                             hasErr -> Color(0xFFDC2626)
-                            isEdgeSelected -> IfxBlack
-                            isTestingFlow && testedCount > edgeIndex -> IfxBlack
+                            isEdgeSelected -> if (isDark) IfxLime else IfxBlack
+                            isTestingFlow && testedCount > edgeIndex -> if (isDark) IfxLime else IfxBlack
+                            isDark -> Color(0xFF6B766E)
                             else -> Color(0xFF98A2B3)
                         }
                         val stroke = if (isEdgeSelected) selectedStroke else normalStroke
@@ -792,7 +797,7 @@ fun SparkBuilderEditor(
                         edgePath.cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
                         drawPath(path = edgePath, color = edgeColor, style = stroke)
 
-                        drawCircle(color = Color.White, radius = 4.dp.toPx(), center = start)
+                        drawCircle(color = if (isDark) Color(0xFF161A18) else Color.White, radius = 4.dp.toPx(), center = start)
                         drawCircle(color = edgeColor, radius = 4.dp.toPx(), center = start, style = Stroke(1.6.dp.toPx()))
 
                         val angle = atan2((end.y - c2.y).toDouble(), (end.x - c2.x).toDouble()).toFloat()
@@ -848,10 +853,16 @@ fun SparkBuilderEditor(
                                     modifier = Modifier
                                         .size(if (isEdgeSelected) 16.dp else 10.dp)
                                         .clip(CircleShape)
-                                        .background(if (isEdgeSelected) IfxBlack else Color.White)
+                                        .background(
+                                            when {
+                                                isEdgeSelected -> IfxBlack
+                                                isDark -> Color(0xFF161A18)
+                                                else -> Color.White
+                                            }
+                                        )
                                         .border(
                                             width = if (isEdgeSelected) 2.dp else 1.4.dp,
-                                            color = if (isEdgeSelected) IfxLime else Color(0xFF98A2B3),
+                                            color = if (isEdgeSelected) IfxLime else if (isDark) Color(0xFF6B766E) else Color(0xFF98A2B3),
                                             shape = CircleShape
                                         )
                                 )
@@ -861,14 +872,43 @@ fun SparkBuilderEditor(
                 }
 
                 // Draggable & Selectable Node Cards (NO "Tap to edit" clutter!)
+                val liveOfficialSpark = remember(spark, draftParams) { spark.copy(params = draftParams) }
+                val localizedOfficialTrigger = remember(liveOfficialSpark, appLanguage) {
+                    liveOfficialSpark.localizedTriggerText(appLanguage)
+                }
+                val localizedOfficialActions = remember(liveOfficialSpark, appLanguage) {
+                    liveOfficialSpark.localizedActions(appLanguage)
+                }
+                val localizedTriggerSummary = remember(draftParams, appLanguage) {
+                    draftParams.filter { it.appliesToTrigger }.joinToString(" · ") { localizePresetParamValue(it.value, appLanguage) }
+                }
+                val localizedActionSummary = remember(draftParams, appLanguage) {
+                    draftParams.filter { !it.appliesToTrigger }.joinToString(" · ") { localizePresetParamValue(it.value, appLanguage) }
+                }
+
                 nodes.forEachIndexed { idx, node ->
                     key(node.id) {
                         val isSelected = focusedNodeId == node.id || editingNodeId == node.id
                         val isPassed = isTestingFlow && testedCount > idx
                         val hasError = node.id in errorNodeIds
+                        val actionIdx = node.id.removePrefix("do_action_").toIntOrNull()
+                        val displayTitle = when {
+                            spark.isOfficial && node.id == "if_trigger" -> localizedOfficialTrigger
+                            spark.isOfficial && actionIdx != null && actionIdx in localizedOfficialActions.indices ->
+                                localizedOfficialActions[actionIdx]
+                            else -> node.title
+                        }
+                        val displaySummary = when {
+                            spark.isOfficial && node.id == "if_trigger" -> localizedTriggerSummary
+                            spark.isOfficial && node.id == "do_action_0" -> localizedActionSummary
+                            else -> node.summaryValue
+                        }
 
                         IfxPhoto2StyleNodeCard(
                             node = node,
+                            displayTitle = displayTitle,
+                            displaySummary = displaySummary,
+                            bStrings = bStrings,
                             topic = topic,
                             isFirstStartNode = idx == 0,
                             isSelected = isSelected,
@@ -958,19 +998,19 @@ fun SparkBuilderEditor(
             Surface(
                 onClick = { resetToBeginning() },
                 shape = CircleShape,
-                color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFE2E6EC)),
-                shadowElevation = 2.dp,
+                color = if (isDark) Color(0xFF161A18) else Color.White,
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2C332E) else Color(0xFFE2E6EC)),
+                shadowElevation = if (isDark) 0.dp else 2.dp,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 16.dp, top = 4.dp)
             ) {
                 Text(
-                    text = "↺ Reset",
+                    text = bStrings.reset,
                     fontFamily = Inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
-                    color = IfxBlack,
+                    color = if (isDark) Color.White else IfxBlack,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
@@ -978,9 +1018,9 @@ fun SparkBuilderEditor(
             // 4. Clean Top-Right Zoom Pill
             Surface(
                 shape = CircleShape,
-                color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFE2E6EC)),
-                shadowElevation = 2.dp,
+                color = if (isDark) Color(0xFF161A18) else Color.White,
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2C332E) else Color(0xFFE2E6EC)),
+                shadowElevation = if (isDark) 0.dp else 2.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 16.dp, top = 4.dp)
@@ -994,7 +1034,7 @@ fun SparkBuilderEditor(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = IfxBlack,
+                        color = if (isDark) Color.White else IfxBlack,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable { canvasZoom = (canvasZoom - 0.12f).coerceAtLeast(0.60f) }
@@ -1005,7 +1045,7 @@ fun SparkBuilderEditor(
                         fontFamily = Inter,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = Color(0xFF525866),
+                        color = if (isDark) Color(0xFFD1D5DB) else Color(0xFF525866),
                         modifier = Modifier.padding(horizontal = 2.dp)
                     )
                     Text(
@@ -1013,7 +1053,7 @@ fun SparkBuilderEditor(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = IfxBlack,
+                        color = if (isDark) Color.White else IfxBlack,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable { canvasZoom = (canvasZoom + 0.12f).coerceAtMost(1.24f) }
@@ -1027,9 +1067,9 @@ fun SparkBuilderEditor(
             //    - Otherwise: `AI Create` · (`+ Step` ONLY for User Sparks, hidden for Official IFX Sparks!) · `Dry-run`
             Surface(
                 shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, Color(0xFFE2E6EC)),
+                color = if (isDark) Color(0xFF161A18) else Color.White,
+                shadowElevation = if (isDark) 8.dp else 6.dp,
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2E3631) else Color(0xFFE2E6EC)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 14.dp)
@@ -1046,16 +1086,16 @@ fun SparkBuilderEditor(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(IfxBlack)
+                                    .background(if (isDark) IfxLime else IfxBlack)
                                     .clickable { editingNodeId = focusedNodeId }
                                     .padding(horizontal = 15.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "Edit node",
+                                    text = bStrings.editNode,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp,
-                                    color = IfxLime
+                                    color = if (isDark) IfxBlack else IfxLime
                                 )
                             }
                         }
@@ -1063,16 +1103,16 @@ fun SparkBuilderEditor(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0xFFFEE2E2))
+                                .background(if (isDark) Color(0xFF3A1A1D) else Color(0xFFFEE2E2))
                                 .clickable { deleteFocusedSelection() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = if (focusedEdgeId != null) "⌫ Delete edge" else "⌫ Delete",
+                                text = if (focusedEdgeId != null) bStrings.deleteEdge else bStrings.deleteNode,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
-                                color = Color(0xFFDC2626)
+                                color = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
                             )
                         }
 
@@ -1086,11 +1126,11 @@ fun SparkBuilderEditor(
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = "Done",
+                                text = bStrings.done,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.5.sp,
-                                color = Color(0xFF525866)
+                                color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866)
                             )
                         }
                     } else {
@@ -1100,6 +1140,11 @@ fun SparkBuilderEditor(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(IfxBlack)
+                                .border(
+                                    width = if (isDark) 1.dp else 0.dp,
+                                    color = if (isDark) Color(0xFF2E3631) else Color.Transparent,
+                                    shape = CircleShape
+                                )
                                 .clickable(onClick = onCreateWithAiClick)
                                 .padding(horizontal = 13.dp, vertical = 8.dp)
                         ) {
@@ -1109,7 +1154,7 @@ fun SparkBuilderEditor(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "AI Create",
+                                text = bStrings.aiCreate,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
@@ -1126,11 +1171,11 @@ fun SparkBuilderEditor(
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "+ Step",
+                                    text = bStrings.addStep,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = IfxBlack
+                                    color = if (isDark) Color.White else IfxBlack
                                 )
                             }
                         }
@@ -1138,16 +1183,22 @@ fun SparkBuilderEditor(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (isTestingFlow) IfxLime else Color(0xFFF2F4F7))
+                                .background(
+                                    when {
+                                        isTestingFlow -> IfxLime
+                                        isDark -> Color(0xFF252C28)
+                                        else -> Color(0xFFF2F4F7)
+                                    }
+                                )
                                 .clickable(enabled = !isTestingFlow) { triggerDryRun() }
                                 .padding(horizontal = 13.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = if (isTestingFlow) "Testing..." else "Dry-run",
+                                text = if (isTestingFlow) bStrings.testing else bStrings.dryRun,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
-                                color = IfxBlack
+                                color = if (isTestingFlow) IfxBlack else if (isDark) Color.White else IfxBlack
                             )
                         }
                     }
@@ -1246,34 +1297,34 @@ fun SparkBuilderEditor(
     if (showValidationDialog && validationIssues.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showValidationDialog = false },
-            containerColor = Color.White,
+            containerColor = if (isDark) Color(0xFF151917) else Color.White,
             shape = RoundedCornerShape(24.dp),
             title = {
                 Text(
-                    text = "Dry-run found issues",
+                    text = bStrings.dryRunIssuesTitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 19.sp,
-                    color = IfxBlack
+                    color = if (isDark) Color.White else IfxBlack
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Fix these inputs before running or saving this Spark:",
+                        text = bStrings.dryRunIssuesBody,
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
-                        color = Color(0xFF525866)
+                        color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866)
                     )
                     validationIssues.forEach { issue ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("•", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                            Text("•", color = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626), fontWeight = FontWeight.Bold)
                             Text(
-                                text = "${issue.nodeLabel}: ${issue.message}",
+                                text = "${localizeBuilderNodeLabel(issue.nodeLabel, bStrings)}: ${issue.message}",
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = IfxBlack
+                                color = if (isDark) Color.White else IfxBlack
                             )
                         }
                     }
@@ -1286,14 +1337,17 @@ fun SparkBuilderEditor(
                         editingNodeId = validationIssues.first().nodeId
                     },
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = IfxBlack, contentColor = IfxLime)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else IfxLime
+                    )
                 ) {
-                    Text("Fix node", fontFamily = Inter, fontWeight = FontWeight.Bold)
+                    Text(bStrings.fixNode, fontFamily = Inter, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showValidationDialog = false }) {
-                    Text("Dismiss", fontFamily = Inter, color = Color(0xFF525866))
+                    Text(bStrings.dismiss, fontFamily = Inter, color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866))
                 }
             }
         )
@@ -1303,32 +1357,35 @@ fun SparkBuilderEditor(
     if (showDryRunSuccessDialog) {
         AlertDialog(
             onDismissRequest = { showDryRunSuccessDialog = false },
-            containerColor = Color.White,
+            containerColor = if (isDark) Color(0xFF151917) else Color.White,
             shape = RoundedCornerShape(24.dp),
             title = {
                 Text(
-                    text = "Dry-run passed",
+                    text = bStrings.dryRunPassedTitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 19.sp,
-                    color = IfxBlack
+                    color = if (isDark) Color.White else IfxBlack
                 )
             },
             text = {
                 Text(
-                    text = "All ${nodes.size} steps and inputs are valid and ready to run.",
+                    text = bStrings.dryRunPassedBody,
                     fontFamily = Inter,
                     fontSize = 14.sp,
-                    color = Color(0xFF525866)
+                    color = if (isDark) Color(0xFFB4BBC5) else Color(0xFF525866)
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { showDryRunSuccessDialog = false },
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = IfxBlack, contentColor = IfxLime)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else IfxLime
+                    )
                 ) {
-                    Text("Got it", fontFamily = Inter, fontWeight = FontWeight.Bold)
+                    Text(bStrings.gotIt, fontFamily = Inter, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -1339,12 +1396,15 @@ fun SparkBuilderEditor(
  * Clean Workflow Node Card (ZERO "Tap to edit" clutter):
  * - Floating `● Start` pill above the first node.
  * - Top row: Unique vector icon + label + crisp role/status tag.
- * - Middle: Soft `#F5F6F8` Parameter/Step inset box.
+ * - Middle: Soft Parameter/Step inset box.
  * - Bottom: Clean service badge + value pill.
  */
 @Composable
 private fun IfxPhoto2StyleNodeCard(
     node: IfxFlowNode,
+    displayTitle: String,
+    displaySummary: String,
+    bStrings: IfxBuilderAndDetailStrings,
     topic: SparkTopic,
     isFirstStartNode: Boolean,
     isSelected: Boolean,
@@ -1352,10 +1412,12 @@ private fun IfxPhoto2StyleNodeCard(
     hasError: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     val borderColor = when {
         hasError -> Color(0xFFDC2626)
-        isPassed -> Color(0xFF16A34A)
-        isSelected -> IfxBlack
+        isPassed -> if (isDark) IfxLime else Color(0xFF16A34A)
+        isSelected -> if (isDark) IfxLime else IfxBlack
+        isDark -> Color(0xFF2D3530)
         else -> Color(0xFFE2E6EC)
     }
 
@@ -1370,7 +1432,7 @@ private fun IfxPhoto2StyleNodeCard(
                 modifier = Modifier
                     .padding(start = 6.dp, bottom = 6.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF1FCCF))
+                    .background(if (isDark) IfxLime else Color(0xFFF1FCCF))
                     .border(1.dp, IfxBlack.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 9.dp, vertical = 3.dp)
             ) {
@@ -1381,7 +1443,7 @@ private fun IfxPhoto2StyleNodeCard(
                         .background(IfxBlack)
                 )
                 Text(
-                    text = "Start",
+                    text = bStrings.startBadge,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
@@ -1392,9 +1454,9 @@ private fun IfxPhoto2StyleNodeCard(
 
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color.White,
-            shadowElevation = if (isSelected) 7.dp else 3.dp,
-            border = BorderStroke(if (isSelected || isPassed || hasError) 2.dp else 1.dp, borderColor),
+            color = if (isDark) Color(0xFF151917) else Color.White,
+            shadowElevation = if (isDark) 0.dp else if (isSelected) 7.dp else 3.dp,
+            border = BorderStroke(if (isSelected || isPassed || hasError) 2.dp else 1.2.dp, borderColor),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1418,32 +1480,34 @@ private fun IfxPhoto2StyleNodeCard(
                             cornerRadius = 9.dp,
                             containerColor = if (node.isTrigger) IfxBlack else topic.heroBg,
                             iconTint = if (node.isTrigger) IfxLime else topic.heroContent,
-                            borderColor = IfxBlack.copy(alpha = 0.10f),
+                            borderColor = if (isDark && node.isTrigger) Color(0xFF2E3631) else IfxBlack.copy(alpha = 0.10f),
                             borderWidth = 1.dp
                         )
                         Text(
-                            text = node.label,
+                            text = localizeBuilderNodeLabel(node.label, bStrings),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.5.sp,
-                            color = IfxBlack
+                            color = if (isDark) Color.White else IfxBlack
                         )
                     }
 
                     val tagText = when {
-                        hasError -> "Fix input"
-                        isPassed -> "✓ Passed"
-                        else -> node.roleTag
+                        hasError -> bStrings.fixInputTag
+                        isPassed -> bStrings.passedTag
+                        else -> localizeBuilderRoleTag(node.roleTag, bStrings)
                     }
                     val tagBg = when {
-                        hasError -> Color(0xFFFEE2E2)
-                        isPassed -> Color(0xFFDCFCE7)
-                        !node.isOriginalNode -> Color(0xFFF2FCD8)
+                        hasError -> if (isDark) Color(0xFF3A1A1D) else Color(0xFFFEE2E2)
+                        isPassed -> if (isDark) IfxLime else Color(0xFFDCFCE7)
+                        !node.isOriginalNode && !isDark -> Color(0xFFF2FCD8)
+                        isDark -> Color(0xFF232925)
                         else -> Color(0xFFF3F4F6)
                     }
                     val tagFg = when {
-                        hasError -> Color(0xFFDC2626)
-                        isPassed -> Color(0xFF15803D)
+                        hasError -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                        isPassed -> if (isDark) IfxBlack else Color(0xFF15803D)
+                        isDark -> Color(0xFFD1D5DB)
                         else -> Color(0xFF474D57)
                     }
 
@@ -1467,16 +1531,21 @@ private fun IfxPhoto2StyleNodeCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(11.dp))
-                        .background(Color(0xFFF5F6F8))
+                        .background(if (isDark) Color(0xFF0E110F) else Color(0xFFF5F6F8))
+                        .border(
+                            width = if (isDark) 1.dp else 0.dp,
+                            color = if (isDark) Color(0xFF232A26) else Color.Transparent,
+                            shape = RoundedCornerShape(11.dp)
+                        )
                         .padding(horizontal = 11.dp, vertical = 9.dp)
                 ) {
                     Text(
-                        text = node.title,
+                        text = displayTitle,
                         fontFamily = Inter,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,
                         lineHeight = 18.sp,
-                        color = IfxBlack,
+                        color = if (isDark) Color.White else IfxBlack,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1491,25 +1560,26 @@ private fun IfxPhoto2StyleNodeCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(7.dp))
-                            .border(1.dp, Color(0xFFE2E6EC), RoundedCornerShape(7.dp))
+                            .background(if (isDark) Color(0xFF1E2420) else Color.Transparent)
+                            .border(1.dp, if (isDark) Color(0xFF303833) else Color(0xFFE2E6EC), RoundedCornerShape(7.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = node.serviceName,
+                            text = localizeServiceName(node.serviceName, bStrings),
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
-                            color = IfxBlack
+                            color = if (isDark) Color(0xFFE5E7EB) else IfxBlack
                         )
                     }
 
-                    if (node.summaryValue.isNotBlank()) {
+                    if (displaySummary.isNotBlank()) {
                         Text(
-                            text = node.summaryValue,
+                            text = displaySummary,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.5.sp,
-                            color = Color(0xFF525866),
+                            color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp)
@@ -1562,10 +1632,17 @@ private fun IfxDetailedAddStepSheet(
     val timingOptions = listOf("Immediately", "Wait 5 min", "Wait 15 min", "Weekdays only", "Ask confirmation")
     val failureOptions = listOf("Retry once", "Skip & continue", "Notify me")
 
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val menuBg = if (isDark) Color(0xFF181D1A) else Color.White
+    val menuBorder = if (isDark) Color(0xFF2E3631) else IfxBlack
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -1588,13 +1665,13 @@ private fun IfxDetailedAddStepSheet(
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                     Text(
                         text = stepTypes[selectedTypeIndex].third,
                         fontFamily = Inter,
                         fontSize = 12.5.sp,
-                        color = Color(0xFF686D76),
+                        color = subFg,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1604,11 +1681,11 @@ private fun IfxDetailedAddStepSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
+                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = fg)
                 }
             }
 
@@ -1617,7 +1694,7 @@ private fun IfxDetailedAddStepSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(13.dp))
-                    .background(Color(0xFFF3F4F6))
+                    .background(if (isDark) Color(0xFF1E2420) else Color(0xFFF3F4F6))
                     .padding(3.dp)
             ) {
                 stepTypes.forEachIndexed { idx, (_, tag, _) ->
@@ -1628,8 +1705,12 @@ private fun IfxDetailedAddStepSheet(
                             if (idx == 2) selectedService = IfxServiceApp.GEMINI
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (active) Color.White else Color.Transparent,
-                        shadowElevation = if (active) 1.dp else 0.dp,
+                        color = when {
+                            active && isDark -> IfxLime
+                            active -> Color.White
+                            else -> Color.Transparent
+                        },
+                        shadowElevation = if (active && !isDark) 1.dp else 0.dp,
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
@@ -1641,7 +1722,7 @@ private fun IfxDetailedAddStepSheet(
                                 fontFamily = Inter,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (active) IfxBlack else Color(0xFF686D76)
+                                color = if (active) IfxBlack else subFg
                             )
                         }
                     }
@@ -1660,8 +1741,8 @@ private fun IfxDetailedAddStepSheet(
                 DropdownMenu(
                     expanded = serviceMenuOpen,
                     onDismissRequest = { serviceMenuOpen = false },
-                    containerColor = Color.White,
-                    border = BorderStroke(1.2.dp, IfxBlack),
+                    containerColor = menuBg,
+                    border = BorderStroke(1.2.dp, menuBorder),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     IfxServiceApp.entries.forEach { app ->
@@ -1671,8 +1752,8 @@ private fun IfxDetailedAddStepSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    SparkGlyphVector(app.iconKind, IfxBlack, Modifier.size(16.dp))
-                                    Text(app.displayName, fontFamily = Inter, fontWeight = FontWeight.Medium, color = IfxBlack)
+                                    SparkGlyphVector(app.iconKind, fg, Modifier.size(16.dp))
+                                    Text(app.displayName, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg)
                                 }
                             },
                             onClick = {
@@ -1698,10 +1779,15 @@ private fun IfxDetailedAddStepSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD0D5DD),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
+                    focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+                    unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+                    focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+                    unfocusedLabelColor = subFg,
+                    focusedTextColor = fg,
+                    unfocusedTextColor = fg,
+                    cursorColor = if (isDark) IfxLime else IfxBlack,
+                    focusedContainerColor = menuBg,
+                    unfocusedContainerColor = menuBg
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1720,13 +1806,13 @@ private fun IfxDetailedAddStepSheet(
                     DropdownMenu(
                         expanded = timingMenuOpen,
                         onDismissRequest = { timingMenuOpen = false },
-                        containerColor = Color.White,
-                        border = BorderStroke(1.2.dp, IfxBlack),
+                        containerColor = menuBg,
+                        border = BorderStroke(1.2.dp, menuBorder),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         timingOptions.forEach { opt ->
                             DropdownMenuItem(
-                                text = { Text(opt, fontFamily = Inter, color = IfxBlack) },
+                                text = { Text(opt, fontFamily = Inter, color = fg) },
                                 onClick = {
                                     timingMenuOpen = false
                                     selectedTiming = opt
@@ -1745,13 +1831,13 @@ private fun IfxDetailedAddStepSheet(
                     DropdownMenu(
                         expanded = failureMenuOpen,
                         onDismissRequest = { failureMenuOpen = false },
-                        containerColor = Color.White,
-                        border = BorderStroke(1.2.dp, IfxBlack),
+                        containerColor = menuBg,
+                        border = BorderStroke(1.2.dp, menuBorder),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         failureOptions.forEach { opt ->
                             DropdownMenuItem(
-                                text = { Text(opt, fontFamily = Inter, color = IfxBlack) },
+                                text = { Text(opt, fontFamily = Inter, color = fg) },
                                 onClick = {
                                     failureMenuOpen = false
                                     selectedFailure = opt
@@ -1774,8 +1860,8 @@ private fun IfxDetailedAddStepSheet(
                     DropdownMenu(
                         expanded = connectMenuOpen,
                         onDismissRequest = { connectMenuOpen = false },
-                        containerColor = Color.White,
-                        border = BorderStroke(1.2.dp, IfxBlack),
+                        containerColor = menuBg,
+                        border = BorderStroke(1.2.dp, menuBorder),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         existingNodes.forEach { candidate ->
@@ -1784,7 +1870,7 @@ private fun IfxDetailedAddStepSheet(
                                     Text(
                                         "${candidate.label}: ${candidate.title}",
                                         fontFamily = Inter,
-                                        color = IfxBlack,
+                                        color = fg,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1810,7 +1896,10 @@ private fun IfxDetailedAddStepSheet(
                     onAddStep(roleLabel, roleTag, selectedService, clean, selectedTiming, selectedFailure, connectFromId)
                 },
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = IfxBlack, contentColor = IfxLime),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isDark) IfxLime else IfxBlack,
+                    contentColor = if (isDark) IfxBlack else IfxLime
+                ),
                 contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1845,6 +1934,14 @@ private fun IfxDetailedNodeSheet(
     onDeleteNode: () -> Unit
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalIfxLanguage.current
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val menuBg = if (isDark) Color(0xFF181D1A) else Color.White
+    val menuBorder = if (isDark) Color(0xFF2E3631) else IfxBlack
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
+    val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
     var titleDraft by remember(node.id, node.title) { mutableStateOf(node.title) }
     var serviceMenuOpen by remember(node.id) { mutableStateOf(false) }
     var timingMenuOpen by remember(node.id) { mutableStateOf(false) }
@@ -1859,18 +1956,21 @@ private fun IfxDetailedNodeSheet(
     val failureOptions = listOf("Retry once", "Skip & continue", "Notify me", "Log & retry")
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = IfxBlack,
-        unfocusedBorderColor = Color(0xFFD0D5DD),
-        focusedLabelColor = IfxBlack,
-        cursorColor = IfxBlack,
-        focusedContainerColor = Color.White,
-        unfocusedContainerColor = Color.White
+        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+        focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedLabelColor = subFg,
+        focusedTextColor = fg,
+        unfocusedTextColor = fg,
+        cursorColor = if (isDark) IfxLime else IfxBlack,
+        focusedContainerColor = menuBg,
+        unfocusedContainerColor = menuBg
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -1899,7 +1999,8 @@ private fun IfxDetailedNodeSheet(
                         cornerRadius = 13.dp,
                         containerColor = IfxBlack,
                         iconTint = topic.tileIcon,
-                        borderWidth = 0.dp
+                        borderColor = if (isDark) Color(0xFF2E3631) else Color.Transparent,
+                        borderWidth = if (isDark) 1.dp else 0.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -1907,26 +2008,26 @@ private fun IfxDetailedNodeSheet(
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
-                                text = node.label,
+                                text = localizeBuilderNodeLabel(node.label, bStrings),
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp,
-                                color = IfxBlack,
+                                color = fg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFF3F4F6))
+                                    .background(if (isDark) Color(0xFF232925) else Color(0xFFF3F4F6))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = node.roleTag,
+                                    text = localizeBuilderRoleTag(node.roleTag, bStrings),
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF474D57)
+                                    color = if (isDark) Color(0xFFD1D5DB) else Color(0xFF474D57)
                                 )
                             }
                         }
@@ -1935,7 +2036,7 @@ private fun IfxDetailedNodeSheet(
                             fontFamily = Inter,
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp,
-                            color = Color(0xFF686D76),
+                            color = subFg,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1948,19 +2049,19 @@ private fun IfxDetailedNodeSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
+                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = fg)
                 }
             }
 
             // 2. Scannable Node Metadata Strip (Service · Timing · Failure policy)
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFFF7F8FA),
-                border = BorderStroke(1.dp, Color(0xFFEAECF0)),
+                color = if (isDark) Color(0xFF1A201D) else Color(0xFFF7F8FA),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFEAECF0)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -1969,7 +2070,7 @@ private fun IfxDetailedNodeSheet(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    NodeMetaColumn(label = "Service", value = node.serviceName, modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = "Service", value = localizeServiceName(node.serviceName, bStrings), modifier = Modifier.weight(1f))
                     NodeMetaColumn(label = "Timing", value = node.timingRule, modifier = Modifier.weight(1f))
                     NodeMetaColumn(label = "On failure", value = node.onFailureRule, modifier = Modifier.weight(1f))
                 }
@@ -1982,13 +2083,13 @@ private fun IfxDetailedNodeSheet(
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = Color(0xFF525866)
+                    color = subFg
                 )
                 if (isOfficialSpark && node.isOfficialCore) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFF6F7F9),
-                        border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                        color = if (isDark) Color(0xFF1A201D) else Color(0xFFF6F7F9),
+                        border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFE5E7EB)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -1996,7 +2097,7 @@ private fun IfxDetailedNodeSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp,
-                            color = IfxBlack,
+                            color = fg,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                         )
                     }
@@ -2028,17 +2129,17 @@ private fun IfxDetailedNodeSheet(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = Color(0xFF525866)
+                        color = subFg
                     )
 
                     nodeParams.forEach { param ->
                         when (param.type) {
                             SparkParamType.TIME -> {
                                 SelectorInputRow(
-                                    label = param.label,
+                                    label = param.localizedLabel(appLanguage),
                                     value = param.value,
                                     iconKind = SparkIconKind.CLOCK_TRIGGER,
-                                    actionHint = "Pick time",
+                                    actionHint = "▾",
                                     onClick = {
                                         val (h, m) = parseHourMinute(param.value)
                                         TimePickerDialog(
@@ -2062,31 +2163,31 @@ private fun IfxDetailedNodeSheet(
                                 )
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     SelectorInputRow(
-                                        label = param.label,
-                                        value = param.value,
+                                        label = param.localizedLabel(appLanguage),
+                                        value = localizePresetParamValue(param.value, appLanguage),
                                         iconKind = SparkIconKind.CALENDAR_EVENT,
-                                        actionHint = "Select ▾",
+                                        actionHint = "▾",
                                         onClick = { expanded = true }
                                     )
                                     DropdownMenu(
                                         expanded = expanded,
                                         onDismissRequest = { expanded = false },
-                                        containerColor = Color.White,
-                                        border = BorderStroke(1.2.dp, IfxBlack),
+                                        containerColor = menuBg,
+                                        border = BorderStroke(1.2.dp, menuBorder),
                                         shape = RoundedCornerShape(14.dp)
                                     ) {
                                         dayOptions.forEach { option ->
                                             DropdownMenuItem(
-                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = IfxBlack) },
+                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                 onClick = {
                                                     expanded = false
                                                     onUpdateParam(param.key, option)
                                                 }
                                             )
                                         }
-                                        HorizontalDivider(color = Color(0xFFE5E7EB))
+                                        HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFE5E7EB))
                                         DropdownMenuItem(
-                                            text = { Text("Pick specific date...", fontFamily = Inter, fontWeight = FontWeight.Bold, color = IfxBlack) },
+                                            text = { Text("Pick specific date...", fontFamily = Inter, fontWeight = FontWeight.Bold, color = if (isDark) IfxLime else IfxBlack) },
                                             onClick = {
                                                 expanded = false
                                                 val cal = Calendar.getInstance()
@@ -2120,11 +2221,11 @@ private fun IfxDetailedNodeSheet(
 
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = param.label,
+                                        text = param.localizedLabel(appLanguage),
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
-                                        color = IfxBlack
+                                        color = fg
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2154,8 +2255,8 @@ private fun IfxDetailedNodeSheet(
                                             Surface(
                                                 onClick = { unitMenuOpen = true },
                                                 shape = RoundedCornerShape(14.dp),
-                                                color = Color.White,
-                                                border = BorderStroke(1.2.dp, IfxBlack),
+                                                color = menuBg,
+                                                border = BorderStroke(1.2.dp, menuBorder),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(56.dp)
@@ -2172,22 +2273,22 @@ private fun IfxDetailedNodeSheet(
                                                         fontFamily = Inter,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 14.sp,
-                                                        color = IfxBlack
+                                                        color = fg
                                                     )
-                                                    Text("▾", fontSize = 14.sp, color = Color(0xFF686D76))
+                                                    Text("▾", fontSize = 14.sp, color = subFg)
                                                 }
                                             }
 
                                             DropdownMenu(
                                                 expanded = unitMenuOpen,
                                                 onDismissRequest = { unitMenuOpen = false },
-                                                containerColor = Color.White,
-                                                border = BorderStroke(1.2.dp, IfxBlack),
+                                                containerColor = menuBg,
+                                                border = BorderStroke(1.2.dp, menuBorder),
                                                 shape = RoundedCornerShape(14.dp)
                                             ) {
                                                 unitOptions.forEach { u ->
                                                     DropdownMenuItem(
-                                                        text = { Text(u, fontFamily = Inter, fontWeight = FontWeight.Medium, color = IfxBlack) },
+                                                        text = { Text(u, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                         onClick = {
                                                             unitMenuOpen = false
                                                             unitText = u
@@ -2211,22 +2312,22 @@ private fun IfxDetailedNodeSheet(
                                 }
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     SelectorInputRow(
-                                        label = param.label,
-                                        value = param.value,
+                                        label = param.localizedLabel(appLanguage),
+                                        value = localizePresetParamValue(param.value, appLanguage),
                                         iconKind = SparkIconKind.NOTEBOOK_PAGE,
-                                        actionHint = "Select ▾",
+                                        actionHint = "▾",
                                         onClick = { expanded = true }
                                     )
                                     DropdownMenu(
                                         expanded = expanded,
                                         onDismissRequest = { expanded = false },
-                                        containerColor = Color.White,
-                                        border = BorderStroke(1.2.dp, IfxBlack),
+                                        containerColor = menuBg,
+                                        border = BorderStroke(1.2.dp, menuBorder),
                                         shape = RoundedCornerShape(14.dp)
                                     ) {
                                         options.forEach { option ->
                                             DropdownMenuItem(
-                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = IfxBlack) },
+                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                 onClick = {
                                                     expanded = false
                                                     onUpdateParam(param.key, option)
@@ -2242,7 +2343,7 @@ private fun IfxDetailedNodeSheet(
                                 OutlinedTextField(
                                     value = param.value,
                                     onValueChange = { onUpdateParam(param.key, it) },
-                                    label = { Text(param.label, fontFamily = Inter) },
+                                    label = { Text(param.localizedLabel(appLanguage), fontFamily = Inter) },
                                     isError = err != null,
                                     supportingText = err?.let { msg -> { Text(msg, fontFamily = Inter) } },
                                     singleLine = true,
@@ -2264,7 +2365,7 @@ private fun IfxDetailedNodeSheet(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = Color(0xFF525866)
+                        color = subFg
                     )
 
                     // Service Switcher
@@ -2279,8 +2380,8 @@ private fun IfxDetailedNodeSheet(
                         DropdownMenu(
                             expanded = serviceMenuOpen,
                             onDismissRequest = { serviceMenuOpen = false },
-                            containerColor = Color.White,
-                            border = BorderStroke(1.2.dp, IfxBlack),
+                            containerColor = menuBg,
+                            border = BorderStroke(1.2.dp, menuBorder),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             IfxServiceApp.entries.forEach { app ->
@@ -2290,8 +2391,8 @@ private fun IfxDetailedNodeSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            SparkGlyphVector(app.iconKind, IfxBlack, Modifier.size(16.dp))
-                                            Text(app.displayName, fontFamily = Inter, color = IfxBlack)
+                                            SparkGlyphVector(app.iconKind, fg, Modifier.size(16.dp))
+                                            Text(app.displayName, fontFamily = Inter, color = fg)
                                         }
                                     },
                                     onClick = {
@@ -2317,13 +2418,13 @@ private fun IfxDetailedNodeSheet(
                             DropdownMenu(
                                 expanded = timingMenuOpen,
                                 onDismissRequest = { timingMenuOpen = false },
-                                containerColor = Color.White,
-                                border = BorderStroke(1.2.dp, IfxBlack),
+                                containerColor = menuBg,
+                                border = BorderStroke(1.2.dp, menuBorder),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 timingOptions.forEach { opt ->
                                     DropdownMenuItem(
-                                        text = { Text(opt, fontFamily = Inter, color = IfxBlack) },
+                                        text = { Text(opt, fontFamily = Inter, color = fg) },
                                         onClick = {
                                             timingMenuOpen = false
                                             onUpdateNode(node.copy(timingRule = opt))
@@ -2342,13 +2443,13 @@ private fun IfxDetailedNodeSheet(
                             DropdownMenu(
                                 expanded = failureMenuOpen,
                                 onDismissRequest = { failureMenuOpen = false },
-                                containerColor = Color.White,
-                                border = BorderStroke(1.2.dp, IfxBlack),
+                                containerColor = menuBg,
+                                border = BorderStroke(1.2.dp, menuBorder),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 failureOptions.forEach { opt ->
                                     DropdownMenuItem(
-                                        text = { Text(opt, fontFamily = Inter, color = IfxBlack) },
+                                        text = { Text(opt, fontFamily = Inter, color = fg) },
                                         onClick = {
                                             failureMenuOpen = false
                                             onUpdateNode(node.copy(onFailureRule = opt))
@@ -2370,12 +2471,12 @@ private fun IfxDetailedNodeSheet(
                             DropdownMenu(
                                 expanded = nextStepMenuOpen,
                                 onDismissRequest = { nextStepMenuOpen = false },
-                                containerColor = Color.White,
-                                border = BorderStroke(1.2.dp, IfxBlack),
+                                containerColor = menuBg,
+                                border = BorderStroke(1.2.dp, menuBorder),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("None (disconnect)", fontFamily = Inter, color = Color(0xFF686D76)) },
+                                    text = { Text("None (disconnect)", fontFamily = Inter, color = subFg) },
                                     onClick = {
                                         nextStepMenuOpen = false
                                         onSetNextNode(null)
@@ -2387,7 +2488,7 @@ private fun IfxDetailedNodeSheet(
                                             Text(
                                                 "${target.label}: ${target.title}",
                                                 fontFamily = Inter,
-                                                color = IfxBlack,
+                                                color = fg,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -2413,24 +2514,27 @@ private fun IfxDetailedNodeSheet(
                     OutlinedButton(
                         onClick = onDeleteNode,
                         shape = CircleShape,
-                        border = BorderStroke(1.2.dp, Color(0xFFF3D1D1)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        border = BorderStroke(1.2.dp, if (isDark) Color(0xFF4A2528) else Color(0xFFF3D1D1)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)),
                         contentPadding = PaddingValues(vertical = 13.dp),
                         modifier = Modifier.weight(0.42f)
                     ) {
-                        Text("⌫ Remove", fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(bStrings.deleteNode, fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
 
                 Button(
                     onClick = onDismiss,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = IfxBlack, contentColor = IfxLime),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else IfxLime
+                    ),
                     contentPadding = PaddingValues(vertical = 13.dp),
                     modifier = Modifier.weight(if (canDelete) 0.58f else 1f)
                 ) {
                     Text(
-                        text = "Apply",
+                        text = bStrings.done,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
@@ -2447,20 +2551,21 @@ private fun NodeMetaColumn(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = label,
             fontFamily = Inter,
             fontWeight = FontWeight.Medium,
             fontSize = 11.sp,
-            color = Color(0xFF8C929D)
+            color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF8C929D)
         )
         Text(
             text = value,
             fontFamily = Inter,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
-            color = IfxBlack,
+            color = if (isDark) Color.White else IfxBlack,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2473,19 +2578,21 @@ private fun CompactDropdownSelector(
     value: String,
     onClick: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = label,
             fontFamily = Inter,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
-            color = IfxBlack
+            color = fg
         )
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(13.dp),
-            color = Color.White,
-            border = BorderStroke(1.2.dp, IfxBlack),
+            color = if (isDark) Color(0xFF181D1A) else Color.White,
+            border = BorderStroke(1.2.dp, if (isDark) Color(0xFF2E3631) else IfxBlack),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -2500,13 +2607,13 @@ private fun CompactDropdownSelector(
                     fontFamily = Inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
-                    color = IfxBlack,
+                    color = fg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("▾", fontSize = 13.sp, color = Color(0xFF686D76))
+                Text("▾", fontSize = 13.sp, color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76))
             }
         }
     }
@@ -2520,19 +2627,21 @@ private fun SelectorInputRow(
     actionHint: String,
     onClick: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val fg = if (isDark) Color.White else IfxBlack
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = label,
             fontFamily = Inter,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
-            color = IfxBlack
+            color = fg
         )
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.2.dp, IfxBlack),
+            color = if (isDark) Color(0xFF181D1A) else Color.White,
+            border = BorderStroke(1.2.dp, if (isDark) Color(0xFF2E3631) else IfxBlack),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -2546,13 +2655,13 @@ private fun SelectorInputRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SparkGlyphVector(iconKind = iconKind, tint = IfxBlack, modifier = Modifier.size(18.dp))
+                    SparkGlyphVector(iconKind = iconKind, tint = if (isDark) IfxLime else IfxBlack, modifier = Modifier.size(18.dp))
                     Text(
                         text = value,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                 }
                 Text(
@@ -2560,7 +2669,7 @@ private fun SelectorInputRow(
                     fontFamily = Inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
-                    color = Color(0xFF686D76)
+                    color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
                 )
             }
         }

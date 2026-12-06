@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -117,14 +117,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
 import com.samedtevin.ifx.data.local.IfxLocalRepository
-import com.samedtevin.ifx.data.local.NotebookEntry
 import com.samedtevin.ifx.data.local.RunExecutionMode
-import com.samedtevin.ifx.data.local.RunExecutionStatus
-import com.samedtevin.ifx.data.local.RunHistoryEntry
-import com.samedtevin.ifx.data.local.formatDurationShort
-import com.samedtevin.ifx.data.local.formatRelativeTime
 import com.samedtevin.ifx.engine.IfxPlatformActionDispatcher
 import com.samedtevin.ifx.engine.IfxSparkScheduler
 import com.samedtevin.ifx.engine.IfxWorkflowEngine
@@ -244,13 +241,13 @@ enum class SparkCategory(
     val recommendation: String,
     val iconKind: SparkIconKind
 ) {
+    ALL("All", "Browse all official and custom Sparks", SparkIconKind.BELL_ALERT),
     RECOMMENDED("Recommended", "Picked to automate your daily essentials", SparkIconKind.GEMINI_AGENT),
     MOST_POPULAR("Most Popular", "Most connected Sparks across IFX", SparkIconKind.WEEKLY_CHART),
     HEALTHY("Healthy", "Suggested for better rest, habits, and focus", SparkIconKind.HABIT_ROUTINE),
     PRODUCTIVITY("Productivity", "Keep deadlines, briefings, and meetings on track", SparkIconKind.CALENDAR_EVENT),
     FINANCE("Finance", "Track receipts and bill due dates automatically", SparkIconKind.RECEIPT_DOC),
-    MY_SPARKS("My Sparks", "Custom workflows created by you or AI", SparkIconKind.CLOCK_TRIGGER),
-    ALL("All", "Browse all official and custom Sparks", SparkIconKind.BELL_ALERT)
+    MY_SPARKS("My Sparks", "Custom workflows created by you or AI", SparkIconKind.CLOCK_TRIGGER)
 }
 
 private fun filterSparksByCategory(
@@ -654,7 +651,8 @@ fun HomeScreen(
     onAccountUpdated: (SavedAccountInfo) -> Unit = {},
     onLogoutClick: () -> Unit = {},
     onSwitchAccountClick: () -> Unit = {},
-    onSignInClick: () -> Unit = {}
+    onSignInClick: () -> Unit = {},
+    onDeleteAccountClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -676,7 +674,7 @@ fun HomeScreen(
     var selectedSparkId by rememberSaveable { mutableStateOf<String?>("deadline_email") }
     var detailSparkId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingSparkId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedCategory by rememberSaveable { mutableStateOf(SparkCategory.RECOMMENDED) }
+    var selectedCategory by rememberSaveable { mutableStateOf(SparkCategory.ALL) }
     var geminiSuggestionAdded by rememberSaveable { mutableStateOf(false) }
 
     // Interactive Notifications state
@@ -695,6 +693,14 @@ fun HomeScreen(
     var isTourActive by rememberSaveable { mutableStateOf(false) }
     var tourStepIndex by rememberSaveable { mutableIntStateOf(0) }
     var wasEmptyBeforeTour by rememberSaveable { mutableStateOf(initialEmptyState) }
+
+    // Persisted Profile preferences (Theme & Language provided app-wide by MainActivity)
+    val themeMode = LocalIfxThemeMode.current
+    val appLanguage = LocalIfxLanguage.current
+    val strings = LocalIfxStrings.current
+    val setAppLanguage = LocalIfxSetLanguage.current
+    val setThemeMode = LocalIfxSetThemeMode.current
+    val isDarkTheme = LocalIfxIsDark.current
 
     fun updateEmptyState(targetEmpty: Boolean) {
         isEmptyState = targetEmpty
@@ -770,8 +776,8 @@ fun HomeScreen(
         }
     }
 
-    val formattedDate = remember {
-        SimpleDateFormat("EEEE, d MMM", Locale.ENGLISH).format(Date())
+    val formattedDate = remember(appLanguage) {
+        SimpleDateFormat("EEEE, d MMM", appLanguage.toJavaLocale()).format(Date())
     }
 
     val activeSparksCount = sparks.count { it.enabled }
@@ -960,11 +966,21 @@ fun HomeScreen(
         updateEmptyState(false)
     }
 
+    val activeDetailSpark = detailSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
+    val activeBuilderSpark = if (selectedTab == HomeNavTab.BUILDER && !isTourActive) {
+        editingSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
+            ?: selectedSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
+            ?: sparks.firstOrNull()
+    } else {
+        null
+    }
+    val useDarkGridCanvas = isDarkTheme
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
-            .ifxSquareGridBackground()
+            .background(if (useDarkGridCanvas) Color(0xFF0C0E0D) else Color(0xFFFCFDF9))
+            .ifxSquareGridBackground(isDark = useDarkGridCanvas)
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
@@ -974,15 +990,6 @@ fun HomeScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val activeDetailSpark = detailSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
-                val activeBuilderSpark = if (selectedTab == HomeNavTab.BUILDER && !isTourActive) {
-                    editingSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
-                        ?: selectedSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
-                        ?: sparks.firstOrNull()
-                } else {
-                    null
-                }
-
                 if (activeDetailSpark != null) {
                     // Solid-background editorial Spark Detail page (NO grid background)
                     SparkDetailScreen(
@@ -1070,34 +1077,33 @@ fun HomeScreen(
                                 bottom = if (isTourActive) 220.dp else 84.dp
                             )
                     ) {
-                    // 1. Shared Top Bar: Dynamic Profile Photo (with Initials Placeholder) + Notification Bell
+                    // 1. Shared Top Bar: Profile Avatar (hidden on Profile tab to avoid duplicate avatar) + Notification Bell
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ProfileAvatarButton(
-                            photoUri = customPhotoUri,
-                            studioAvatarIndex = studioAvatarIndex,
-                            initialsPlaceholder = currentInitials.ifBlank { "AM" },
-                            onClick = {
-                                if (selectedTab == HomeNavTab.PROFILE) {
-                                    showProfileSheet = true
-                                } else {
-                                    selectedTab = HomeNavTab.PROFILE
-                                }
-                            }
-                        )
+                        if (selectedTab != HomeNavTab.PROFILE) {
+                            ProfileAvatarButton(
+                                photoUri = customPhotoUri,
+                                studioAvatarIndex = studioAvatarIndex,
+                                initialsPlaceholder = currentInitials.ifBlank { "AL" },
+                                onClick = { selectedTab = HomeNavTab.PROFILE }
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.size(46.dp))
+                        }
 
                         NotificationBellButton(
                             unreadCount = unreadNotificationsCount,
+                            isDarkTheme = isDarkTheme,
                             onClick = { showNotificationsSheet = true }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Switch smoothly between the 5 main tab pages (also driven live by the Guided App Tour)
+                    // Switch smoothly between the 4 main tab pages (also driven live by the Guided App Tour)
                     Crossfade(
                         targetState = selectedTab,
                         animationSpec = tween(durationMillis = 220),
@@ -1112,7 +1118,7 @@ fun HomeScreen(
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.5.sp,
-                                        color = Color(0xFF525866)
+                                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF525866)
                                     )
 
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -1121,13 +1127,13 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Hi,",
+                                            text = strings.hiGreeting,
                                             fontFamily = Inter,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 36.sp,
                                             lineHeight = 40.sp,
                                             letterSpacing = (-1.2).sp,
-                                            color = IfxBlack
+                                            color = if (isDarkTheme) Color.White else IfxBlack
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Box(
@@ -1158,6 +1164,7 @@ fun HomeScreen(
                                         SparkCategoryMenuBar(
                                             sparks = sparks,
                                             selectedCategory = selectedCategory,
+                                            strings = strings,
                                             onCategorySelected = { selectedCategory = it }
                                         )
                                         Spacer(modifier = Modifier.height(20.dp))
@@ -1171,12 +1178,14 @@ fun HomeScreen(
                                     ) { empty ->
                                         if (empty) {
                                             HomeEmptyStateSection(
+                                                strings = strings,
+                                                appLanguage = appLanguage,
                                                 onHeroCreateClick = { showAiCreatorSheet = true },
                                                 onPresetChipClick = { presetId, presetTitle ->
                                                     activateSpecializedState(preferredSparkId = presetId)
                                                     Toast.makeText(
                                                         context,
-                                                        "$presetTitle activated in Your Sparks",
+                                                        "$presetTitle ✓",
                                                         Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -1187,17 +1196,20 @@ fun HomeScreen(
                                             }
                                             HomeSpecializedSparksSection(
                                                 categoryTitle = if (selectedCategory == SparkCategory.RECOMMENDED) {
-                                                    "Picked for your day"
+                                                    strings.pickedForYourDay
                                                 } else {
-                                                    selectedCategory.label
+                                                    selectedCategory.localizedLabel(strings)
                                                 },
                                                 categoryRecommendation = if (selectedCategory == SparkCategory.RECOMMENDED) {
-                                                    "Tap a Spark to switch it on or off."
+                                                    strings.tapSparkHint
                                                 } else {
-                                                    selectedCategory.recommendation
+                                                    selectedCategory.localizedRecommendation(strings)
                                                 },
                                                 sparks = categorySparks,
                                                 selectedSparkId = selectedSparkId,
+                                                isDarkTheme = isDarkTheme,
+                                                strings = strings,
+                                                appLanguage = appLanguage,
                                                 onSparkClick = { clickedSpark ->
                                                     selectedSparkId = clickedSpark.id
                                                     detailSparkId = clickedSpark.id
@@ -1271,6 +1283,8 @@ fun HomeScreen(
                             HomeNavTab.NOTEBOOK -> {
                                 NotebookTabSection(
                                     notes = persistedNotes,
+                                    isDarkTheme = isDarkTheme,
+                                    appLanguage = appLanguage,
                                     onSaveNote = { entry ->
                                         coroutineScope.launch {
                                             localRepo.saveNote(entry)
@@ -1293,17 +1307,25 @@ fun HomeScreen(
                             HomeNavTab.PROFILE -> {
                                 ProfileTabSection(
                                     displayName = customDisplayName,
-                                    email = if (isGuest) "Local guest profile" else account.email,
+                                    email = if (isGuest) "" else account.email,
                                     provider = if (isGuest) "Guest" else account.provider,
-                                    initials = currentInitials.ifBlank { "AM" },
+                                    initials = currentInitials.ifBlank { "AL" },
                                     photoUri = customPhotoUri,
                                     studioAvatarIndex = studioAvatarIndex,
                                     isEmptyState = isEmptyState,
                                     isGuest = isGuest,
+                                    isDarkTheme = isDarkTheme,
+                                    themeMode = themeMode,
+                                    appLanguage = appLanguage,
                                     sparks = sparks,
                                     notesCount = persistedNotes.size,
                                     runHistory = persistedRunHistory,
-                                    onPickFromGallery = { photoPickerLauncher.launch("image/*") },
+                                    onThemeModeSelected = { chosenMode ->
+                                        setThemeMode(chosenMode)
+                                    },
+                                    onLanguageSelected = { chosenLang ->
+                                        setAppLanguage(chosenLang)
+                                    },
                                     onEditProfileClick = { showProfileSheet = true },
                                     onToggleEmptyState = { targetEmpty ->
                                         updateEmptyState(targetEmpty)
@@ -1316,6 +1338,17 @@ fun HomeScreen(
                                             UserPreferencesDataStore.resetAppTour(context)
                                         }
                                     },
+                                    onRestoreDefaults = {
+                                        coroutineScope.launch {
+                                            localRepo.restoreDefaultSparks(defaultPreferenceSparks())
+                                        }
+                                        selectedSparkId = "deadline_email"
+                                        geminiSuggestionAdded = false
+                                        updateEmptyState(false)
+                                        Toast.makeText(context, "Default Sparks restored", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onNavigateToHome = { selectedTab = HomeNavTab.HOME },
+                                    onNavigateToNotebook = { selectedTab = HomeNavTab.NOTEBOOK },
                                     onOpenSparkDetail = { spark ->
                                         selectedSparkId = spark.id
                                         detailSparkId = spark.id
@@ -1328,6 +1361,18 @@ fun HomeScreen(
                                     },
                                     onSwitchAccountClick = onSwitchAccountClick,
                                     onLogoutClick = onLogoutClick,
+                                    onDeleteAccountConfirmed = {
+                                        sparks.forEach { IfxSparkScheduler.cancelSparkAlarm(context, it.id) }
+                                        coroutineScope.launch {
+                                            localRepo.wipeAllUserData(defaultPreferenceSparks())
+                                        }
+                                        customDisplayName = "Alex"
+                                        customPhotoUri = null
+                                        studioAvatarIndex = 0
+                                        isEmptyState = true
+                                        setThemeMode(AppThemeMode.LIGHT)
+                                        onDeleteAccountClick()
+                                    },
                                     onSignInClick = onSignInClick
                                 )
                             }
@@ -1338,6 +1383,7 @@ fun HomeScreen(
                 // 5. 3D Floating Action Button ("+ New Spark") -> Opens AI Spark Creator
                 if (!isTourActive && selectedTab == HomeNavTab.HOME) {
                     NewSparkFab(
+                        label = strings.newSpark,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 22.dp, bottom = 18.dp),
@@ -1393,6 +1439,7 @@ fun HomeScreen(
             // 6. Full-Width Bottom Navigation Bar
             IfxBottomNavigationBar(
                 selectedTab = selectedTab,
+                strings = strings,
                 onTabSelected = { tab ->
                     detailSparkId = null
                     selectedTab = tab
@@ -1453,6 +1500,7 @@ fun HomeScreen(
     if (showNotificationsSheet) {
         NotificationsCenterSheet(
             notifications = notifications,
+            strings = strings,
             onDismiss = { showNotificationsSheet = false },
             onToggleRead = { notifId ->
                 notifications = notifications.map { item ->
@@ -1598,9 +1646,9 @@ fun HomeScreen(
 /**
  * Full-page architectural square grid background drawn directly via [drawBehind] (zero extra layout node).
  */
-private fun Modifier.ifxSquareGridBackground(): Modifier = this.drawBehind {
+private fun Modifier.ifxSquareGridBackground(isDark: Boolean = false): Modifier = this.drawBehind {
     val cellSize = 52.dp.toPx()
-    val gridLineColor = Color(0xFFE9ECEF)
+    val gridLineColor = if (isDark) Color(0xFF181C19) else Color(0xFFEAECE5)
     val strokeWidth = 1.dp.toPx()
 
     var x = cellSize * 0.7f
@@ -1635,9 +1683,23 @@ private fun Modifier.ifxSquareGridBackground(): Modifier = this.drawBehind {
 private fun SparkCategoryMenuBar(
     sparks: List<SparkRoutineItem>,
     selectedCategory: SparkCategory,
+    strings: IfxLocalizedStrings,
     onCategorySelected: (SparkCategory) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val shuffledOtherCategoryNames = rememberSaveable {
+        SparkCategory.entries
+            .filter { it != SparkCategory.ALL }
+            .shuffled()
+            .joinToString(",") { it.name }
+    }
+    val orderedCategories = remember(shuffledOtherCategoryNames) {
+        listOf(SparkCategory.ALL) + shuffledOtherCategoryNames
+            .split(",")
+            .mapNotNull { name -> SparkCategory.entries.firstOrNull { it.name == name } }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1645,36 +1707,63 @@ private fun SparkCategoryMenuBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SparkCategory.entries.forEach { category ->
+        orderedCategories.forEach { category ->
             val isSelected = category == selectedCategory
             val categoryCount = remember(sparks, category) {
                 filterSparksByCategory(sparks, category).size
             }
 
             val pillBg by animateColorAsState(
-                targetValue = if (isSelected) IfxBlack else Color.White,
+                targetValue = when {
+                    isSelected && isDark -> IfxLime
+                    isSelected -> IfxBlack
+                    isDark -> Color(0xFF151917)
+                    else -> Color.White
+                },
                 animationSpec = tween(220),
                 label = "catPillBg"
             )
             val labelColor by animateColorAsState(
-                targetValue = if (isSelected) Color.White else IfxBlack,
+                targetValue = when {
+                    isSelected && isDark -> IfxBlack
+                    isSelected -> Color.White
+                    isDark -> Color.White
+                    else -> IfxBlack
+                },
                 animationSpec = tween(220),
                 label = "catPillLabel"
             )
             val badgeBg by animateColorAsState(
-                targetValue = if (isSelected) IfxLime else Color(0xFFF1F3F5),
+                targetValue = when {
+                    isSelected && isDark -> IfxBlack
+                    isSelected -> IfxLime
+                    isDark -> Color(0xFF252B27)
+                    else -> Color(0xFFF1F3F5)
+                },
                 animationSpec = tween(220),
                 label = "catBadgeBg"
             )
+            val badgeFg = when {
+                isSelected && isDark -> IfxLime
+                isSelected -> IfxBlack
+                isDark -> Color.White
+                else -> IfxBlack
+            }
+            val borderCol = when {
+                isSelected && isDark -> IfxLime
+                isSelected -> IfxBlack
+                isDark -> Color(0xFF2B312D)
+                else -> Color(0xFFE0E4EA)
+            }
 
             Surface(
                 onClick = { onCategorySelected(category) },
                 shape = CircleShape,
                 color = pillBg,
-                shadowElevation = if (isSelected) 3.dp else 0.dp,
+                shadowElevation = if (isSelected && !isDark) 3.dp else 0.dp,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isSelected) IfxBlack else Color(0xFFE0E4EA)
+                    color = borderCol
                 ),
                 modifier = Modifier.height(46.dp)
             ) {
@@ -1684,7 +1773,7 @@ private fun SparkCategoryMenuBar(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = category.label,
+                        text = category.localizedLabel(strings),
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
@@ -1703,7 +1792,7 @@ private fun SparkCategoryMenuBar(
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.5.sp,
-                            color = IfxBlack
+                            color = badgeFg
                         )
                     }
                 }
@@ -1743,22 +1832,23 @@ private fun ProfileAvatarButton(
         }
     }
 
+    val isDark = LocalIfxIsDark.current
     val (toneBg, toneFg) = when (studioAvatarIndex) {
         1 -> IfxLime to IfxBlack
         2 -> Color(0xFFEAE6DC) to IfxBlack
         3 -> Color(0xFFDCE4EE) to IfxBlack
-        else -> IfxBlack to IfxLime
+        else -> (if (isDark) Color(0xFF161917) else IfxBlack) to IfxLime
     }
 
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = if (loadedBitmap != null) Color.White else toneBg,
-        shadowElevation = 2.dp,
-        border = if (loadedBitmap != null || studioAvatarIndex != 0) {
-            BorderStroke(1.2.dp, IfxBlack.copy(alpha = 0.16f))
-        } else {
-            null
+        shadowElevation = if (isDark) 0.dp else 2.dp,
+        border = when {
+            isDark -> BorderStroke(1.2.dp, Color(0xFF2E3631))
+            loadedBitmap != null || studioAvatarIndex != 0 -> BorderStroke(1.2.dp, IfxBlack.copy(alpha = 0.16f))
+            else -> null
         },
         modifier = modifier.size(46.dp)
     ) {
@@ -1796,16 +1886,21 @@ private fun ProfileAvatarButton(
 @Composable
 private fun NotificationBellButton(
     unreadCount: Int,
+    isDarkTheme: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val circleBg = if (isDarkTheme) Color(0xFF161917) else Color.White
+    val borderCol = if (isDarkTheme) Color(0xFF2B302C) else Color(0xFFD5D9CE)
+    val bellTint = if (isDarkTheme) Color.White else IfxBlack
+
     Box(modifier = modifier.size(46.dp)) {
         Surface(
             onClick = onClick,
             shape = CircleShape,
-            color = Color.White,
-            shadowElevation = 1.dp,
-            border = BorderStroke(1.2.dp, IfxBlack),
+            color = circleBg,
+            shadowElevation = if (isDarkTheme) 0.dp else 1.dp,
+            border = BorderStroke(1.2.dp, borderCol),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -1814,7 +1909,7 @@ private fun NotificationBellButton(
             ) {
                 SparkGlyphVector(
                     iconKind = SparkIconKind.BELL_ALERT,
-                    tint = IfxBlack,
+                    tint = bellTint,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -1824,11 +1919,11 @@ private fun NotificationBellButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 1.dp, end = 1.dp)
+                    .padding(top = 2.dp, end = 2.dp)
                     .size(11.dp)
                     .clip(CircleShape)
                     .background(IfxLime)
-                    .border(1.4.dp, IfxBlack, CircleShape)
+                    .border(1.4.dp, if (isDarkTheme) Color(0xFF161917) else IfxBlack, CircleShape)
             )
         }
     }
@@ -1840,6 +1935,8 @@ private fun NotificationBellButton(
  */
 @Composable
 private fun HomeEmptyStateSection(
+    strings: IfxLocalizedStrings,
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
     onHeroCreateClick: () -> Unit,
     onPresetChipClick: (presetId: String, presetTitle: String) -> Unit,
     modifier: Modifier = Modifier
@@ -1882,7 +1979,7 @@ private fun HomeEmptyStateSection(
                     Spacer(modifier = Modifier.height(22.dp))
 
                     Text(
-                        text = "Create your\nfirst Spark",
+                        text = strings.createFirstSparkTitle,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 30.sp,
@@ -1894,7 +1991,7 @@ private fun HomeEmptyStateSection(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Say a routine in plain words and Gemini drafts it for you.",
+                        text = strings.createFirstSparkSub,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Normal,
                         fontSize = 14.5.sp,
@@ -1907,50 +2004,55 @@ private fun HomeEmptyStateSection(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        val isDark = LocalIfxIsDark.current
         Text(
-            text = "OR START FROM A TEMPLATE",
+            text = strings.orStartFromTemplate,
             fontFamily = Inter,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 11.5.sp,
             letterSpacing = 1.1.sp,
-            color = Color(0xFF4B525E)
+            color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B525E)
         )
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        val deadlineTitle = SparkRoutineItem(id = "deadline_email", title = "Deadline Email", subtitle = "", isOfficial = true).localizedTitle(appLanguage)
+        val morningTitle = SparkRoutineItem(id = "morning_briefing", title = "Morning Briefing", subtitle = "", isOfficial = true).localizedTitle(appLanguage)
+        val weeklyTitle = SparkRoutineItem(id = "weekly_review", title = "Weekly Review", subtitle = "", isOfficial = true).localizedTitle(appLanguage)
 
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.Start
         ) {
             TemplateLeafPill(
-                label = "Deadline Email",
+                label = deadlineTitle,
                 iconKind = SparkIconKind.MAIL_DEADLINE,
                 containerColor = IfxLime,
                 labelColor = IfxBlack,
                 iconCircleColor = IfxBlack,
                 iconTint = IfxLime,
                 border = null,
-                onClick = { onPresetChipClick("deadline_email", "Deadline Email") }
+                onClick = { onPresetChipClick("deadline_email", deadlineTitle) }
             )
             TemplateLeafPill(
-                label = "Morning Briefing",
+                label = morningTitle,
                 iconKind = SparkIconKind.SUN_BRIEFING,
                 containerColor = IfxBlack,
                 labelColor = Color.White,
                 iconCircleColor = IfxLime,
                 iconTint = IfxBlack,
-                border = null,
-                onClick = { onPresetChipClick("morning_briefing", "Morning Briefing") }
+                border = if (isDark) BorderStroke(1.dp, Color(0xFF2D3430)) else null,
+                onClick = { onPresetChipClick("morning_briefing", morningTitle) }
             )
             TemplateLeafPill(
-                label = "Weekly Review",
+                label = weeklyTitle,
                 iconKind = SparkIconKind.CALENDAR_EVENT,
-                containerColor = Color.White,
-                labelColor = IfxBlack,
+                containerColor = if (isDark) Color(0xFF161A18) else Color.White,
+                labelColor = if (isDark) Color.White else IfxBlack,
                 iconCircleColor = IfxLime,
                 iconTint = IfxBlack,
-                border = BorderStroke(1.2.dp, IfxBlack),
-                onClick = { onPresetChipClick("weekly_review", "Weekly Review") }
+                border = BorderStroke(1.2.dp, if (isDark) Color(0xFF2E3631) else IfxBlack),
+                onClick = { onPresetChipClick("weekly_review", weeklyTitle) }
             )
         }
     }
@@ -2105,6 +2207,9 @@ private fun HomeSpecializedSparksSection(
     categoryRecommendation: String,
     sparks: List<SparkRoutineItem>,
     selectedSparkId: String?,
+    isDarkTheme: Boolean = false,
+    strings: IfxLocalizedStrings,
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
     onSparkClick: (SparkRoutineItem) -> Unit,
     onSparkToggle: (SparkRoutineItem, Boolean) -> Unit,
     onCreateCustomSparkClick: () -> Unit,
@@ -2119,7 +2224,7 @@ private fun HomeSpecializedSparksSection(
                 fontSize = 24.sp,
                 lineHeight = 28.sp,
                 letterSpacing = (-0.6).sp,
-                color = IfxBlack
+                color = if (isDarkTheme) Color.White else IfxBlack
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -2129,7 +2234,7 @@ private fun HomeSpecializedSparksSection(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 14.sp,
-                color = Color(0xFF525866)
+                color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF525866)
             )
         }
 
@@ -2138,8 +2243,8 @@ private fun HomeSpecializedSparksSection(
         if (sparks.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = Color.White,
-                border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
+                color = if (isDarkTheme) Color(0xFF151917) else Color.White,
+                border = BorderStroke(1.2.dp, if (isDarkTheme) Color(0xFF2B312D) else Color(0xFFE4E7EC)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -2149,19 +2254,19 @@ private fun HomeSpecializedSparksSection(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "No custom Sparks yet",
+                        text = strings.noCustomSparksYet,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp,
-                        color = IfxBlack
+                        color = if (isDarkTheme) Color.White else IfxBlack
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Build your own automation flow and edit every node freely.",
+                        text = strings.catMySparksSub,
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
-                        color = Color(0xFF686D76),
+                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF686D76),
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -2169,13 +2274,13 @@ private fun HomeSpecializedSparksSection(
                         onClick = onCreateCustomSparkClick,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = IfxBlack,
-                            contentColor = IfxLime
+                            containerColor = if (isDarkTheme) IfxLime else IfxBlack,
+                            contentColor = if (isDarkTheme) IfxBlack else IfxLime
                         ),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "+ Create Spark",
+                            text = strings.newSpark,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.5.sp
@@ -2193,6 +2298,8 @@ private fun HomeSpecializedSparksSection(
                         Spark3DCard(
                             spark = spark,
                             isSelected = isSelected,
+                            strings = strings,
+                            appLanguage = appLanguage,
                             onClick = { onSparkClick(spark) },
                             onToggle = { enabled -> onSparkToggle(spark, enabled) }
                         )
@@ -2214,6 +2321,8 @@ private fun HomeSpecializedSparksSection(
 private fun Spark3DCard(
     spark: SparkRoutineItem,
     isSelected: Boolean,
+    strings: IfxLocalizedStrings,
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -2249,7 +2358,7 @@ private fun Spark3DCard(
         spark.resolvedActions().size.coerceAtLeast(1)
     }
     val stepCount = 1 + resolvedActionCount
-    val stepsLabel = if (stepCount == 1) "1 STEP" else "$stepCount STEPS"
+    val stepsLabel = "$stepCount ${if (stepCount == 1) strings.stepWord else strings.stepsWord}"
 
     val stackIcons = remember(spark.primaryIcon, spark.actionIcon, resolvedActionCount) {
         val list = mutableListOf(spark.primaryIcon, spark.actionIcon)
@@ -2259,10 +2368,10 @@ private fun Spark3DCard(
         list
     }
 
-    val counterLabel = "RUNS"
+    val counterLabel = strings.runsUpper
     val rawCounter = spark.totalRunsCount
-    val formattedCounter = remember(rawCounter) {
-        NumberFormat.getIntegerInstance(Locale.US).format(rawCounter)
+    val formattedCounter = remember(rawCounter, appLanguage) {
+        NumberFormat.getIntegerInstance(appLanguage.toJavaLocale()).format(rawCounter)
     }
 
     Surface(
@@ -2322,7 +2431,7 @@ private fun Spark3DCard(
 
             // Middle: Bold Headline + Clean Summary
             Text(
-                text = spark.title,
+                text = spark.localizedTitle(appLanguage),
                 fontFamily = Inter,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 23.sp,
@@ -2336,7 +2445,7 @@ private fun Spark3DCard(
             Spacer(modifier = Modifier.height(7.dp))
 
             Text(
-                text = spark.about,
+                text = spark.localizedAbout(appLanguage),
                 fontFamily = Inter,
                 fontWeight = FontWeight.Normal,
                 fontSize = 14.sp,
@@ -2401,6 +2510,8 @@ private fun Spark3DCard(
                 SparkCardActionPill(
                     enabled = spark.enabled,
                     isDarkCard = isDarkCard,
+                    activeLabel = strings.active,
+                    startLabel = strings.startAction,
                     onToggle = { targetEnabled -> onToggle(targetEnabled) },
                     modifier = Modifier.weight(1f)
                 )
@@ -2445,6 +2556,8 @@ private fun SparkCircularIconBadge(
 private fun SparkCardActionPill(
     enabled: Boolean,
     isDarkCard: Boolean,
+    activeLabel: String = "Active",
+    startLabel: String = "Start",
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2638,7 +2751,7 @@ private fun SparkCardActionPill(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (enabled) "Active" else "Start",
+                        text = if (enabled) activeLabel else startLabel,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.5.sp,
@@ -2699,6 +2812,7 @@ private fun SparkCardActionPill(
 @Composable
 private fun NewSparkFab(
     onClick: () -> Unit,
+    label: String = "New Spark",
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -2733,7 +2847,7 @@ private fun NewSparkFab(
             }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "New Spark",
+                text = label,
                 fontFamily = Inter,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 15.5.sp,
@@ -2747,6 +2861,7 @@ private fun NewSparkFab(
 @Composable
 private fun IfxBottomNavigationBar(
     selectedTab: HomeNavTab,
+    strings: IfxLocalizedStrings,
     onTabSelected: (HomeNavTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2765,6 +2880,12 @@ private fun IfxBottomNavigationBar(
         ) {
             HomeNavTab.entries.forEach { tab ->
                 val isSelected = tab == selectedTab
+                val localizedTabLabel = when (tab) {
+                    HomeNavTab.HOME -> strings.navHome
+                    HomeNavTab.BUILDER -> strings.navBuilder
+                    HomeNavTab.NOTEBOOK -> strings.navNotebook
+                    HomeNavTab.PROFILE -> strings.navProfile
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -2795,11 +2916,13 @@ private fun IfxBottomNavigationBar(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = tab.label,
+                        text = localizedTabLabel,
                         fontFamily = Inter,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (isSelected) Color.White else Color(0xFF9CA3AF)
+                        color = if (isSelected) Color.White else Color(0xFF9CA3AF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -2927,709 +3050,6 @@ private fun BottomNavIcon(
     }
 }
 
-private enum class RunHistoryFilter(val label: String) {
-    ALL("All"),
-    LIVE("Live"),
-    DRY_RUN("Dry-Run")
-}
-
-/**
- * First-class Profile Tab integrating:
- * 1. User identity hero card with live Spark, Notes & Run History metrics.
- * 2. Real SQLite-backed Spark Run History with filter chips, Clear action, and interactive Run Trace Sheet.
- * 3. Account preferences (Home layout toggle, Replay Quick Tour, Switch Account / Log out).
- */
-@Composable
-private fun ProfileTabSection(
-    displayName: String,
-    email: String,
-    provider: String,
-    initials: String,
-    photoUri: String?,
-    studioAvatarIndex: Int,
-    isEmptyState: Boolean,
-    isGuest: Boolean,
-    sparks: List<SparkRoutineItem>,
-    notesCount: Int,
-    runHistory: List<RunHistoryEntry>,
-    onPickFromGallery: () -> Unit,
-    onEditProfileClick: () -> Unit,
-    onToggleEmptyState: (Boolean) -> Unit,
-    onReplayAppTour: () -> Unit,
-    onOpenSparkDetail: (SparkRoutineItem) -> Unit,
-    onClearRunHistory: () -> Unit,
-    onSwitchAccountClick: () -> Unit,
-    onLogoutClick: () -> Unit,
-    onSignInClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val activeSparksCount = remember(sparks) { sparks.count { it.enabled } }
-    var historyFilter by rememberSaveable { mutableStateOf(RunHistoryFilter.ALL) }
-    var inspectingRun by remember { mutableStateOf<RunHistoryEntry?>(null) }
-
-    val filteredRuns = remember(runHistory, historyFilter) {
-        when (historyFilter) {
-            RunHistoryFilter.ALL -> runHistory
-            RunHistoryFilter.LIVE -> runHistory.filter { it.mode != RunExecutionMode.DRY_RUN }
-            RunHistoryFilter.DRY_RUN -> runHistory.filter { it.mode == RunExecutionMode.DRY_RUN }
-        }
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Column {
-            Text(
-                text = "Profile",
-                fontFamily = Inter,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 30.sp,
-                letterSpacing = (-0.8).sp,
-                color = IfxBlack
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Your account, preferences, and persisted Spark run history.",
-                fontFamily = Inter,
-                fontSize = 14.sp,
-                color = Color(0xFF525866)
-            )
-        }
-
-        // 1. Dark Identity & Activity Summary Card
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = IfxBlack,
-            shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        ProfileAvatarButton(
-                            photoUri = photoUri,
-                            studioAvatarIndex = studioAvatarIndex,
-                            initialsPlaceholder = initials,
-                            onClick = onPickFromGallery,
-                            modifier = Modifier
-                                .size(58.dp)
-                                .border(1.5.dp, IfxLime.copy(alpha = 0.7f), CircleShape)
-                        )
-                        Surface(
-                            onClick = onPickFromGallery,
-                            shape = CircleShape,
-                            color = IfxLime,
-                            border = BorderStroke(1.8.dp, IfxBlack),
-                            modifier = Modifier.size(22.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "+",
-                                    fontFamily = Inter,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp,
-                                    color = IfxBlack
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = displayName.ifBlank { "Alex" },
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 20.sp,
-                            letterSpacing = (-0.4).sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "$email · $provider",
-                            fontFamily = Inter,
-                            fontSize = 12.5.sp,
-                            color = Color(0xFFB3B8C2),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Surface(
-                        onClick = onEditProfileClick,
-                        shape = CircleShape,
-                        color = IfxLime
-                    ) {
-                        Text(
-                            text = "Edit",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.5.sp,
-                            color = IfxBlack,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    ProfileMetricStat(
-                        value = "$activeSparksCount",
-                        label = "ACTIVE",
-                        valueColor = IfxLime,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileMetricStat(
-                        value = "$notesCount",
-                        label = "NOTES",
-                        valueColor = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileMetricStat(
-                        value = "${runHistory.size}",
-                        label = "RUNS",
-                        valueColor = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // 2. Integrated SQLite Run History Section
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Run History",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.4).sp,
-                        color = IfxBlack
-                    )
-                    Text(
-                        text = "Tap any run to inspect its execution trace.",
-                        fontFamily = Inter,
-                        fontSize = 13.sp,
-                        color = Color(0xFF686D76)
-                    )
-                }
-
-                if (runHistory.isNotEmpty()) {
-                    Text(
-                        text = "Clear",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        color = Color(0xFF686D76),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onClearRunHistory)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Filter Pills (`All` | `Live` | `Dry-Run`)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RunHistoryFilter.entries.forEach { filter ->
-                    val selected = historyFilter == filter
-                    Surface(
-                        onClick = { historyFilter = filter },
-                        shape = CircleShape,
-                        color = if (selected) IfxBlack else Color.White,
-                        border = BorderStroke(1.dp, if (selected) IfxBlack else Color(0xFFE0E4EA))
-                    ) {
-                        Text(
-                            text = filter.label,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = if (selected) IfxLime else IfxBlack,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            if (filteredRuns.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (runHistory.isEmpty()) {
-                            "No Spark runs recorded yet. Try Dry-Run in Builder or activate a Spark to log traces offline."
-                        } else {
-                            "No ${historyFilter.label.lowercase()} runs recorded yet."
-                        },
-                        fontFamily = Inter,
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.sp,
-                        color = Color(0xFF686D76),
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                filteredRuns.take(8).forEach { entry ->
-                    ProfileHistoryRunCard(
-                        entry = entry,
-                        onClick = { inspectingRun = entry }
-                    )
-                }
-            }
-        }
-
-        val selectedTrace = inspectingRun
-        if (selectedTrace != null) {
-            val linkedSpark = sparks.firstOrNull { it.id == selectedTrace.sparkId }
-            RunTraceDetailSheet(
-                entry = selectedTrace,
-                hasLinkedSpark = linkedSpark != null,
-                onDismiss = { inspectingRun = null },
-                onOpenSpark = {
-                    inspectingRun = null
-                    if (linkedSpark != null) {
-                        onOpenSparkDetail(linkedSpark)
-                    }
-                }
-            )
-        }
-
-        // 3. Preferences & Quick Actions Card
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.2.dp, Color(0xFFE4E7EC)),
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(
-                    text = "PREFERENCES",
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.sp,
-                    color = Color(0xFF686D76)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Home layout",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
-                        color = IfxBlack
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFECEEF2))
-                            .padding(2.dp)
-                    ) {
-                        listOf(true to "Empty", false to "Sparks").forEach { (emptyFlag, label) ->
-                            val active = isEmptyState == emptyFlag
-                            Surface(
-                                onClick = { onToggleEmptyState(emptyFlag) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) Color.White else Color.Transparent,
-                                shadowElevation = if (active) 1.dp else 0.dp
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontFamily = Inter,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    color = if (active) IfxBlack else Color(0xFF686D76),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = Color(0xFFF1F3F5))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onEditProfileClick)
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Customize name & avatar",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
-                        color = IfxBlack
-                    )
-                    Text(
-                        text = "›",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = Color(0xFF8C929D)
-                    )
-                }
-
-                HorizontalDivider(color = Color(0xFFF1F3F5))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onReplayAppTour)
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Replay quick tour",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
-                        color = IfxBlack
-                    )
-                    Text(
-                        text = "›",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = Color(0xFF8C929D)
-                    )
-                }
-            }
-        }
-
-        // 4. Account Action Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = if (isGuest) onSignInClick else onSwitchAccountClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = IfxBlack,
-                    contentColor = Color.White
-                ),
-                shape = CircleShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Text(
-                    text = if (isGuest) "Sign in" else "Switch account",
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-            }
-
-            Button(
-                onClick = onLogoutClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color(0xFFDC2626)
-                ),
-                border = BorderStroke(1.2.dp, Color(0xFFF3D1D1)),
-                shape = CircleShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Text(
-                    text = if (isGuest) "Exit guest" else "Log out",
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileMetricStat(
-    value: String,
-    label: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.Start
-    ) {
-        Text(
-            text = value,
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 22.sp,
-            letterSpacing = (-0.5).sp,
-            color = valueColor
-        )
-        Text(
-            text = label,
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 10.sp,
-            letterSpacing = 0.8.sp,
-            color = Color(0xFF8C93A0)
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RunTraceDetailSheet(
-    entry: RunHistoryEntry,
-    hasLinkedSpark: Boolean,
-    onDismiss: () -> Unit,
-    onOpenSpark: () -> Unit
-) {
-    val isFailed = entry.status == RunExecutionStatus.FAILED
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    SparkGlyphTile(
-                        iconKind = entry.iconKind,
-                        size = 42.dp,
-                        cornerRadius = 12.dp,
-                        containerColor = IfxBlack,
-                        iconTint = if (isFailed) Color(0xFFFCA5A5) else IfxLime,
-                        borderColor = Color.Transparent,
-                        borderWidth = 0.dp
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = entry.sparkTitle,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 19.sp,
-                            letterSpacing = (-0.3).sp,
-                            color = IfxBlack,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${entry.mode.label} · ${formatRelativeTime(entry.timestampMillis)} · ${formatDurationShort(entry.durationMs)}",
-                            fontFamily = Inter,
-                            fontSize = 12.5.sp,
-                            color = Color(0xFF686D76)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
-                }
-            }
-
-            if (entry.summary.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isFailed) Color(0xFFFEF2F2) else Color(0xFFF8F9FA),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isFailed) Color(0xFFFECACA) else Color(0xFFE5E7EB)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = entry.summary,
-                        fontFamily = Inter,
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.sp,
-                        color = if (isFailed) Color(0xFF991B1B) else Color(0xFF374151),
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            }
-
-            if (entry.stepTrace.isNotEmpty()) {
-                Text(
-                    text = "EXECUTION TRACE",
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.9.sp,
-                    color = Color(0xFF686D76)
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    entry.stepTrace.forEachIndexed { index, stepLine ->
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isFailed) Color(0xFFFEE2E2) else IfxLime),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${index + 1}",
-                                    fontFamily = Inter,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp,
-                                    color = if (isFailed) Color(0xFFB91C1C) else IfxBlack
-                                )
-                            }
-                            Text(
-                                text = stepLine,
-                                fontFamily = Inter,
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp,
-                                color = IfxBlack,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (hasLinkedSpark) {
-                Button(
-                    onClick = onOpenSpark,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
-                        contentColor = IfxLime
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = "Open Spark  →",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp
-                    )
-                }
-            }
-
-            val touchedCalendar = remember(entry.stepTrace, entry.summary) {
-                entry.summary.contains("Calendar", ignoreCase = true) ||
-                    entry.stepTrace.any { it.contains("Calendar", ignoreCase = true) || it.contains("@gmail.com", ignoreCase = true) }
-            }
-            if (touchedCalendar && entry.mode != RunExecutionMode.DRY_RUN) {
-                val ctx = LocalContext.current
-                Button(
-                    onClick = {
-                        try {
-                            val calUri = CalendarContract.CONTENT_URI.buildUpon()
-                                .appendPath("time")
-                                .appendPath(entry.timestampMillis.toString())
-                                .build()
-                            val viewIntent = Intent(Intent.ACTION_VIEW).setData(calUri)
-                            ctx.startActivity(viewIntent)
-                        } catch (_: Exception) {
-                            Toast.makeText(ctx, "No Calendar app found", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxLime,
-                        contentColor = IfxBlack
-                    ),
-                    border = BorderStroke(1.3.dp, IfxBlack),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = "Open Google Calendar  ↗",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * Clean Editorial Notification Inbox Sheet:
  * - Minimal header + subtle "Mark all read" action
@@ -3640,11 +3060,16 @@ private fun RunTraceDetailSheet(
 @Composable
 private fun NotificationsCenterSheet(
     notifications: List<SparkNotificationItem>,
+    strings: IfxLocalizedStrings,
     onDismiss: () -> Unit,
     onToggleRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
     onClearAll: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     var showUnreadOnly by rememberSaveable { mutableStateOf(false) }
     val unreadCount = notifications.count { !it.isRead }
     val displayedNotifications = if (showUnreadOnly) {
@@ -3656,7 +3081,7 @@ private fun NotificationsCenterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -3673,12 +3098,12 @@ private fun NotificationsCenterSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Inbox",
+                    text = strings.inboxTitle,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 23.sp,
                     letterSpacing = (-0.5).sp,
-                    color = IfxBlack
+                    color = fg
                 )
 
                 Row(
@@ -3687,11 +3112,11 @@ private fun NotificationsCenterSheet(
                 ) {
                     if (unreadCount > 0) {
                         Text(
-                            text = "Mark all read",
+                            text = strings.markAllRead,
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
-                            color = Color(0xFF525866),
+                            color = if (isDark) IfxLime else Color(0xFF525866),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onMarkAllRead)
@@ -3704,12 +3129,12 @@ private fun NotificationsCenterSheet(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6))
+                            .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
                             contentDescription = "Close",
-                            tint = IfxBlack,
+                            tint = fg,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3723,19 +3148,23 @@ private fun NotificationsCenterSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(13.dp))
-                    .background(Color(0xFFF3F4F6))
+                    .background(if (isDark) Color(0xFF1E2420) else Color(0xFFF3F4F6))
                     .padding(3.dp)
             ) {
                 listOf(
-                    false to "All (${notifications.size})",
-                    true to "Unread ($unreadCount)"
+                    false to "${strings.catAll} (${notifications.size})",
+                    true to "${strings.unreadLabel} ($unreadCount)"
                 ).forEach { (unreadTab, label) ->
                     val active = showUnreadOnly == unreadTab
                     Surface(
                         onClick = { showUnreadOnly = unreadTab },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (active) Color.White else Color.Transparent,
-                        shadowElevation = if (active) 2.dp else 0.dp,
+                        color = when {
+                            active && isDark -> IfxLime
+                            active -> Color.White
+                            else -> Color.Transparent
+                        },
+                        shadowElevation = if (active && !isDark) 2.dp else 0.dp,
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
@@ -3747,7 +3176,11 @@ private fun NotificationsCenterSheet(
                                 fontFamily = Inter,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (active) IfxBlack else Color(0xFF686D76)
+                                color = when {
+                                    active && isDark -> IfxBlack
+                                    active -> IfxBlack
+                                    else -> subFg
+                                }
                             )
                         }
                     }
@@ -3764,18 +3197,18 @@ private fun NotificationsCenterSheet(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (showUnreadOnly) "You're all caught up" else "No activity yet",
+                        text = strings.noActivityYet,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.5.sp,
-                        color = IfxBlack
+                        color = fg
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (showUnreadOnly) "Unread Spark runs will show up here." else "Recent runs from your active Sparks appear here.",
+                        text = strings.noRunsEmptyHint,
                         fontFamily = Inter,
                         fontSize = 13.sp,
-                        color = Color(0xFF686D76),
+                        color = subFg,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -3802,7 +3235,7 @@ private fun NotificationsCenterSheet(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(IfxBlack)
+                                            .background(if (isDark) IfxLime else IfxBlack)
                                     )
                                 }
                             }
@@ -3811,10 +3244,14 @@ private fun NotificationsCenterSheet(
                                 iconKind = item.iconKind,
                                 size = 38.dp,
                                 cornerRadius = 11.dp,
-                                containerColor = if (item.isRead) Color(0xFFF3F4F6) else IfxBlack,
-                                iconTint = if (item.isRead) Color(0xFF686D76) else IfxLime,
-                                borderColor = Color.Transparent,
-                                borderWidth = 0.dp
+                                containerColor = when {
+                                    item.isRead && isDark -> Color(0xFF1F2521)
+                                    item.isRead -> Color(0xFFF3F4F6)
+                                    else -> IfxBlack
+                                },
+                                iconTint = if (item.isRead) subFg else IfxLime,
+                                borderColor = if (isDark && !item.isRead) Color(0xFF2E3631) else Color.Transparent,
+                                borderWidth = if (isDark && !item.isRead) 1.dp else 0.dp
                             )
 
                             Spacer(modifier = Modifier.width(12.dp))
@@ -3830,7 +3267,7 @@ private fun NotificationsCenterSheet(
                                         fontFamily = Inter,
                                         fontWeight = if (item.isRead) FontWeight.SemiBold else FontWeight.Bold,
                                         fontSize = 14.5.sp,
-                                        color = if (item.isRead) Color(0xFF525866) else IfxBlack
+                                        color = if (item.isRead) subFg else fg
                                     )
                                     Text(
                                         text = item.timestamp,
@@ -3849,14 +3286,18 @@ private fun NotificationsCenterSheet(
                                     fontWeight = FontWeight.Normal,
                                     fontSize = 13.sp,
                                     lineHeight = 18.sp,
-                                    color = if (item.isRead) Color(0xFF8C929D) else Color(0xFF374151)
+                                    color = when {
+                                        item.isRead -> Color(0xFF8C929D)
+                                        isDark -> Color(0xFFD1D5DB)
+                                        else -> Color(0xFF374151)
+                                    }
                                 )
                             }
                         }
 
                         if (index < displayedNotifications.lastIndex) {
                             HorizontalDivider(
-                                color = Color(0xFFF1F3F5),
+                                color = if (isDark) Color(0xFF232925) else Color(0xFFF1F3F5),
                                 modifier = Modifier.padding(start = 62.dp)
                             )
                         }
@@ -3870,11 +3311,11 @@ private fun NotificationsCenterSheet(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Text(
-                        text = "Clear all",
+                        text = strings.clearAll,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.5.sp,
-                        color = Color(0xFF8C929D),
+                        color = subFg,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onClearAll)
@@ -3913,12 +3354,16 @@ private fun ProfileAndPreferencesSheet(
     onLogoutClick: () -> Unit,
     onSignInClick: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     var editedName by rememberSaveable(displayName) { mutableStateOf(displayName) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -3941,19 +3386,19 @@ private fun ProfileAndPreferencesSheet(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 23.sp,
                     letterSpacing = (-0.5).sp,
-                    color = IfxBlack
+                    color = fg
                 )
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
                         contentDescription = "Close",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -3980,7 +3425,7 @@ private fun ProfileAndPreferencesSheet(
                         onClick = onPickFromGallery,
                         shape = CircleShape,
                         color = IfxBlack,
-                        border = BorderStroke(2.dp, Color.White),
+                        border = BorderStroke(2.dp, sheetBg),
                         modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -4003,7 +3448,7 @@ private fun ProfileAndPreferencesSheet(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 19.sp,
                     letterSpacing = (-0.3).sp,
-                    color = IfxBlack
+                    color = fg
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -4012,7 +3457,7 @@ private fun ProfileAndPreferencesSheet(
                     text = "$email  ·  $provider",
                     fontFamily = Inter,
                     fontSize = 13.sp,
-                    color = Color(0xFF686D76)
+                    color = subFg
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -4037,7 +3482,12 @@ private fun ProfileAndPreferencesSheet(
                                 .background(color)
                                 .border(
                                     width = if (selected) 2.2.dp else 1.dp,
-                                    color = if (selected) IfxBlack else Color(0xFFD0D5DD),
+                                    color = when {
+                                        selected && isDark -> IfxLime
+                                        selected -> IfxBlack
+                                        isDark -> Color(0xFF343B36)
+                                        else -> Color(0xFFD0D5DD)
+                                    },
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -4053,7 +3503,7 @@ private fun ProfileAndPreferencesSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
-                            color = Color(0xFF686D76),
+                            color = subFg,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onUseInitialsPlaceholder)
@@ -4068,8 +3518,8 @@ private fun ProfileAndPreferencesSheet(
             // Grouped Preferences Container
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = Color(0xFFF8F9FA),
-                border = BorderStroke(1.dp, Color(0xFFEAECEF)),
+                color = if (isDark) Color(0xFF1A201D) else Color(0xFFF8F9FA),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFEAECEF)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -4088,12 +3538,15 @@ private fun ProfileAndPreferencesSheet(
                         singleLine = true,
                         shape = RoundedCornerShape(13.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = IfxBlack,
-                            unfocusedBorderColor = Color(0xFFD6DAE0),
-                            focusedLabelColor = IfxBlack,
-                            cursorColor = IfxBlack,
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
+                            focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+                            unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD6DAE0),
+                            focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+                            unfocusedLabelColor = subFg,
+                            focusedTextColor = fg,
+                            unfocusedTextColor = fg,
+                            cursorColor = if (isDark) IfxLime else IfxBlack,
+                            focusedContainerColor = if (isDark) Color(0xFF121614) else Color.White,
+                            unfocusedContainerColor = if (isDark) Color(0xFF121614) else Color.White
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -4108,13 +3561,13 @@ private fun ProfileAndPreferencesSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
-                            color = IfxBlack
+                            color = fg
                         )
 
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFECEEF2))
+                                .background(if (isDark) Color(0xFF121614) else Color(0xFFECEEF2))
                                 .padding(2.dp)
                         ) {
                             listOf(true to "Empty", false to "Sparks").forEach { (emptyFlag, label) ->
@@ -4122,15 +3575,19 @@ private fun ProfileAndPreferencesSheet(
                                 Surface(
                                     onClick = { onToggleEmptyState(emptyFlag) },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (active) Color.White else Color.Transparent,
-                                    shadowElevation = if (active) 1.dp else 0.dp
+                                    color = when {
+                                        active && isDark -> IfxLime
+                                        active -> Color.White
+                                        else -> Color.Transparent
+                                    },
+                                    shadowElevation = if (active && !isDark) 1.dp else 0.dp
                                 ) {
                                     Text(
                                         text = label,
                                         fontFamily = Inter,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.sp,
-                                        color = if (active) IfxBlack else Color(0xFF686D76),
+                                        color = if (active) IfxBlack else subFg,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
@@ -4138,7 +3595,7 @@ private fun ProfileAndPreferencesSheet(
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFFEAECEF))
+                    HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFEAECEF))
 
                     Row(
                         modifier = Modifier
@@ -4154,7 +3611,7 @@ private fun ProfileAndPreferencesSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
-                            color = IfxBlack
+                            color = fg
                         )
                         Text(
                             text = "›",
@@ -4176,8 +3633,8 @@ private fun ProfileAndPreferencesSheet(
                 Button(
                     onClick = if (isGuest) onSignInClick else onSwitchAccountClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
-                        contentColor = Color.White
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else Color.White
                     ),
                     shape = CircleShape,
                     modifier = Modifier
@@ -4195,10 +3652,10 @@ private fun ProfileAndPreferencesSheet(
                 Button(
                     onClick = onLogoutClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFFDC2626)
+                        containerColor = if (isDark) Color(0xFF231618) else Color.White,
+                        contentColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
                     ),
-                    border = BorderStroke(1.2.dp, Color(0xFFF3D1D1)),
+                    border = BorderStroke(1.2.dp, if (isDark) Color(0xFF4A2528) else Color(0xFFF3D1D1)),
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
@@ -4225,6 +3682,9 @@ private fun SparkCustomizationSheet(
     onResetToEmptyState: () -> Unit,
     onRestoreDefaults: () -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
     var newTitle by rememberSaveable { mutableStateOf("") }
     var newSubtitle by rememberSaveable { mutableStateOf("") }
     var selectedIconIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -4236,10 +3696,22 @@ private fun SparkCustomizationSheet(
         R.drawable.ic_tile_cal to "Calendar"
     )
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD1D5DB),
+        focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+        unfocusedLabelColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76),
+        focusedTextColor = fg,
+        unfocusedTextColor = fg,
+        cursorColor = if (isDark) IfxLime else IfxBlack,
+        focusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White,
+        unfocusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White
+    )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -4259,19 +3731,19 @@ private fun SparkCustomizationSheet(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 21.sp,
-                    color = IfxBlack
+                    color = fg
                 )
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
                         contentDescription = "Close",
-                        tint = IfxBlack,
+                        tint = fg,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -4284,7 +3756,7 @@ private fun SparkCustomizationSheet(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
-                color = IfxBlack
+                color = fg
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -4297,10 +3769,20 @@ private fun SparkCustomizationSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSelected) IfxLime else Color(0xFFF4F6F8))
+                            .background(
+                                when {
+                                    isSelected -> IfxLime
+                                    isDark -> Color(0xFF1B201D)
+                                    else -> Color(0xFFF4F6F8)
+                                }
+                            )
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) IfxBlack else Color(0xFFE5E7EB),
+                                color = when {
+                                    isSelected -> if (isDark) IfxLime else IfxBlack
+                                    isDark -> Color(0xFF2E3631)
+                                    else -> Color(0xFFE5E7EB)
+                                },
                                 shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { selectedIconIndex = index }
@@ -4319,7 +3801,7 @@ private fun SparkCustomizationSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp,
-                            color = IfxBlack
+                            color = if (isSelected) IfxBlack else fg
                         )
                     }
                 }
@@ -4333,12 +3815,7 @@ private fun SparkCustomizationSheet(
                 label = { Text("Spark Name (e.g. Flight Check-In)", fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD1D5DB),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -4350,12 +3827,7 @@ private fun SparkCustomizationSheet(
                 label = { Text("Trigger & Action (e.g. Adds boarding pass to Calendar)", fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IfxBlack,
-                    unfocusedBorderColor = Color(0xFFD1D5DB),
-                    focusedLabelColor = IfxBlack,
-                    cursorColor = IfxBlack
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -4375,7 +3847,7 @@ private fun SparkCustomizationSheet(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = IfxLime,
                     contentColor = IfxBlack,
-                    disabledContainerColor = Color(0xFFE5E7EB),
+                    disabledContainerColor = if (isDark) Color(0xFF222824) else Color(0xFFE5E7EB),
                     disabledContentColor = Color(0xFF9CA3AF)
                 ),
                 shape = RoundedCornerShape(20.dp),
@@ -4400,7 +3872,7 @@ private fun SparkCustomizationSheet(
                 Button(
                     onClick = onRestoreDefaults,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
+                        containerColor = if (isDark) Color(0xFF1E2420) else IfxBlack,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(16.dp),
@@ -4421,10 +3893,10 @@ private fun SparkCustomizationSheet(
                     Button(
                         onClick = onResetToEmptyState,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = IfxBlack
+                            containerColor = if (isDark) Color(0xFF181D1A) else Color.White,
+                            contentColor = fg
                         ),
-                        border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
+                        border = BorderStroke(1.dp, if (isDark) Color(0xFF2F3632) else Color(0xFFD1D5DB)),
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -68,10 +69,19 @@ fun AccountChooserBottomSheet(
         )
     }
 
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val handleCol = if (isDark) Color(0xFF343B36) else Color(0xFFE5E7EB)
+    val titleCol = if (isDark) Color.White else IfxBlack
+    val subCol = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val circleBg = if (isDark) Color(0xFF1F2521) else Color(0xFFF3F4F6)
+    val listBg = if (isDark) Color(0xFF1A1F1C) else Color(0xFFF9FAFB)
+    val listBorder = if (isDark) Color(0xFF2B322E) else Color(0xFFE5E7EB)
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -80,7 +90,7 @@ fun AccountChooserBottomSheet(
                     .width(44.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5E7EB))
+                    .background(handleCol)
             )
         }
     ) {
@@ -102,13 +112,13 @@ fun AccountChooserBottomSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6)),
+                            .background(circleBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(id = if (isGoogle) R.drawable.ic_auth_google else R.drawable.ic_auth_microsoft),
                             contentDescription = provider,
-                            tint = IfxBlack,
+                            tint = titleCol,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -119,13 +129,13 @@ fun AccountChooserBottomSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
-                            color = IfxBlack
+                            color = titleCol
                         )
                         Text(
                             text = "to continue to ifx",
                             fontFamily = Inter,
                             fontSize = 13.sp,
-                            color = Color(0xFF6B7280)
+                            color = subCol
                         )
                     }
                 }
@@ -135,12 +145,12 @@ fun AccountChooserBottomSheet(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(circleBg)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
                         contentDescription = "Close",
-                        tint = IfxBlack,
+                        tint = titleCol,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -153,8 +163,8 @@ fun AccountChooserBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFFF9FAFB))
-                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(18.dp))
+                    .background(listBg)
+                    .border(1.dp, listBorder, RoundedCornerShape(18.dp))
             ) {
                 accounts.forEachIndexed { index, account ->
                     Row(
@@ -192,20 +202,20 @@ fun AccountChooserBottomSheet(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = IfxBlack
+                                color = titleCol
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = account.email,
                                 fontFamily = Inter,
                                 fontSize = 13.sp,
-                                color = Color(0xFF6B7280)
+                                color = subCol
                             )
                         }
                     }
 
                     if (index < accounts.size - 1) {
-                        HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 1.dp)
+                        HorizontalDivider(color = listBorder, thickness = 1.dp)
                     }
                 }
             }

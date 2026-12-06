@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.welcome.AuthOptionType
 import com.samedtevin.ifx.welcome.SavedAccountInfo
@@ -49,11 +51,13 @@ fun WelcomeScreen(
     onModeChanged: ((WelcomeMode) -> Unit)? = null
 ) {
     var currentMode by rememberSaveable { mutableStateOf(initialMode) }
+    val isDark = LocalIfxIsDark.current
+    val pageBg = if (isDark) Color(0xFF0C0E0D) else Color.White
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(pageBg)
     ) {
         Crossfade(
             targetState = currentMode,
@@ -104,16 +108,18 @@ fun WelcomeNewDeviceContent(
     onSignInClick: () -> Unit = {}
 ) {
     var selectedOption by rememberSaveable { mutableStateOf(initialSelectedOption) }
+    val strings = LocalIfxStrings.current
+    val isDark = LocalIfxIsDark.current
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
             .verticalScroll(rememberScrollState())
     ) {
         // 1. Dark Grid Header with Circuit Diagram
         WelcomeHeader(
-            title = "Welcome\nto ifx",
+            title = strings.welcomeToIfx,
             subtitle = "IF this, do X."
         )
 
@@ -126,14 +132,14 @@ fun WelcomeNewDeviceContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             WelcomeSectionHeader(
-                text = "CHOOSE HOW TO START",
+                text = strings.chooseHowToStart,
                 modifier = Modifier.padding(bottom = 2.dp)
             )
 
             // Option: Email & password
             AuthOptionCard(
-                title = "Email & password",
-                subtitle = "Cloud backup of your Sparks",
+                title = strings.emailAndPassword,
+                subtitle = strings.cloudBackupSub,
                 iconRes = R.drawable.ic_auth_mail,
                 isSelected = selectedOption == AuthOptionType.EMAIL,
                 iconSize = 22.dp,
@@ -145,8 +151,8 @@ fun WelcomeNewDeviceContent(
 
             // Option: Continue with Google
             AuthOptionCard(
-                title = "Continue with Google",
-                subtitle = "Syncs Gmail and Calendar",
+                title = strings.continueWithGoogle,
+                subtitle = strings.syncsGmailSub,
                 iconRes = R.drawable.ic_auth_google,
                 isSelected = selectedOption == AuthOptionType.GOOGLE,
                 iconSize = 22.dp,
@@ -158,8 +164,8 @@ fun WelcomeNewDeviceContent(
 
             // Option: Continue with Microsoft
             AuthOptionCard(
-                title = "Continue with Microsoft",
-                subtitle = "Syncs Outlook and Calendar",
+                title = strings.continueWithMicrosoft,
+                subtitle = strings.syncsOutlookSub,
                 iconRes = R.drawable.ic_auth_microsoft,
                 isSelected = selectedOption == AuthOptionType.MICROSOFT,
                 iconSize = 20.dp,
@@ -171,8 +177,8 @@ fun WelcomeNewDeviceContent(
 
             // Option: Continue as guest
             AuthOptionCard(
-                title = "Continue as guest",
-                subtitle = "Anonymous. Stays on this device",
+                title = strings.continueAsGuest,
+                subtitle = strings.guestStaysSub,
                 iconRes = R.drawable.ic_auth_guest,
                 isSelected = selectedOption == AuthOptionType.GUEST,
                 iconSize = 22.dp,
@@ -186,8 +192,8 @@ fun WelcomeNewDeviceContent(
 
             // Footer Link
             WelcomeFooter(
-                prefixText = "Have an account? ",
-                linkText = "Sign in",
+                prefixText = strings.haveAccountPrefix,
+                linkText = strings.signIn,
                 onLinkClick = onSignInClick
             )
         }
@@ -214,17 +220,19 @@ fun WelcomeSavedAccountContent(
     onUseDifferentAccountClick: () -> Unit = {}
 ) {
     var selectedOption by rememberSaveable { mutableStateOf(initialSelectedOption) }
+    val strings = LocalIfxStrings.current
+    val isDark = LocalIfxIsDark.current
     val firstName = account?.firstName?.ifEmpty { "Alex" } ?: "you"
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
             .verticalScroll(rememberScrollState())
     ) {
         // 1. Dark Grid Header with Circuit Diagram
         WelcomeHeader(
-            title = "Welcome\nback",
+            title = strings.welcomeBackHero,
             subtitle = "IF this, do X."
         )
 
@@ -247,14 +255,14 @@ fun WelcomeSavedAccountContent(
             )
 
             WelcomeSectionHeader(
-                text = "OR USE ANOTHER WAY",
+                text = strings.orUseAnotherWay,
                 modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
             )
 
             // Option: Email and password (highlights on click like Photo 3)
             AuthOptionCard(
-                title = "Email and password",
-                subtitle = "Sign in with your password",
+                title = strings.emailAndPassword,
+                subtitle = strings.signInWithPasswordSub,
                 iconRes = R.drawable.ic_auth_mail,
                 isSelected = selectedOption == AuthOptionType.EMAIL,
                 iconSize = 22.dp,
@@ -266,8 +274,8 @@ fun WelcomeSavedAccountContent(
 
             // Option: Continue with Microsoft (highlights on click)
             AuthOptionCard(
-                title = "Continue with Microsoft",
-                subtitle = "Syncs Outlook and Calendar",
+                title = strings.continueWithMicrosoft,
+                subtitle = strings.syncsOutlookSub,
                 iconRes = R.drawable.ic_auth_microsoft,
                 isSelected = selectedOption == AuthOptionType.MICROSOFT,
                 iconSize = 20.dp,
@@ -279,8 +287,8 @@ fun WelcomeSavedAccountContent(
 
             // Option: Continue as guest (highlights on click)
             AuthOptionCard(
-                title = "Continue as guest",
-                subtitle = "Anonymous. Stays on this device",
+                title = strings.continueAsGuest,
+                subtitle = strings.guestStaysSub,
                 iconRes = R.drawable.ic_auth_guest,
                 isSelected = selectedOption == AuthOptionType.GUEST,
                 iconSize = 22.dp,
@@ -294,8 +302,8 @@ fun WelcomeSavedAccountContent(
 
             // Footer Link
             WelcomeFooter(
-                prefixText = "Not $firstName? ",
-                linkText = "Use a different account",
+                prefixText = "${strings.notYouPrefix} $firstName? ",
+                linkText = strings.useDifferentAccount,
                 onLinkClick = onUseDifferentAccountClick
             )
         }

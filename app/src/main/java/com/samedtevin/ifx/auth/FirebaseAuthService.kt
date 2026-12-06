@@ -492,6 +492,28 @@ object FirebaseAuthService {
         auth.signOut()
     }
 
+    suspend fun deleteCurrentAccount(): AuthResult<Unit> {
+        return try {
+            val user = currentUser
+            if (user != null) {
+                try {
+                    user.delete().await()
+                } catch (_: Exception) {
+                    auth.signOut()
+                }
+            } else {
+                auth.signOut()
+            }
+            lastKnownEmail = null
+            lastKnownIdToken = null
+            lastKnownPassword = null
+            AuthResult.Success(Unit)
+        } catch (e: Exception) {
+            auth.signOut()
+            AuthResult.Error(getReadableErrorMessage(e), e)
+        }
+    }
+
     fun getReadableErrorMessage(e: Exception): String {
         return when (e) {
             is FirebaseAuthInvalidUserException ->

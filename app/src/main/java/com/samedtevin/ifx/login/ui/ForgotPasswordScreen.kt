@@ -73,6 +73,9 @@ import com.samedtevin.ifx.auth.AuthResult
 import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.auth.PasswordResetSnapshot
 import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
+import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.components.IfxWaitingIndicator
 import com.samedtevin.ifx.ui.theme.IFXTheme
@@ -100,6 +103,12 @@ fun ForgotPasswordScreen(
     onBackToSignInClick: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val strings = LocalIfxStrings.current
+    val isDark = LocalIfxIsDark.current
+    val pageBg = if (isDark) Color(0xFF0C0E0D) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val linkFg = if (isDark) IfxLime else IfxBlack
     val lifecycleOwner = remember(context) { context.findLifecycleOwner() }
 
     var email by rememberSaveable { mutableStateOf(initialEmail) }
@@ -261,16 +270,18 @@ fun ForgotPasswordScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.White)
+                        .background(pageBg)
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(horizontal = 24.dp)
                 ) {
-                    // 1. Top Back Navigation Button
-                    Box(
+                    // 1. Top Back Navigation Button + Compact Theme & Language Chips
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = 12.dp)
+                            .padding(top = 8.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
                             onClick = onBackClick,
@@ -279,10 +290,12 @@ fun ForgotPasswordScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_back_arrow),
                                 contentDescription = "Back",
-                                tint = IfxBlack,
+                                tint = fg,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
+
+                        IfxCompactHeaderControls()
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -307,23 +320,23 @@ fun ForgotPasswordScreen(
 
                     // 3. Headline & Subtitle
                     Text(
-                        text = "Forgot password?",
+                        text = strings.forgotPasswordLink,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 34.sp,
                         lineHeight = 40.sp,
                         letterSpacing = (-0.5).sp,
-                        color = IfxBlack
+                        color = fg
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Enter your email and we will send a reset link.",
+                        text = strings.forgotSubtitle,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Normal,
                         fontSize = 15.sp,
-                        color = Color(0xFF6B7280)
+                        color = subFg
                     )
 
                     Spacer(modifier = Modifier.height(28.dp))
@@ -338,7 +351,7 @@ fun ForgotPasswordScreen(
                         },
                         label = {
                             Text(
-                                text = "Email",
+                                text = strings.emailLabel,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 14.sp
@@ -365,14 +378,16 @@ fun ForgotPasswordScreen(
                             onDone = { attemptSendReset() }
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = IfxBlack,
-                            unfocusedBorderColor = Color(0xFF9CA3AF),
+                            focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+                            unfocusedBorderColor = if (isDark) Color(0xFF343B36) else Color(0xFF9CA3AF),
                             errorBorderColor = Color(0xFFDC2626),
-                            focusedLabelColor = IfxBlack,
-                            unfocusedLabelColor = Color(0xFF6B7280),
-                            focusedTextColor = IfxBlack,
-                            unfocusedTextColor = IfxBlack,
-                            cursorColor = IfxBlack
+                            focusedLabelColor = if (isDark) IfxLime else IfxBlack,
+                            unfocusedLabelColor = subFg,
+                            focusedTextColor = fg,
+                            unfocusedTextColor = fg,
+                            focusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+                            unfocusedContainerColor = if (isDark) Color(0xFF141816) else Color.Transparent,
+                            cursorColor = if (isDark) IfxLime else IfxBlack
                         )
                     )
                     if (emailError != null) {
@@ -413,10 +428,10 @@ fun ForgotPasswordScreen(
                             .height(54.dp)
                     ) {
                         if (isLoading) {
-                            IfxButtonProgressContent(text = "Sending reset link...")
+                            IfxButtonProgressContent(text = "...")
                         } else {
                             Text(
-                                text = "Send reset link",
+                                text = strings.sendResetLink,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.5.sp,
@@ -432,8 +447,8 @@ fun ForgotPasswordScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFFF7F8FA))
-                            .border(1.dp, Color(0xFFE8EAED), RoundedCornerShape(20.dp))
+                            .background(if (isDark) Color(0xFF151917) else Color(0xFFF7F8FA))
+                            .border(1.dp, if (isDark) Color(0xFF282E2A) else Color(0xFFE8EAED), RoundedCornerShape(20.dp))
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
                         Column {
@@ -442,7 +457,7 @@ fun ForgotPasswordScreen(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = IfxBlack
+                                color = fg
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -451,7 +466,7 @@ fun ForgotPasswordScreen(
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 13.5.sp,
                                 lineHeight = 19.sp,
-                                color = Color(0xFF6B7280)
+                                color = subFg
                             )
                         }
                     }
@@ -467,12 +482,12 @@ fun ForgotPasswordScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Back to sign in",
+                            text = strings.backToSignIn,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             textDecoration = TextDecoration.Underline,
-                            color = IfxBlack,
+                            color = linkFg,
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(bounded = false, radius = 24.dp),
@@ -499,10 +514,16 @@ fun ForgotPasswordCheckInboxContent(
     onBackToSignInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIfxIsDark.current
+    val strings = LocalIfxStrings.current
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val linkFg = if (isDark) IfxLime else IfxBlack
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
@@ -537,7 +558,7 @@ fun ForgotPasswordCheckInboxContent(
                     .padding(2.dp)
                     .clip(CircleShape)
                     .background(IfxBlack)
-                    .border(3.dp, Color.White, CircleShape),
+                    .border(3.dp, if (isDark) Color(0xFF0C0E0D) else Color.White, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -553,13 +574,13 @@ fun ForgotPasswordCheckInboxContent(
 
         // 2. Headline: "Check your inbox"
         Text(
-            text = "Check your inbox",
+            text = strings.checkYourInbox,
             fontFamily = Inter,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 33.sp,
             lineHeight = 40.sp,
             letterSpacing = (-0.5).sp,
-            color = IfxBlack,
+            color = fg,
             textAlign = TextAlign.Center
         )
 
@@ -568,7 +589,7 @@ fun ForgotPasswordCheckInboxContent(
         // 3. Subtitle: "We sent a reset link to\n{email}. It expires in 30 minutes."
         val subtitleText = buildAnnotatedString {
             append("We sent a reset link to\n")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = IfxBlack)) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = fg)) {
                 append(email)
             }
             append(". It expires in 30 minutes.")
@@ -580,7 +601,7 @@ fun ForgotPasswordCheckInboxContent(
             fontWeight = FontWeight.Normal,
             fontSize = 15.5.sp,
             lineHeight = 23.sp,
-            color = Color(0xFF6B7280),
+            color = subFg,
             textAlign = TextAlign.Center
         )
 
@@ -594,12 +615,12 @@ fun ForgotPasswordCheckInboxContent(
 
         Spacer(modifier = Modifier.weight(1.25f))
 
-        // 4. Primary Button: Black Pill with Lime Text ("Open email app")
+        // 4. Primary Button: Black/Lime Pill ("Open email app")
         Button(
             onClick = onOpenEmailAppClick,
             colors = ButtonDefaults.buttonColors(
-                containerColor = IfxBlack,
-                contentColor = IfxLime
+                containerColor = if (isDark) IfxLime else IfxBlack,
+                contentColor = if (isDark) IfxBlack else IfxLime
             ),
             shape = RoundedCornerShape(28.dp),
             modifier = Modifier
@@ -607,11 +628,11 @@ fun ForgotPasswordCheckInboxContent(
                 .height(56.dp)
         ) {
             Text(
-                text = "Open email app",
+                text = strings.openEmailApp,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.5.sp,
-                color = IfxLime
+                color = if (isDark) IfxBlack else IfxLime
             )
         }
 
@@ -625,7 +646,7 @@ fun ForgotPasswordCheckInboxContent(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.5.sp,
-                color = Color(0xFF6B7280),
+                color = subFg,
                 textAlign = TextAlign.Center
             )
         } else {
@@ -635,7 +656,7 @@ fun ForgotPasswordCheckInboxContent(
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.5.sp,
                 textDecoration = TextDecoration.Underline,
-                color = IfxBlack,
+                color = linkFg,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.clickable(
                     enabled = !isResending,
@@ -650,12 +671,12 @@ fun ForgotPasswordCheckInboxContent(
 
         // 6. Footer Link: "Back to sign in"
         Text(
-            text = "Back to sign in",
+            text = strings.backToSignIn,
             fontFamily = Inter,
             fontWeight = FontWeight.Bold,
             fontSize = 14.5.sp,
             textDecoration = TextDecoration.Underline,
-            color = IfxBlack,
+            color = linkFg,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .padding(bottom = 24.dp)

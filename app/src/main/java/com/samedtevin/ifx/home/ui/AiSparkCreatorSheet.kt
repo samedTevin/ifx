@@ -60,6 +60,10 @@ fun AiSparkCreatorSheet(
     onDismiss: () -> Unit,
     onSparkGenerated: (SparkRoutineItem) -> Unit
 ) {
+    val isDark = LocalIfxIsDark.current
+    val sheetBg = if (isDark) Color(0xFF141816) else Color.White
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     val coroutineScope = rememberCoroutineScope()
     var prompt by rememberSaveable { mutableStateOf("") }
     var isGenerating by rememberSaveable { mutableStateOf(false) }
@@ -67,7 +71,7 @@ fun AiSparkCreatorSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!isGenerating) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -99,7 +103,7 @@ fun AiSparkCreatorSheet(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 21.sp,
                         letterSpacing = (-0.4).sp,
-                        color = IfxBlack
+                        color = fg
                     )
                 }
 
@@ -107,11 +111,11 @@ fun AiSparkCreatorSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3F4F6))
+                        .background(if (isDark) Color(0xFF222824) else Color(0xFFF3F4F6))
                         .clickable(enabled = !isGenerating, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = IfxBlack)
+                    Text("✕", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = fg)
                 }
             }
 
@@ -119,8 +123,8 @@ fun AiSparkCreatorSheet(
                 // Clean 1-second IFX generation state
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFFF8F9FA),
-                    border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                    color = if (isDark) Color(0xFF1A201D) else Color(0xFFF8F9FA),
+                    border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFE5E7EB)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -136,13 +140,13 @@ fun AiSparkCreatorSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.5.sp,
-                            color = IfxBlack
+                            color = fg
                         )
                         Text(
                             text = "Building trigger and actions from your description.",
                             fontFamily = Inter,
                             fontSize = 13.sp,
-                            color = Color(0xFF686D76)
+                            color = subFg
                         )
                     }
                 }
@@ -152,7 +156,7 @@ fun AiSparkCreatorSheet(
                     fontFamily = Inter,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
-                    color = Color(0xFF686D76)
+                    color = subFg
                 )
 
                 OutlinedTextField(
@@ -170,11 +174,13 @@ fun AiSparkCreatorSheet(
                     maxLines = 5,
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IfxBlack,
-                        unfocusedBorderColor = Color(0xFFD0D5DD),
-                        cursorColor = IfxBlack,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
+                        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+                        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+                        focusedTextColor = fg,
+                        unfocusedTextColor = fg,
+                        cursorColor = if (isDark) IfxLime else IfxBlack,
+                        focusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White,
+                        unfocusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -194,9 +200,9 @@ fun AiSparkCreatorSheet(
                     enabled = prompt.isNotBlank(),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = IfxBlack,
-                        contentColor = IfxLime,
-                        disabledContainerColor = Color(0xFFE5E7EB),
+                        containerColor = if (isDark) IfxLime else IfxBlack,
+                        contentColor = if (isDark) IfxBlack else IfxLime,
+                        disabledContainerColor = if (isDark) Color(0xFF222824) else Color(0xFFE5E7EB),
                         disabledContentColor = Color(0xFF98A2B3)
                     ),
                     contentPadding = PaddingValues(vertical = 15.dp),

@@ -687,6 +687,7 @@ fun HomeScreen(
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var showSparkBuilderSheet by rememberSaveable { mutableStateOf(false) }
     var showAiCreatorSheet by rememberSaveable { mutableStateOf(false) }
+    var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
 
     // Guided App Tour state (shown once to newcomers; skipped/completed persisted in DataStore)
     var showTourInviteDialog by rememberSaveable { mutableStateOf(false) }
@@ -976,6 +977,46 @@ fun HomeScreen(
     }
     val useDarkGridCanvas = isDarkTheme
 
+    if (showAssistantScreen) {
+        SparkAssistantScreen(
+            userName = customDisplayName,
+            sparks = sparks,
+            runHistory = persistedRunHistory,
+            onBack = { showAssistantScreen = false },
+            onNavigateTab = { targetTab ->
+                showAssistantScreen = false
+                detailSparkId = null
+                editingSparkId = null
+                selectedTab = targetTab
+            },
+            onSetThemeMode = { chosenMode ->
+                setThemeMode(chosenMode)
+            },
+            onToggleSparkEnabled = { sparkId, enabled ->
+                toggleSparkEnabled(sparkId, enabled)
+            },
+            onOpenSparkInBuilder = { spark ->
+                showAssistantScreen = false
+                detailSparkId = null
+                selectedSparkId = spark.id
+                editingSparkId = spark.id
+                selectedTab = HomeNavTab.BUILDER
+            },
+            onAddGeneratedSpark = { generated ->
+                coroutineScope.launch {
+                    localRepo.upsertSpark(generated)
+                }
+                updateEmptyState(false)
+                selectedSparkId = generated.id
+                editingSparkId = generated.id
+                showAssistantScreen = false
+                selectedTab = HomeNavTab.BUILDER
+            },
+            modifier = modifier
+        )
+        return
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1094,11 +1135,35 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.size(46.dp))
                         }
 
-                        NotificationBellButton(
-                            unreadCount = unreadNotificationsCount,
-                            isDarkTheme = isDarkTheme,
-                            onClick = { showNotificationsSheet = true }
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                onClick = { showAssistantScreen = true },
+                                shape = CircleShape,
+                                color = IfxBlack,
+                                shadowElevation = if (isDarkTheme) 0.dp else 2.dp,
+                                border = BorderStroke(
+                                    width = 1.2.dp,
+                                    color = if (isDarkTheme) Color(0xFF2E3631) else IfxBlack
+                                ),
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    FourPointSparkleGlyph(
+                                        tint = IfxLime,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            NotificationBellButton(
+                                unreadCount = unreadNotificationsCount,
+                                isDarkTheme = isDarkTheme,
+                                onClick = { showNotificationsSheet = true }
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -1157,10 +1222,52 @@ fun HomeScreen(
                                         }
                                     }
 
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(16.dp))
 
-                                    // 3. Swappable Category Box Strip (Recommended, Most Popular, Healthy, Productivity, Finance, My Sparks, All)
+                                    var sparkSearchQuery by rememberSaveable { mutableStateOf("") }
+
+                                    // 3. Spark Search Bar + Swappable Category Box Strip
                                     if (!isEmptyState) {
+                                        OutlinedTextField(
+                                            value = sparkSearchQuery,
+                                            onValueChange = { sparkSearchQuery = it },
+                                            placeholder = {
+                                                Text(
+                                                    text = searchSparksPlaceholderFor(appLanguage),
+                                                    fontFamily = Inter,
+                                                    fontSize = 14.sp,
+                                                    color = Color(0xFF8C929D)
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (sparkSearchQuery.isNotEmpty()) {
+                                                    Text(
+                                                        text = "✕",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 13.sp,
+                                                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF525866),
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .clickable { sparkSearchQuery = "" }
+                                                            .padding(8.dp)
+                                                    )
+                                                }
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = if (isDarkTheme) IfxLime else IfxBlack,
+                                                unfocusedBorderColor = if (isDarkTheme) Color(0xFF2B312D) else Color(0xFFE0E4EA),
+                                                focusedTextColor = if (isDarkTheme) Color.White else IfxBlack,
+                                                unfocusedTextColor = if (isDarkTheme) Color.White else IfxBlack,
+                                                cursorColor = if (isDarkTheme) IfxLime else IfxBlack,
+                                                focusedContainerColor = if (isDarkTheme) Color(0xFF151917) else Color.White,
+                                                unfocusedContainerColor = if (isDarkTheme) Color(0xFF151917) else Color.White
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+
                                         SparkCategoryMenuBar(
                                             sparks = sparks,
                                             selectedCategory = selectedCategory,
@@ -1191,8 +1298,21 @@ fun HomeScreen(
                                                 }
                                             )
                                         } else {
-                                            val categorySparks = remember(sparks, selectedCategory) {
-                                                filterSparksByCategory(sparks, selectedCategory)
+                                            val cleanQuery = sparkSearchQuery.trim()
+                                            val categorySparks = remember(sparks, selectedCategory, cleanQuery, appLanguage) {
+                                                val base = filterSparksByCategory(sparks, selectedCategory)
+                                                if (cleanQuery.isBlank()) {
+                                                    base
+                                                } else {
+                                                    base.filter { item ->
+                                                        item.title.contains(cleanQuery, ignoreCase = true) ||
+                                                            item.localizedTitle(appLanguage).contains(cleanQuery, ignoreCase = true) ||
+                                                            item.about.contains(cleanQuery, ignoreCase = true) ||
+                                                            item.localizedAbout(appLanguage).contains(cleanQuery, ignoreCase = true) ||
+                                                            item.triggerTitle.contains(cleanQuery, ignoreCase = true) ||
+                                                            item.actions.any { it.contains(cleanQuery, ignoreCase = true) }
+                                                    }
+                                                }
                                             }
                                             HomeSpecializedSparksSection(
                                                 categoryTitle = if (selectedCategory == SparkCategory.RECOMMENDED) {
@@ -1210,6 +1330,8 @@ fun HomeScreen(
                                                 isDarkTheme = isDarkTheme,
                                                 strings = strings,
                                                 appLanguage = appLanguage,
+                                                isSearchActive = cleanQuery.isNotBlank(),
+                                                onClearSearch = { sparkSearchQuery = "" },
                                                 onSparkClick = { clickedSpark ->
                                                     selectedSparkId = clickedSpark.id
                                                     detailSparkId = clickedSpark.id
@@ -1646,7 +1768,7 @@ fun HomeScreen(
 /**
  * Full-page architectural square grid background drawn directly via [drawBehind] (zero extra layout node).
  */
-private fun Modifier.ifxSquareGridBackground(isDark: Boolean = false): Modifier = this.drawBehind {
+internal fun Modifier.ifxSquareGridBackground(isDark: Boolean = false): Modifier = this.drawBehind {
     val cellSize = 52.dp.toPx()
     val gridLineColor = if (isDark) Color(0xFF181C19) else Color(0xFFEAECE5)
     val strokeWidth = 1.dp.toPx()
@@ -2210,6 +2332,8 @@ private fun HomeSpecializedSparksSection(
     isDarkTheme: Boolean = false,
     strings: IfxLocalizedStrings,
     appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    isSearchActive: Boolean = false,
+    onClearSearch: () -> Unit = {},
     onSparkClick: (SparkRoutineItem) -> Unit,
     onSparkToggle: (SparkRoutineItem, Boolean) -> Unit,
     onCreateCustomSparkClick: () -> Unit,
@@ -2254,7 +2378,7 @@ private fun HomeSpecializedSparksSection(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = strings.noCustomSparksYet,
+                        text = if (isSearchActive) noMatchingSparksFor(appLanguage) else strings.noCustomSparksYet,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp,
@@ -2262,7 +2386,7 @@ private fun HomeSpecializedSparksSection(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = strings.catMySparksSub,
+                        text = if (isSearchActive) searchSparksPlaceholderFor(appLanguage) else strings.catMySparksSub,
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
@@ -2271,7 +2395,7 @@ private fun HomeSpecializedSparksSection(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
-                        onClick = onCreateCustomSparkClick,
+                        onClick = if (isSearchActive) onClearSearch else onCreateCustomSparkClick,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isDarkTheme) IfxLime else IfxBlack,
@@ -2280,7 +2404,7 @@ private fun HomeSpecializedSparksSection(
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = strings.newSpark,
+                            text = if (isSearchActive) strings.resetFilter else strings.newSpark,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.5.sp
@@ -3914,6 +4038,32 @@ private fun SparkCustomizationSheet(
             }
         }
     }
+}
+
+private fun searchSparksPlaceholderFor(language: AppLanguage): String = when (language) {
+    AppLanguage.ENGLISH -> "Search Sparks, triggers or actions..."
+    AppLanguage.TURKISH -> "Spark, tetikleyici veya eylem ara..."
+    AppLanguage.ARABIC -> "ابحث في Sparks أو المُشغّلات أو الإجراءات..."
+    AppLanguage.GERMAN -> "Sparks, Auslöser oder Aktionen suchen..."
+    AppLanguage.SPANISH -> "Buscar Sparks, disparadores o acciones..."
+    AppLanguage.FRENCH -> "Rechercher Sparks, déclencheurs ou actions..."
+    AppLanguage.ITALIAN -> "Cerca Spark, trigger o azioni..."
+    AppLanguage.PORTUGUESE -> "Pesquisar Sparks, gatilhos ou ações..."
+    AppLanguage.RUSSIAN -> "Поиск Spark, триггеров или действий..."
+    AppLanguage.JAPANESE -> "Spark・トリガー・アクションを検索..."
+}
+
+private fun noMatchingSparksFor(language: AppLanguage): String = when (language) {
+    AppLanguage.ENGLISH -> "No matching Sparks"
+    AppLanguage.TURKISH -> "Eşleşen Spark bulunamadı"
+    AppLanguage.ARABIC -> "لا توجد Sparks مطابقة"
+    AppLanguage.GERMAN -> "Keine passenden Sparks"
+    AppLanguage.SPANISH -> "No se encontraron Sparks"
+    AppLanguage.FRENCH -> "Aucun Spark correspondant"
+    AppLanguage.ITALIAN -> "Nessuno Spark corrispondente"
+    AppLanguage.PORTUGUESE -> "Nenhum Spark encontrado"
+    AppLanguage.RUSSIAN -> "Подходящих Spark не найдено"
+    AppLanguage.JAPANESE -> "一致するSparkがありません"
 }
 
 @Preview(name = "Home Screen - State 1 (Empty)", showBackground = true, widthDp = 390, heightDp = 844)

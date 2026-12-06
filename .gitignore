@@ -47,3 +47,7 @@ Thumbs.db
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
+
+# Local AI agent rules & prompts
+.agents/
+.agent/

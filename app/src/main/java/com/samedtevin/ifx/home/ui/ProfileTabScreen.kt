@@ -912,8 +912,26 @@ private fun IfxDeleteAccountConfirmDialog(
     onDismiss: () -> Unit
 ) {
     val isDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val (requiredWord, localizedTypeLabel) = remember(appLanguage, strings.typeDeleteLabel) {
+        when (appLanguage) {
+            AppLanguage.TURKISH -> "SİL" to "ONAYLAMAK İÇİN SİL YAZIN"
+            AppLanguage.ARABIC -> "حذف" to "اكتب حذف للتأكيد"
+            AppLanguage.GERMAN -> "LÖSCHEN" to "ZUM BESTÄTIGEN LÖSCHEN EINGEBEN"
+            AppLanguage.SPANISH -> "ELIMINAR" to "ESCRIBE ELIMINAR PARA CONFIRMAR"
+            AppLanguage.FRENCH -> "SUPPRIMER" to "TAPEZ SUPPRIMER POUR CONFIRMER"
+            AppLanguage.ITALIAN -> "ELIMINA" to "SCRIVI ELIMINA PER CONFERMARE"
+            AppLanguage.PORTUGUESE -> "EXCLUIR" to "DIGITE EXCLUIR PARA CONFIRMAR"
+            AppLanguage.RUSSIAN -> "УДАЛИТЬ" to "ВВЕДИТЕ УДАЛИТЬ ДЛЯ ПОДТВЕРЖДЕНИЯ"
+            AppLanguage.JAPANESE -> "削除" to "確認のため「削除」と入力"
+            AppLanguage.ENGLISH -> "DELETE" to strings.typeDeleteLabel
+        }
+    }
     var typedConfirmation by rememberSaveable { mutableStateOf("") }
-    val isReadyToDelete = typedConfirmation.trim().equals("DELETE", ignoreCase = true)
+    val normalizedInput = typedConfirmation.trim()
+    val isReadyToDelete = normalizedInput.equals(requiredWord, ignoreCase = true) ||
+        normalizedInput.equals("DELETE", ignoreCase = true) ||
+        (appLanguage == AppLanguage.TURKISH && normalizedInput.equals("SIL", ignoreCase = true))
     val crimsonRed = Color(0xFFB82921)
 
     Dialog(
@@ -977,7 +995,7 @@ private fun IfxDeleteAccountConfirmDialog(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = strings.typeDeleteLabel,
+                    text = localizedTypeLabel,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.5.sp,
@@ -1022,7 +1040,7 @@ private fun IfxDeleteAccountConfirmDialog(
                         ) {
                             if (typedConfirmation.isEmpty()) {
                                 Text(
-                                    text = "DELETE",
+                                    text = requiredWord,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp,
@@ -1792,61 +1810,147 @@ private fun HelpAndAboutSheet(
                 }
             }
 
-            // About IFX Brand Card
+            // Redesigned Editorial IFX Brand Hero Card
+            val appLang = LocalIfxLanguage.current
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = IfxBlack,
                 border = if (isDark) BorderStroke(1.dp, Color(0xFF2B312D)) else null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(IfxLime)
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
+                        IfxAiLogoBadge(
+                            size = 46.dp,
+                            state = IfxAiLogoState.IDLE,
+                            compactBadge = true,
+                            isDark = true,
+                            cutoutColor = IfxBlack
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "ifx",
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 22.sp,
+                                    letterSpacing = (-0.6).sp,
+                                    color = Color.White
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(IfxLime)
+                                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "v1.0",
+                                        fontFamily = Inter,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.sp,
+                                        color = IfxBlack
+                                    )
+                                }
+                            }
                             Text(
-                                text = "IFX v1.0",
+                                text = "Say It. See It. Test It. Run It.",
                                 fontFamily = Inter,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
-                                color = IfxBlack
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                                color = IfxLime
                             )
                         }
-                        Text(
-                            text = "Offline-First Automation",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = Color(0xFFB3B8C2)
-                        )
                     }
-                    Text(
-                        text = "Say It. See It. Test It. Run It.",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        color = Color.White
-                    )
+
                     Text(
                         text = strings.aboutTaglineDesc,
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
-                        color = Color(0xFFA2A7B0)
+                        color = Color(0xFFB5BDC4)
                     )
+
+                    // Capability pills
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf("Offline-First", "Gemini AI", "10 Languages").forEach { pill ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1D221F))
+                                    .border(1.dp, Color(0xFF2D3530), CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = pill,
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            // Quick Guides & Workspace Actions
+            // Project & Developer Metadata Card
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (isDark) Color(0xFF1A201D) else Color(0xFFF8F9FA),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFE4E7EC)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val metaRows = listOf(
+                    (if (appLang == AppLanguage.TURKISH) "Geliştirici" else if (appLang == AppLanguage.ARABIC) "المطور" else "Built by") to "Samed Tevin",
+                    (if (appLang == AppLanguage.TURKISH) "Üniversite" else if (appLang == AppLanguage.ARABIC) "الجامعة" else "Institution") to "Altınbaş University",
+                    (if (appLang == AppLanguage.TURKISH) "Lisans" else if (appLang == AppLanguage.ARABIC) "الرخصة" else "License") to "MIT License"
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    metaRows.forEachIndexed { idx, (label, value) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.5.sp,
+                                color = subFg
+                            )
+                            Text(
+                                text = value,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = fg
+                            )
+                        }
+                        if (idx < metaRows.lastIndex) {
+                            HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFEAECEF))
+                        }
+                    }
+                }
+            }
+
+            // Quick Actions Card
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = if (isDark) Color(0xFF1A201D) else Color(0xFFF8F9FA),
@@ -1867,7 +1971,10 @@ private fun HelpAndAboutSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = fg
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         ProfileChevronRight(tint = subFg)
                     }
@@ -1887,7 +1994,10 @@ private fun HelpAndAboutSheet(
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = fg
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         ProfileChevronRight(tint = subFg)
                     }

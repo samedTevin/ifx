@@ -100,15 +100,48 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_ASSISTANT_CONVERSATIONS (
+                owner_key TEXT NOT NULL,
+                id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                messages_json TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (owner_key, id)
+            )
+            """.trimIndent()
+        )
+
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sparks_order ON $TABLE_SPARKS(sort_order ASC, updated_at DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_notebook_pin_time ON $TABLE_NOTEBOOK(is_pinned DESC, updated_at DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_time ON $TABLE_RUN_HISTORY(timestamp_millis DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_assistant_owner_updated ON $TABLE_ASSISTANT_CONVERSATIONS(owner_key, updated_at DESC)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             runCatching {
                 db.execSQL("ALTER TABLE $TABLE_SPARKS ADD COLUMN custom_color_hex TEXT")
+            }
+        }
+        if (oldVersion < 3) {
+            runCatching {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS $TABLE_ASSISTANT_CONVERSATIONS (
+                        owner_key TEXT NOT NULL,
+                        id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        messages_json TEXT NOT NULL,
+                        is_active INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (owner_key, id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_assistant_owner_updated ON $TABLE_ASSISTANT_CONVERSATIONS(owner_key, updated_at DESC)")
             }
         }
     }
@@ -461,14 +494,87 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     // endregion
 
+    // region Assistant Conversations DAO (Strictly isolated per user owner_key)
+
+    data class AssistantConversationRow(
+        val id: String,
+        val title: String,
+        val updatedAtMillis: Long,
+        val messagesJson: String,
+        val isActive: Boolean
+    )
+
+    fun getAssistantConversations(ownerKey: String): List<AssistantConversationRow> {
+        val result = mutableListOf<AssistantConversationRow>()
+        readableDatabase.query(
+            TABLE_ASSISTANT_CONVERSATIONS,
+            null,
+            "owner_key = ?",
+            arrayOf(ownerKey),
+            null,
+            null,
+            "updated_at DESC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    AssistantConversationRow(
+                        id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                        title = cursor.getString(cursor.getColumnIndexOrThrow("title")),
+                        updatedAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("updated_at")),
+                        messagesJson = cursor.getString(cursor.getColumnIndexOrThrow("messages_json")),
+                        isActive = cursor.getInt(cursor.getColumnIndexOrThrow("is_active")) == 1
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun replaceAssistantConversations(
+        ownerKey: String,
+        rows: List<AssistantConversationRow>
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_ASSISTANT_CONVERSATIONS, "owner_key = ?", arrayOf(ownerKey))
+            rows.forEach { row ->
+                val cv = ContentValues().apply {
+                    put("owner_key", ownerKey)
+                    put("id", row.id)
+                    put("title", row.title)
+                    put("updated_at", row.updatedAtMillis)
+                    put("messages_json", row.messagesJson)
+                    put("is_active", if (row.isActive) 1 else 0)
+                }
+                db.insertWithOnConflict(
+                    TABLE_ASSISTANT_CONVERSATIONS,
+                    null,
+                    cv,
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearAssistantConversations(ownerKey: String) {
+        writableDatabase.delete(TABLE_ASSISTANT_CONVERSATIONS, "owner_key = ?", arrayOf(ownerKey))
+    }
+
+    // endregion
+
     companion object {
         private const val DATABASE_NAME = "ifx_local.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
 
         private const val TABLE_SPARKS = "sparks"
         private const val TABLE_NOTEBOOK = "notebook_entries"
         private const val TABLE_RUN_HISTORY = "run_history"
         private const val TABLE_META = "ifx_meta"
+        private const val TABLE_ASSISTANT_CONVERSATIONS = "assistant_conversations"
 
         const val META_INITIAL_SEEDED = "initial_seed_v1"
         const val META_PURGED_DUMMY_V2 = "purged_dummy_v2"

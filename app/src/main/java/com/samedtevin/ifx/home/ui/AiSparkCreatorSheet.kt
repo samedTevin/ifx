@@ -1,8 +1,12 @@
 package com.samedtevin.ifx.home.ui
 
-import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,10 +33,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,19 +46,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.ai.BuilderAiOutcome
 import com.samedtevin.ifx.ai.GeminiSparkGenerator
 import com.samedtevin.ifx.data.AppLanguage
-import com.samedtevin.ifx.ui.components.IfxNodeFlowLoader
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -59,17 +65,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Clean AI Spark Creator Sheet:
- * User describes what they want in plain words, Gemini drafts the full `If` -> `Then do` workflow
- * in ~1 second, and opens it directly in the interactive drag-and-drop Builder.
+ * Conversational AI Builder Sheet:
+ * Understands creating new Sparks, editing/updating the currently open Spark, deleting it,
+ * and strictly rejecting off-topic or unsupported requests with clear feedback.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSparkCreatorSheet(
+    currentSpark: SparkRoutineItem? = null,
     onDismiss: () -> Unit,
-    onSparkGenerated: (SparkRoutineItem) -> Unit
+    onSparkGenerated: (SparkRoutineItem, String) -> Unit,
+    onSparkUpdated: (SparkRoutineItem, String) -> Unit = { spark, msg -> onSparkGenerated(spark, msg) },
+    onSparkDeleted: (String, String, String) -> Unit = { _, _, _ -> }
 ) {
-    val context = LocalContext.current
     val isDark = LocalIfxIsDark.current
     val appLanguage = LocalIfxLanguage.current
     val aiStrings = remember(appLanguage) { aiCreatorStringsFor(appLanguage) }
@@ -77,10 +85,17 @@ fun AiSparkCreatorSheet(
     val sheetBg = if (isDark) Color(0xFF141816) else Color.White
     val fg = if (isDark) Color.White else IfxBlack
     val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
+    val borderCol = if (isDark) Color(0xFF2B312D) else Color(0xFFE5E7EB)
     val coroutineScope = rememberCoroutineScope()
     var prompt by rememberSaveable { mutableStateOf("") }
     var isGenerating by rememberSaveable { mutableStateOf(false) }
-    var selectedColorHex by rememberSaveable { mutableStateOf(SPARK_CARD_COLOR_PRESETS.first().hex) }
+    var buildStep by remember { mutableIntStateOf(1) }
+    var rejectionDialogMessage by remember(currentSpark?.id) {
+        mutableStateOf<String?>(null)
+    }
+    var selectedColorHex by rememberSaveable(currentSpark?.id) {
+        mutableStateOf(currentSpark?.customColorHex ?: SPARK_CARD_COLOR_PRESETS.first().hex)
+    }
 
     ModalBottomSheet(
         onDismissRequest = { if (!isGenerating) onDismiss() },
@@ -97,7 +112,7 @@ fun AiSparkCreatorSheet(
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Minimal header
+            // Brand ifx AI header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,19 +122,32 @@ fun AiSparkCreatorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_gemini_color),
-                        contentDescription = "Gemini AI",
-                        modifier = Modifier.size(24.dp)
+                    IfxAiLogoBadge(
+                        size = 34.dp,
+                        state = if (isGenerating) IfxAiLogoState.THINKING else IfxAiLogoState.IDLE,
+                        compactBadge = true,
+                        isDark = isDark,
+                        cutoutColor = sheetBg
                     )
-                    Text(
-                        text = aiStrings.title,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        letterSpacing = (-0.4).sp,
-                        color = fg
-                    )
+                    Column {
+                        Text(
+                            text = aiStrings.title,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.4).sp,
+                            color = fg
+                        )
+                        if (currentSpark != null) {
+                            Text(
+                                text = "${aiStrings.editingContextPrefix}: ${currentSpark.title}",
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = if (isDark) IfxLime else Color(0xFF4B5543)
+                            )
+                        }
+                    }
                 }
 
                 Box(
@@ -135,51 +163,26 @@ fun AiSparkCreatorSheet(
             }
 
             if (isGenerating) {
-                // Clean IFX generation state
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (isDark) Color(0xFF1A201D) else Color(0xFFF8F9FA),
-                    border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFE5E7EB)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp, horizontal = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        IfxNodeFlowLoader()
-                        Text(
-                            text = aiStrings.draftingTitle,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.5.sp,
-                            color = fg
-                        )
-                        Text(
-                            text = aiStrings.draftingSubtitle,
-                            fontFamily = Inter,
-                            fontSize = 13.sp,
-                            color = subFg
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = aiStrings.description,
-                    fontFamily = Inter,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                    color = subFg
+                // Live multi-step workflow building animation (wireframe If -> Then do nodes lighting up)
+                AiWorkflowBuildingCard(
+                    step = buildStep,
+                    isDark = isDark,
+                    fg = fg,
+                    subFg = subFg,
+                    borderCol = borderCol,
+                    stepLabels = listOf(
+                        aiStrings.buildStep1,
+                        aiStrings.buildStep2,
+                        aiStrings.buildStep3
+                    )
                 )
-
+            } else {
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
                     placeholder = {
                         Text(
-                            text = aiStrings.placeholder,
+                            text = if (currentSpark != null) aiStrings.editingPlaceholder else aiStrings.placeholder,
                             fontFamily = Inter,
                             fontSize = 14.sp,
                             color = Color(0xFF98A2B3)
@@ -200,7 +203,7 @@ fun AiSparkCreatorSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Card Color Picker for the new custom Spark
+                // Card Color Picker for the Spark
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = aiStrings.cardColorLabel,
@@ -255,16 +258,47 @@ fun AiSparkCreatorSheet(
                         val clean = prompt.trim()
                         if (clean.isBlank()) return@Button
                         isGenerating = true
+                        buildStep = 1
+                        rejectionDialogMessage = null
                         coroutineScope.launch {
-                            val result = GeminiSparkGenerator.generateSpark(clean, appLanguage)
-                            isGenerating = false
-                            val statusMsg = if (result.generatedByGemini) {
-                                "Generated with Gemini ✨"
-                            } else {
-                                "Generated offline (fallback)"
+                            val started = System.currentTimeMillis()
+                            val stepAnim = launch {
+                                delay(420L)
+                                buildStep = 2
+                                delay(460L)
+                                buildStep = 3
                             }
-                            Toast.makeText(context, statusMsg, Toast.LENGTH_SHORT).show()
-                            onSparkGenerated(result.spark.copy(customColorHex = selectedColorHex))
+                            val outcome = GeminiSparkGenerator.processBuilderPrompt(
+                                userPrompt = clean,
+                                currentSpark = currentSpark,
+                                appLanguage = appLanguage
+                            )
+                            val elapsed = System.currentTimeMillis() - started
+                            if (elapsed < 1050L && outcome !is BuilderAiOutcome.Rejected) {
+                                delay(1050L - elapsed)
+                            }
+                            stepAnim.cancel()
+                            isGenerating = false
+                            when (outcome) {
+                                is BuilderAiOutcome.Created -> {
+                                    onSparkGenerated(
+                                        outcome.spark.copy(customColorHex = selectedColorHex),
+                                        outcome.reply
+                                    )
+                                }
+                                is BuilderAiOutcome.Updated -> {
+                                    onSparkUpdated(
+                                        outcome.spark.copy(customColorHex = selectedColorHex),
+                                        outcome.reply
+                                    )
+                                }
+                                is BuilderAiOutcome.Deleted -> {
+                                    onSparkDeleted(outcome.sparkId, outcome.sparkTitle, outcome.reply)
+                                }
+                                is BuilderAiOutcome.Rejected -> {
+                                    rejectionDialogMessage = outcome.reply
+                                }
+                            }
                         }
                     },
                     enabled = prompt.isNotBlank(),
@@ -279,7 +313,7 @@ fun AiSparkCreatorSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = aiStrings.generateButton,
+                        text = if (currentSpark != null) aiStrings.applyButton else aiStrings.generateButton,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
@@ -287,6 +321,229 @@ fun AiSparkCreatorSheet(
                 }
             }
         }
+        }
+    }
+
+    rejectionDialogMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { rejectionDialogMessage = null },
+            containerColor = sheetBg,
+            shape = RoundedCornerShape(26.dp),
+            icon = {
+                IfxAiLogoBadge(
+                    size = 42.dp,
+                    state = IfxAiLogoState.IDLE,
+                    compactBadge = true,
+                    isDark = isDark,
+                    cutoutColor = sheetBg
+                )
+            },
+            title = {
+                Text(
+                    text = when (appLanguage) {
+                        AppLanguage.TURKISH -> "Bu Spark oluşturulamadı"
+                        AppLanguage.ARABIC -> "لا يمكن إنشاء هذا Spark"
+                        else -> "Can't build that Spark"
+                    },
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = fg
+                )
+            },
+            text = {
+                Text(
+                    text = message,
+                    fontFamily = Inter,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = subFg
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { rejectionDialogMessage = null }) {
+                    Text(
+                        text = when (appLanguage) {
+                            AppLanguage.TURKISH -> "Tamam"
+                            AppLanguage.ARABIC -> "حسناً"
+                            else -> "Got it"
+                        },
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isDark) IfxLime else IfxBlack
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AiWorkflowBuildingCard(
+    step: Int,
+    isDark: Boolean,
+    fg: Color,
+    subFg: Color,
+    borderCol: Color,
+    stepLabels: List<String>
+) {
+    val pulse = rememberInfiniteTransition(label = "buildPulse")
+    val shimmerAlpha by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650, easing = LinearEasing), RepeatMode.Reverse),
+        label = "buildAlpha"
+    )
+    val cardBg = if (isDark) Color(0xFF1A201D) else Color(0xFFF6F8F3)
+    val nodeBg = if (isDark) Color(0xFF121614) else Color.White
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, borderCol),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 3-segment progress bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                repeat(3) { idx ->
+                    val active = idx < step
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (active) (if (isDark) IfxLime else IfxBlack)
+                                else (if (isDark) Color(0xFF2B312D) else Color(0xFFD5DBC8))
+                            )
+                    )
+                }
+            }
+
+            // Live wireframe Trigger node -> Action node preview lighting up step-by-step
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = nodeBg,
+                border = BorderStroke(1.2.dp, if (step >= 1) (if (isDark) IfxLime else IfxBlack) else borderCol),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (step == 1) shimmerAlpha else 1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(IfxBlack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("If", fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 11.sp, color = IfxLime)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(if (step >= 2) fg.copy(alpha = 0.85f) else borderCol)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.82f)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(borderCol)
+                        )
+                    }
+                    Text(
+                        text = if (step >= 2) "✓" else "•••",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = if (step >= 2) (if (isDark) IfxLime else IfxBlack) else subFg
+                    )
+                }
+            }
+
+            // Connector dot line
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(2.dp)
+                    .height(10.dp)
+                    .background(if (step >= 2) (if (isDark) IfxLime else IfxBlack) else borderCol)
+            )
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = nodeBg,
+                border = BorderStroke(1.2.dp, if (step >= 2) (if (isDark) IfxLime else IfxBlack) else borderCol),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (step == 2) shimmerAlpha else if (step >= 3) 1f else 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(IfxLime),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Do", fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 10.sp, color = IfxBlack)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(if (step >= 3) fg.copy(alpha = 0.85f) else borderCol)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(borderCol)
+                        )
+                    }
+                    Text(
+                        text = if (step >= 3) "✓" else "•••",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = if (step >= 3) (if (isDark) IfxLime else IfxBlack) else subFg
+                    )
+                }
+            }
+
+            // Active step caption
+            Text(
+                text = stepLabels.getOrElse((step - 1).coerceIn(0, 2)) { stepLabels.first() },
+                fontFamily = Inter,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = fg,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
     }
 }
@@ -312,6 +569,13 @@ private data class AiCreatorStrings(
     val placeholder: String,
     val cardColorLabel: String,
     val generateButton: String,
+    val applyButton: String = "Apply with AI  →",
+    val editingContextPrefix: String = "Editing",
+    val editingHint: String = "Tell me how to edit this Spark (change time, add a step, or delete it) — or describe a brand-new Spark.",
+    val editingPlaceholder: String = "e.g. Change time to 8:00 AM, add a Notebook step, or delete this Spark",
+    val buildStep1: String = "Step 1/3 · Understanding automation",
+    val buildStep2: String = "Step 2/3 · Building Trigger & Actions",
+    val buildStep3: String = "Step 3/3 · Validating workflow nodes",
     val draftingTitle: String,
     val draftingSubtitle: String
 )

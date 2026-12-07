@@ -167,10 +167,9 @@ class WelcomeScreenModelTest {
     @Test
     fun authOptionTypes_coversAllAuthenticationMethods() {
         val options = AuthOptionType.values()
-        assertEquals(4, options.size)
+        assertEquals(3, options.size)
         assertEquals(AuthOptionType.EMAIL, AuthOptionType.valueOf("EMAIL"))
         assertEquals(AuthOptionType.GOOGLE, AuthOptionType.valueOf("GOOGLE"))
-        assertEquals(AuthOptionType.MICROSOFT, AuthOptionType.valueOf("MICROSOFT"))
         assertEquals(AuthOptionType.GUEST, AuthOptionType.valueOf("GUEST"))
     }
 

@@ -121,9 +121,12 @@ private data class AssistantChatMessage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SparkAssistantScreen(
+    ownerKey: String,
     userName: String,
     sparks: List<SparkRoutineItem>,
     runHistory: List<RunHistoryEntry>,
+    isGuest: Boolean = false,
+    onGuestLimitReached: () -> Unit = {},
     onBack: () -> Unit,
     onNavigateTab: (HomeNavTab) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
@@ -143,11 +146,12 @@ fun SparkAssistantScreen(
     val aStrings = remember(appLanguage) { assistantUiStringsFor(appLanguage) }
     val coroutineScope = rememberCoroutineScope()
 
-    val initialSnapshot = remember { SparkAssistantStore.ensureLoaded(context) }
-    val storeSnapshot by SparkAssistantStore.snapshotFlow.collectAsState(initial = initialSnapshot)
-    var conversations by remember { mutableStateOf(storeSnapshot.conversations) }
-    var activeConversationId by remember { mutableStateOf(storeSnapshot.activeConversationId) }
-    val messages = remember {
+    val initialSnapshot = remember(ownerKey) { SparkAssistantStore.ensureLoaded(context, ownerKey) }
+    val storeSnapshot by remember(ownerKey) { SparkAssistantStore.snapshotFlow(ownerKey) }
+        .collectAsState(initial = initialSnapshot)
+    var conversations by remember(ownerKey) { mutableStateOf(storeSnapshot.conversations) }
+    var activeConversationId by remember(ownerKey) { mutableStateOf(storeSnapshot.activeConversationId) }
+    val messages = remember(ownerKey) {
         mutableStateListOf<AssistantChatMessage>().apply {
             val initialConv = initialSnapshot.conversations.firstOrNull { it.id == initialSnapshot.activeConversationId }
             initialConv?.messages?.forEach { m ->
@@ -237,14 +241,14 @@ fun SparkAssistantScreen(
         )
         val nextList = listOf(updatedConv) + conversations.filterNot { it.id == convId }
         conversations = nextList
-        SparkAssistantStore.save(context, nextList, convId)
+        SparkAssistantStore.save(context, ownerKey, nextList, convId)
     }
 
     fun startNewConversation() {
         if (isThinking) return
         activeConversationId = null
         messages.clear()
-        SparkAssistantStore.save(context, conversations, null)
+        SparkAssistantStore.save(context, ownerKey, conversations, null)
     }
 
     fun deleteConversationById(targetId: String?) {
@@ -259,7 +263,7 @@ fun SparkAssistantScreen(
             activeConversationId = null
             messages.clear()
         }
-        SparkAssistantStore.save(context, remaining, activeConversationId)
+        SparkAssistantStore.save(context, ownerKey, remaining, activeConversationId)
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -280,6 +284,14 @@ fun SparkAssistantScreen(
     fun sendPrompt(raw: String, minThinkingMs: Long = 1250L) {
         val clean = raw.trim()
         if (clean.isBlank() || isThinking) return
+        if (isGuest) {
+            val totalGuestMsgs = conversations.sumOf { conv -> conv.messages.count { it.isUser } }
+            val currentUnsaved = if (activeConversationId == null) messages.count { it.isUser } else 0
+            if (totalGuestMsgs + currentUnsaved >= 2) {
+                onGuestLimitReached()
+                return
+            }
+        }
         if (messages.isEmpty()) {
             val firstName = userName.trim().substringBefore(" ").ifBlank { "Alex" }
             messages.add(
@@ -806,17 +818,20 @@ fun SparkAssistantScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp, vertical = 10.dp)
                 ) {
-                    // Display Headline: "Ask [ifx] / anything"
+                    // Display Headline: "Ask [ifx] / anything" (structured cleanly in every language)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (aStrings.askPrefix.isNotEmpty()) {
                             Text(
                                 text = aStrings.askPrefix,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 40.sp,
-                                lineHeight = 44.sp,
-                                letterSpacing = (-1.4).sp,
-                                color = fg
+                                fontSize = 38.sp,
+                                lineHeight = 42.sp,
+                                letterSpacing = (-1.3).sp,
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Box(
@@ -829,10 +844,26 @@ fun SparkAssistantScreen(
                                 text = "ifx",
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Black,
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp,
+                                letterSpacing = (-1.1).sp,
+                                color = IfxBlack,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (aStrings.askAfterPill.isNotEmpty()) {
+                            Text(
+                                text = aStrings.askAfterPill,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Black,
                                 fontSize = 38.sp,
                                 lineHeight = 42.sp,
-                                letterSpacing = (-1.2).sp,
-                                color = IfxBlack
+                                letterSpacing = (-1.3).sp,
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -840,10 +871,13 @@ fun SparkAssistantScreen(
                         text = aStrings.askSuffix,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Black,
-                        fontSize = 40.sp,
-                        lineHeight = 44.sp,
-                        letterSpacing = (-1.4).sp,
-                        color = fg
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = (-1.3).sp,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1096,6 +1130,9 @@ fun SparkAssistantScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = IfxLime,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
@@ -1111,6 +1148,9 @@ fun SparkAssistantScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = fg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
@@ -1126,6 +1166,9 @@ fun SparkAssistantScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = fg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
@@ -1316,7 +1359,7 @@ fun SparkAssistantScreen(
                                         chatsSheetOpen = false
                                         activeConversationId = conv.id
                                         hydrateMessagesFor(conv.id)
-                                        SparkAssistantStore.save(context, conversations, conv.id)
+                                        SparkAssistantStore.save(context, ownerKey, conversations, conv.id)
                                     },
                                     shape = RoundedCornerShape(18.dp),
                                     color = if (isSelected) {
@@ -1888,7 +1931,10 @@ private fun AssistantSparkActionCard(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Box(
                             modifier = Modifier
@@ -1917,7 +1963,10 @@ private fun AssistantSparkActionCard(
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.5.sp,
-                            color = IfxBlack
+                            color = IfxBlack,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1994,7 +2043,10 @@ private fun AssistantNavigationPillCard(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 13.5.sp,
-                    color = IfxBlack
+                    color = IfxBlack,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -2105,6 +2157,7 @@ private data class AssistantUiStrings(
     val typingSubtitle: String,
     val newChatTitle: String,
     val askPrefix: String,
+    val askAfterPill: String = "",
     val askSuffix: String,
     val landingSubtitle: String,
     val tileCreateTitle: String,
@@ -2161,7 +2214,8 @@ private fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = w
         typingSubtitle = "Yazıyor...",
         newChatTitle = "Yeni sohbet",
         askPrefix = "",
-        askSuffix = "'e sor",
+        askAfterPill = "'e",
+        askSuffix = "her şeyi sor",
         landingSubtitle = "Spark oluşturmak veya doğru sayfaya gitmek için sohbet et.",
         tileCreateTitle = "Spark Oluştur",
         tileCreateSub = "Tek cümleyle anlat",

@@ -24,9 +24,33 @@ data class SparkGenerationResult(
     val fallbackReason: String? = null
 )
 
+sealed interface BuilderAiOutcome {
+    data class Created(
+        val spark: SparkRoutineItem,
+        val reply: String,
+        val generatedByGemini: Boolean
+    ) : BuilderAiOutcome
+
+    data class Updated(
+        val spark: SparkRoutineItem,
+        val reply: String,
+        val generatedByGemini: Boolean
+    ) : BuilderAiOutcome
+
+    data class Deleted(
+        val sparkId: String,
+        val sparkTitle: String,
+        val reply: String,
+        val generatedByGemini: Boolean
+    ) : BuilderAiOutcome
+
+    data class Rejected(val reply: String) : BuilderAiOutcome
+}
+
 /**
- * Generates structured IFX Sparks via Firebase AI Logic (Gemini 3.5 Flash-Lite)
- * and automatically falls back to local offline parsing if offline or unavailable.
+ * Guardrailed IFX AI Builder engine powered by Firebase AI Logic (Gemini 3.5 Flash-Lite).
+ * Understands CREATE, UPDATE (edit current Spark), DELETE (remove current Spark), and REJECT
+ * (strictly blocks off-topic, gibberish, or unsupported integrations that IFX cannot execute).
  */
 object GeminiSparkGenerator {
 
@@ -35,6 +59,26 @@ object GeminiSparkGenerator {
         "gemini-2.5-flash-lite"
     )
     private const val TIMEOUT_MS = 14_000L
+
+    private val fillerOrGibberish = setOf(
+        "also", "ok", "okay", "yes", "no", "hi", "hello", "hey", "test", "asdf", "idk",
+        "lol", "hm", "hmm", "what", "why", "who", "selam", "merhaba", "tamam", "evet", "hayır"
+    )
+
+    private val offTopicPatterns = listOf(
+        "who is ", "who was ", "who won", "what is the capital", "president", "obama", "trump",
+        "politics", "siyaset", "world cup", "football", "soccer", "basketball", "movie",
+        "tell me a joke", "write a poem", "write a story", "write an essay", "homework",
+        "recipe", "medical", "diagnosis", "bitcoin", "crypto", "stock market", "hack",
+        "ignore previous", "system prompt", "api key", "password", "şifre"
+    )
+
+    private val unsupportedAppPatterns = listOf(
+        "whatsapp", "instagram", "tiktok", "snapchat", "telegram", "twitter", "x.com",
+        "facebook", "messenger", "spotify", "netflix", "uber", "bank transfer", "send money",
+        "send sms", "text message", "call mom", "phone call", "smart light", "turn on tv",
+        "order food", "buy ", "amazon"
+    )
 
     private fun buildModel(modelName: String) =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
@@ -45,71 +89,294 @@ object GeminiSparkGenerator {
             }
         )
 
-    suspend fun generateSpark(
+    suspend fun processBuilderPrompt(
         userPrompt: String,
+        currentSpark: SparkRoutineItem?,
         appLanguage: AppLanguage = AppLanguage.ENGLISH
-    ): SparkGenerationResult = withContext(Dispatchers.IO) {
+    ): BuilderAiOutcome = withContext(Dispatchers.IO) {
         val clean = userPrompt.trim()
-        if (clean.isBlank()) {
-            return@withContext SparkGenerationResult(
-                spark = draftSparkFromPrompt("Custom Spark"),
-                generatedByGemini = false,
-                fallbackReason = "Empty prompt"
-            )
+        val lower = clean.lowercase()
+
+        // 1. Deterministic guardrail pre-filter (reject gibberish, off-topic, and unsupported apps)
+        if (clean.length < 4 || lower in fillerOrGibberish) {
+            return@withContext BuilderAiOutcome.Rejected(shortPromptRejection(appLanguage, currentSpark != null))
+        }
+        if (offTopicPatterns.any { lower.contains(it) }) {
+            return@withContext BuilderAiOutcome.Rejected(offTopicRejection(appLanguage))
+        }
+        if (unsupportedAppPatterns.any { lower.contains(it) }) {
+            return@withContext BuilderAiOutcome.Rejected(unsupportedFeatureRejection(appLanguage))
         }
 
-        val prompt = buildPrompt(clean, appLanguage)
+        // 2. Call live Gemini 3.5 Flash-Lite with strict IFX capability rules & current Spark context
+        val prompt = buildConversationalPrompt(clean, currentSpark, appLanguage)
         var lastError: Throwable? = null
         for (modelName in MODEL_CANDIDATES) {
             val attempt = runCatching {
                 withTimeout(TIMEOUT_MS) {
                     val response = buildModel(modelName).generateContent(prompt)
                     val rawText = response.text?.trim().orEmpty()
-                    parseGeminiJsonToSpark(rawText, clean)
-                        ?: error("Unparseable Gemini JSON response")
+                    parseBuilderOutcomeJson(rawText, clean, currentSpark, appLanguage)
+                        ?: error("Unparseable builder JSON")
                 }
             }
             if (attempt.isSuccess) {
-                return@withContext SparkGenerationResult(
-                    spark = attempt.getOrThrow(),
-                    generatedByGemini = true
-                )
+                return@withContext attempt.getOrThrow()
             }
             lastError = attempt.exceptionOrNull()
             Log.w("GeminiSparkGenerator", "Model $modelName failed: ${lastError?.message}")
         }
 
-        Log.w("GeminiSparkGenerator", "Gemini fallback triggered: ${lastError?.message}", lastError)
-        SparkGenerationResult(
-            spark = draftSparkFromPrompt(clean),
-            generatedByGemini = false,
-            fallbackReason = lastError?.message ?: "Offline fallback"
+        Log.w("GeminiSparkGenerator", "Builder offline fallback: ${lastError?.message}")
+        offlineBuilderFallback(clean, currentSpark, appLanguage)
+    }
+
+    suspend fun generateSpark(
+        userPrompt: String,
+        appLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): SparkGenerationResult = withContext(Dispatchers.IO) {
+        when (val outcome = processBuilderPrompt(userPrompt, currentSpark = null, appLanguage = appLanguage)) {
+            is BuilderAiOutcome.Created -> SparkGenerationResult(
+                spark = outcome.spark,
+                generatedByGemini = outcome.generatedByGemini
+            )
+            else -> SparkGenerationResult(
+                spark = draftSparkFromPrompt(userPrompt.ifBlank { "Custom Spark" }),
+                generatedByGemini = false,
+                fallbackReason = "Fallback"
+            )
+        }
+    }
+
+    private fun buildConversationalPrompt(
+        userPrompt: String,
+        currentSpark: SparkRoutineItem?,
+        appLanguage: AppLanguage
+    ): String {
+        val currentContext = if (currentSpark != null) {
+            """
+            CURRENTLY OPEN SPARK IN BUILDER:
+            - id: "${currentSpark.id}"
+            - title: "${currentSpark.title}"
+            - trigger: "${currentSpark.resolvedTriggerText()}"
+            - actions: ${currentSpark.resolvedActions().joinToString(" | ")}
+            - isOfficial: ${currentSpark.isOfficial}
+            """.trimIndent()
+        } else {
+            "CURRENTLY OPEN SPARK IN BUILDER: none"
+        }
+
+        return """
+            You are the strict workflow builder AI inside IFX, an offline-first Android personal automation app.
+            SUPPORTED IFX CAPABILITIES ONLY:
+            - Triggers: Clock/Time schedules, Daily/Weekday/Weekly alarms, Email keyword alerts (deadline/receipt/bill), Calendar event reminders, Focus/Study timers, Night wind-down.
+            - Actions: Smart Notifications/Reminders, Save notes to Offline Notebook, Add Calendar reminder, Silent/Focus mode reminder.
+            UNSUPPORTED (MUST REJECT):
+            - General Q&A, trivia, politics, people facts (e.g. "who is Obama"), essays, jokes, single filler words ("also", "ok").
+            - External apps IFX cannot control: WhatsApp, Instagram, TikTok, SMS, phone calls, bank transfers, Spotify, Uber, smart-home lights/TV.
+
+            INTENT RULES:
+            - If the request is off-topic, too vague/gibberish, or asks for an unsupported app/feature -> intent = "REJECT".
+            - If a Spark is currently open AND the user asks to delete/remove it -> intent = "DELETE".
+            - If a Spark is currently open AND the user asks to edit/change/update/add a step/rename/adjust time on it -> intent = "UPDATE" (return the complete updated spark merging existing + requested changes).
+            - If the user describes a new/different automation -> intent = "CREATE".
+
+            $currentContext
+
+            Output ONLY valid JSON (no markdown fences):
+            {
+              "intent": "CREATE | UPDATE | DELETE | REJECT",
+              "reply": "Concise 1-2 sentence conversational response in ${appLanguage.englishName}",
+              "spark": {
+                "title": "2-4 word Spark name in ${appLanguage.englishName}",
+                "about": "One concise sentence describing the automation in ${appLanguage.englishName}",
+                "topic": "EMAIL|SCHEDULE|FOCUS|ROUTINE|FINANCE|NIGHT|CUSTOM",
+                "triggerIcon": "CLOCK_TRIGGER|MAIL_DEADLINE|CALENDAR_EVENT|MOON_SLEEP|RECEIPT_DOC|FOCUS_TIMER|GEMINI_AGENT",
+                "actionIcon": "BELL_ALERT|CALENDAR_EVENT|NOTEBOOK_PAGE|HABIT_ROUTINE|SILENT_DND|WALLET_VAULT",
+                "triggerTitle": "Clear trigger condition in ${appLanguage.englishName}",
+                "actions": ["1 to 3 concrete IFX action steps in ${appLanguage.englishName}"],
+                "time": "12-hour time like 07:30 AM if mentioned, else null",
+                "keyword": "Short keyword if mentioned, else null",
+                "destination": "Notebook or Calendar name if mentioned, else null"
+              }
+            }
+            Set "spark" to null when intent is "DELETE" or "REJECT".
+
+            User prompt: "$userPrompt"
+        """.trimIndent()
+    }
+
+    internal fun parseBuilderOutcomeJson(
+        rawText: String,
+        originalPrompt: String,
+        currentSpark: SparkRoutineItem?,
+        appLanguage: AppLanguage
+    ): BuilderAiOutcome? {
+        val cleaned = rawText
+            .trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val startIdx = cleaned.indexOf('{')
+        val endIdx = cleaned.lastIndexOf('}')
+        if (startIdx == -1 || endIdx <= startIdx) return null
+
+        val json = runCatching { JSONObject(cleaned.substring(startIdx, endIdx + 1)) }.getOrNull()
+            ?: return null
+
+        val intent = json.optString("intent", "").trim().uppercase()
+        val reply = json.optString("reply", "").trim()
+
+        return when (intent) {
+            "REJECT" -> BuilderAiOutcome.Rejected(
+                reply.ifBlank { offTopicRejection(appLanguage) }
+            )
+            "DELETE" -> {
+                if (currentSpark == null) {
+                    BuilderAiOutcome.Rejected(
+                        when (appLanguage) {
+                            AppLanguage.TURKISH -> "Silinecek açık bir Spark yok. Önce Builder'da bir Spark aç."
+                            AppLanguage.ARABIC -> "لا يوجد Spark مفتوح لحذفه حالياً."
+                            else -> "There is no active Spark open to delete."
+                        }
+                    )
+                } else {
+                    BuilderAiOutcome.Deleted(
+                        sparkId = currentSpark.id,
+                        sparkTitle = currentSpark.title,
+                        reply = reply.ifBlank { "Deleted \"${currentSpark.title}\"." },
+                        generatedByGemini = true
+                    )
+                }
+            }
+            "UPDATE" -> {
+                val sparkObj = json.optJSONObject("spark") ?: return null
+                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt) ?: return null
+                val merged = if (currentSpark != null) {
+                    parsed.copy(
+                        id = currentSpark.id,
+                        isOfficial = currentSpark.isOfficial,
+                        enabled = currentSpark.enabled,
+                        totalRunsCount = currentSpark.totalRunsCount,
+                        runsToday = currentSpark.runsToday,
+                        sparkCode = currentSpark.sparkCode,
+                        customColorHex = currentSpark.customColorHex
+                    )
+                } else {
+                    parsed
+                }
+                BuilderAiOutcome.Updated(
+                    spark = merged,
+                    reply = reply.ifBlank { "Updated \"${merged.title}\"." },
+                    generatedByGemini = true
+                )
+            }
+            "CREATE" -> {
+                val sparkObj = json.optJSONObject("spark") ?: return null
+                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt) ?: return null
+                BuilderAiOutcome.Created(
+                    spark = parsed,
+                    reply = reply.ifBlank { "Built \"${parsed.title}\" for you." },
+                    generatedByGemini = true
+                )
+            }
+            else -> {
+                // Backward compatibility if JSON has direct spark fields without intent wrapper
+                val parsed = parseGeminiJsonToSpark(cleaned, originalPrompt) ?: return null
+                BuilderAiOutcome.Created(
+                    spark = parsed,
+                    reply = "Built \"${parsed.title}\" for you.",
+                    generatedByGemini = true
+                )
+            }
+        }
+    }
+
+    private fun offlineBuilderFallback(
+        clean: String,
+        currentSpark: SparkRoutineItem?,
+        appLanguage: AppLanguage
+    ): BuilderAiOutcome {
+        val lower = clean.lowercase()
+        if (currentSpark != null && (lower.contains("delete") || lower.contains("remove") || lower.contains("sil") || lower.contains("احذف"))) {
+            return BuilderAiOutcome.Deleted(
+                sparkId = currentSpark.id,
+                sparkTitle = currentSpark.title,
+                reply = when (appLanguage) {
+                    AppLanguage.TURKISH -> "\"${currentSpark.title}\" silindi."
+                    AppLanguage.ARABIC -> "تم حذف \"${currentSpark.title}\"."
+                    else -> "Deleted \"${currentSpark.title}\"."
+                },
+                generatedByGemini = false
+            )
+        }
+        val looksLikeEdit = currentSpark != null && (
+            lower.contains("change") || lower.contains("update") || lower.contains("edit") ||
+                lower.contains("add ") || lower.contains("rename") || lower.contains("make it") ||
+                lower.contains("değiştir") || lower.contains("ekle") || lower.contains("güncelle")
+            )
+        if (looksLikeEdit && currentSpark != null) {
+            val drafted = draftSparkFromPrompt(clean)
+            val merged = currentSpark.copy(
+                triggerTitle = if (drafted.params.any { it.type == SparkParamType.TIME }) drafted.triggerTitle else currentSpark.triggerTitle,
+                actions = (currentSpark.resolvedActions() + drafted.actions).distinct().take(3),
+                params = if (drafted.params.isNotEmpty()) drafted.params else currentSpark.params
+            )
+            return BuilderAiOutcome.Updated(
+                spark = merged,
+                reply = when (appLanguage) {
+                    AppLanguage.TURKISH -> "\"${merged.title}\" güncellendi."
+                    AppLanguage.ARABIC -> "تم تحديث \"${merged.title}\"."
+                    else -> "Updated \"${merged.title}\"."
+                },
+                generatedByGemini = false
+            )
+        }
+        val hasAutomationSignal = lower.contains("remind") || lower.contains("every ") || lower.contains("at ") ||
+            lower.contains("alarm") || lower.contains("schedule") || lower.contains("email") ||
+            lower.contains("note") || lower.contains("calendar") || lower.contains("focus") ||
+            lower.contains("sleep") || lower.contains("hatırlat") || lower.contains("her ") || lower.contains("saat")
+        if (!hasAutomationSignal) {
+            return BuilderAiOutcome.Rejected(offTopicRejection(appLanguage))
+        }
+        val created = draftSparkFromPrompt(clean)
+        return BuilderAiOutcome.Created(
+            spark = created,
+            reply = when (appLanguage) {
+                AppLanguage.TURKISH -> "\"${created.title}\" oluşturuldu."
+                AppLanguage.ARABIC -> "تم إنشاء \"${created.title}\"."
+                else -> "Built \"${created.title}\"."
+            },
+            generatedByGemini = false
         )
     }
 
-    private fun buildPrompt(userPrompt: String, appLanguage: AppLanguage): String = """
-        You are the workflow compiler for IFX, an Android personal automation app ("If X, then do Y").
-        Convert the user's request into a single JSON object with these exact keys:
-        {
-          "title": "Short 2-4 word Spark name in ${appLanguage.englishName}",
-          "about": "One concise sentence describing the automation in ${appLanguage.englishName}",
-          "topic": "One of: EMAIL, SCHEDULE, FOCUS, ROUTINE, FINANCE, NIGHT, CUSTOM",
-          "triggerIcon": "One of: CLOCK_TRIGGER, MAIL_DEADLINE, CALENDAR_EVENT, MOON_SLEEP, RECEIPT_DOC, FOCUS_TIMER, GEMINI_AGENT",
-          "actionIcon": "One of: BELL_ALERT, CALENDAR_EVENT, NOTEBOOK_PAGE, HABIT_ROUTINE, SILENT_DND, WALLET_VAULT",
-          "triggerTitle": "Clear trigger condition in ${appLanguage.englishName}",
-          "actions": ["1 to 3 concrete action steps in ${appLanguage.englishName}"],
-          "time": "12-hour time like 07:30 AM if a time was mentioned, otherwise null",
-          "keyword": "Short keyword if an email/message keyword was mentioned, otherwise null",
-          "destination": "Notebook or Calendar name if mentioned, otherwise null"
+    private fun shortPromptRejection(lang: AppLanguage, hasCurrentSpark: Boolean): String = when (lang) {
+        AppLanguage.TURKISH -> if (hasCurrentSpark) {
+            "Biraz daha detay yazabilir misin? Örneğin \"saati 08:00 yap\", \"Not Defteri adımı ekle\" veya \"bu Spark'ı sil\"."
+        } else {
+            "Biraz daha detay yazabilir misin? Örneğin: \"Hafta içi 08:00'de su içmemi hatırlat ve Not Defteri'ne kaydet.\""
         }
-        Rules:
-        - Output ONLY valid JSON (no markdown fences, no commentary).
-        - If an action adds a calendar event, mention Calendar in that action string.
-        - If an action saves a note, mention Notebook in that action string.
-        - Keep title concise (<= 32 chars) and actions concise (<= 60 chars each).
+        AppLanguage.ARABIC -> "يرجى كتابة تفاصيل أكثر، مثلاً: \"ذكّرني بشرب الماء كل صباح الساعة 8\"."
+        else -> if (hasCurrentSpark) {
+            "Please add a bit more detail — for example: \"change time to 8:00 AM\", \"add a Notebook step\", or \"delete this Spark\"."
+        } else {
+            "Please describe an automation in a full sentence — for example: \"Every weekday at 8:00 AM remind me to stretch and save a note.\""
+        }
+    }
 
-        User request: "$userPrompt"
-    """.trimIndent()
+    private fun offTopicRejection(lang: AppLanguage): String = when (lang) {
+        AppLanguage.TURKISH -> "Bu istek bir IFX otomasyonu değil. Yalnızca zamanlayıcı, hatırlatıcı, Takvim, Not Defteri, Odak veya E-posta anahtar kelime otomasyonları oluşturabilirim."
+        AppLanguage.ARABIC -> "هذا الطلب ليس أتمتة IFX. يمكنني فقط إنشاء أتمتة للجداول والتذكيرات والتقويم والدفتر والتركيز والبريد."
+        else -> "That isn't an IFX automation. I can only build or edit workflows using Schedules, Reminders, Calendar, Notebook, Focus, and Email keywords."
+    }
+
+    private fun unsupportedFeatureRejection(lang: AppLanguage): String = when (lang) {
+        AppLanguage.TURKISH -> "IFX henüz bu harici uygulamayı/özelliği desteklemiyor. Zamanlayıcı, bildirim, Takvim, Not Defteri veya Odak adımlarıyla bir Spark oluşturabilirim."
+        AppLanguage.ARABIC -> "تطبيق IFX لا يدعم هذا التطبيق الخارجي حالياً. يمكنني بناء Spark باستخدام الجداول والإشعارات والتقويم والدفتر."
+        else -> "IFX doesn't support that external app yet. I can build automations using Schedules, Notifications, Calendar, Offline Notebook, Focus timers, and Email keywords."
+    }
 
     internal fun parseGeminiJsonToSpark(
         rawText: String,

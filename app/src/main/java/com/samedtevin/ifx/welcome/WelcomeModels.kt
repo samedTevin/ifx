@@ -92,7 +92,6 @@ data class SavedAccountInfo(
 enum class AuthOptionType : Serializable {
     EMAIL,
     GOOGLE,
-    MICROSOFT,
     GUEST
 }
 

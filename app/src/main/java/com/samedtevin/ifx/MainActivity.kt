@@ -63,7 +63,6 @@ import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.Inter
 import com.samedtevin.ifx.welcome.SavedAccountInfo
 import com.samedtevin.ifx.welcome.WelcomeMode
-import com.samedtevin.ifx.welcome.ui.AccountChooserBottomSheet
 import com.samedtevin.ifx.welcome.ui.GuestBottomSheet
 import com.samedtevin.ifx.welcome.ui.WelcomeScreen
 import java.io.Serializable
@@ -189,7 +188,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
 
     val fallbackFirebaseAccount = remember(currentFirebaseUser) {
         currentFirebaseUser?.takeIf { user ->
-            user.isEmailVerified || user.providerData.any { it.providerId == "google.com" }
+            !user.isAnonymous && (user.isEmailVerified || user.providerData.any { it.providerId == "google.com" })
         }?.let { user ->
             val isGoogle = user.providerData.any { it.providerId == "google.com" }
             val name = user.displayName?.ifBlank { null }
@@ -278,9 +277,9 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
 
     // Modal BottomSheet & Backend Loading States
     var showGuestSheet by rememberSaveable { mutableStateOf(false) }
-    var accountChooserProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var authErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isGoogleLoading by rememberSaveable { mutableStateOf(false) }
+    var isGuestLoading by rememberSaveable { mutableStateOf(false) }
     var isVerifyingSavedAccount by rememberSaveable { mutableStateOf(false) }
 
     fun launchGoogleSignIn() {
@@ -309,7 +308,6 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         account = newAccount,
                         idToken = FirebaseAuthService.lastKnownIdToken
                     )
-                    Toast.makeText(context, "Welcome, " + name + "!", Toast.LENGTH_SHORT).show()
                     currentDestination = AppDestination.HOME
                 }
                 is AuthResult.Error -> {
@@ -361,13 +359,11 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     onGoogleClick = {
                         launchGoogleSignIn()
                     },
-                    onMicrosoftClick = {
-                        accountChooserProvider = "Microsoft"
-                    },
                     onGuestClick = {
                         showGuestSheet = true
                     },
                     onSignInClick = {
+                        lastResetEmail = ""
                         currentDestination = AppDestination.LOGIN
                     },
                     onContinueAsAccount = { account ->
@@ -376,9 +372,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             coroutineScope.launch {
                                 isVerifyingSavedAccount = true
                                 val isGoogle = account.provider.equals("Google", ignoreCase = true)
-                                val isMicrosoft = account.provider.equals("Microsoft", ignoreCase = true)
                                 val isEmailProvider = account.provider.equals("Email", ignoreCase = true)
-                                val isVerified = isGoogle || isMicrosoft || FirebaseAuthService.checkEmailVerified()
+                                val isVerified = isGoogle || FirebaseAuthService.checkEmailVerified()
                                 isVerifyingSavedAccount = false
                                 if (isEmailProvider && FirebaseAuthService.currentUser == null) {
                                     lastResetEmail = account.email
@@ -390,7 +385,6 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                                 } else {
                                     savedAccount = account
                                     UserPreferencesDataStore.saveLoggedInAccount(context, account)
-                                    Toast.makeText(context, "Welcome back, ${account.firstName}!", Toast.LENGTH_SHORT).show()
                                     currentDestination = AppDestination.HOME
                                 }
                             }
@@ -426,7 +420,6 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                                 password = password
                             )
                         }
-                        Toast.makeText(context, "Signed in successfully!", Toast.LENGTH_SHORT).show()
                         currentDestination = AppDestination.HOME
                     },
                     onForgotPasswordClick = { typedEmail ->
@@ -437,9 +430,6 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     },
                     onGoogleClick = {
                         launchGoogleSignIn()
-                    },
-                    onMicrosoftClick = {
-                        accountChooserProvider = "Microsoft"
                     },
                     onGuestClick = {
                         showGuestSheet = true
@@ -496,7 +486,6 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             )
                         }
 
-                        Toast.makeText(context, "Registration complete! Welcome to ifx.", Toast.LENGTH_SHORT).show()
                         currentDestination = AppDestination.HOME
                     }
                 )
@@ -511,51 +500,64 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         // Keep Firebase token in background so Forgot Password polling can detect
                         // token revocation / passwordUpdatedAt changes, while clearing app session.
                         savedAccount = null
+                        lastResetEmail = ""
                         coroutineScope.launch {
+                            FirebaseAuthService.clearCredentialState(context)
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = true)
                         }
                         currentDestination = AppDestination.WELCOME
-                        Toast.makeText(context, "Logged out", Toast.LENGTH_SHORT).show()
                     },
                     onSwitchAccountClick = {
+                        lastResetEmail = ""
                         coroutineScope.launch {
+                            FirebaseAuthService.clearCredentialState(context)
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = false)
                         }
                         currentDestination = AppDestination.WELCOME
                     },
                     onSignInClick = {
+                        lastResetEmail = ""
                         currentDestination = AppDestination.LOGIN
                     },
+                    onGoogleSignInClick = {
+                        launchGoogleSignIn()
+                    },
                     onDeleteAccountClick = {
+                        val ownerKeyToClear = com.samedtevin.ifx.ai.SparkAssistantStore.resolveOwnerKey(
+                            isGuest = savedAccount == null || savedAccount?.provider.equals("Guest", ignoreCase = true),
+                            accountEmail = savedAccount?.email
+                        )
                         savedAccount = null
                         // Deleting account resets language back to English & theme back to Light Mode
                         appLanguage = AppLanguage.ENGLISH
                         themeMode = AppThemeMode.LIGHT
                         coroutineScope.launch {
+                            com.samedtevin.ifx.ai.SparkAssistantStore.clearForOwner(context, ownerKeyToClear)
                             FirebaseAuthService.deleteCurrentAccount()
                             UserPreferencesDataStore.clearAccountCompletely(context)
-                            com.samedtevin.ifx.ai.SparkAssistantStore.clearAll(context)
                         }
                         currentDestination = AppDestination.WELCOME
-                        Toast.makeText(context, "Account deleted", Toast.LENGTH_SHORT).show()
                     }
                 )
             }
         }
     }
 
-    // Modal BottomSheet for Guest Mode (Photo 2)
+    // Modal BottomSheet for Guest Mode (Firebase Anonymous Auth with offline fallback)
     if (showGuestSheet) {
         GuestBottomSheet(
-            onDismissRequest = { showGuestSheet = false },
+            onDismissRequest = { if (!isGuestLoading) showGuestSheet = false },
             onContinueAsGuest = {
-                savedAccount = null
+                if (isGuestLoading) return@GuestBottomSheet
                 showGuestSheet = false
+                isGuestLoading = true
                 coroutineScope.launch {
+                    val anonResult = FirebaseAuthService.signInAnonymously()
+                    isGuestLoading = false
+                    savedAccount = null
                     UserPreferencesDataStore.saveGuestSession(context)
+                    currentDestination = AppDestination.HOME
                 }
-                currentDestination = AppDestination.HOME
-                Toast.makeText(context, "Continuing as guest (Offline mode)", Toast.LENGTH_SHORT).show()
             },
             onSignInInstead = {
                 showGuestSheet = false
@@ -564,28 +566,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         )
     }
 
-    // Modal BottomSheet for Google / Microsoft Account Chooser (Photo 1)
-    accountChooserProvider?.let { provider ->
-        AccountChooserBottomSheet(
-            provider = provider,
-            onDismissRequest = { accountChooserProvider = null },
-            onAccountSelected = { chosenAccount ->
-                savedAccount = chosenAccount
-                accountChooserProvider = null
-                coroutineScope.launch {
-                    UserPreferencesDataStore.saveLoggedInAccount(context, chosenAccount)
-                }
-                currentDestination = AppDestination.HOME
-                Toast.makeText(context, "Signed in with $provider as ${chosenAccount.fullName}", Toast.LENGTH_SHORT).show()
-            },
-            onError = { error ->
-                accountChooserProvider = null
-                authErrorMessage = error
-            }
-        )
-    }
-
-    // Authentication Error Dialog (If Google/Microsoft account chooser fails)
+    // Authentication Error Dialog
     authErrorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { authErrorMessage = null },
@@ -620,10 +601,14 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         )
     }
 
-    // Global Backend Progress Bar Overlay for Google Sign-In & Saved Session Verification
+    // Global Backend Progress Bar Overlay for Google Sign-In, Guest Auth & Saved Session Verification
     IfxBackendProgressOverlay(
-        visible = isGoogleLoading || isVerifyingSavedAccount,
-        title = if (isGoogleLoading) "Signing in with Google..." else "Restoring session..."
+        visible = isGoogleLoading || isGuestLoading || isVerifyingSavedAccount,
+        title = when {
+            isGoogleLoading -> "Signing in with Google..."
+            isGuestLoading -> "Starting guest session..."
+            else -> "Restoring session..."
+        }
     )
     }
     }

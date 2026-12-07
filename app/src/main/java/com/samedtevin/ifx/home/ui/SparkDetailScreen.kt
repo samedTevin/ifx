@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -618,16 +619,20 @@ private fun FlowchartTimelineRow(
                     .fillMaxWidth()
                     .height(38.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(accentColor),
+                    .background(accentColor)
+                    .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.5.sp,
+                    fontSize = if (label.length > 7) 13.sp else 15.sp,
                     letterSpacing = (-0.3).sp,
-                    color = IfxBlack
+                    color = IfxBlack,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

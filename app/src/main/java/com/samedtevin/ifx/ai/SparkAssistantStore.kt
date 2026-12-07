@@ -1,8 +1,10 @@
 package com.samedtevin.ifx.ai
 
 import android.content.Context
+import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
+import com.samedtevin.ifx.data.local.IfxDatabaseHelper
 import com.samedtevin.ifx.home.ui.HomeNavTab
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import kotlinx.coroutines.channels.BufferOverflow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 data class PersistedAssistantMessage(
     val id: String,
@@ -34,131 +37,165 @@ data class AssistantConversation(
 )
 
 data class AssistantStoreSnapshot(
+    val ownerKey: String,
     val conversations: List<AssistantConversation>,
     val activeConversationId: String?
 )
 
 /**
- * Lightweight local persistence for Spark Assistant conversations.
- * Survives screen switches, tab changes, app restarts, and logouts; cleared on account deletion.
+ * Per-user SQLite-backed persistence for Spark Assistant conversations.
+ * Every user (Google, Email, or Guest) has strictly isolated rows keyed by `owner_key`
+ * in `ifx_local.db` (`assistant_conversations`) + a replay-1 `SharedFlow` per user
+ * for instant zero-flash chat hydration.
  */
 object SparkAssistantStore {
-    private const val PREFS_NAME = "ifx_spark_assistant_store"
-    private const val KEY_CONVERSATIONS = "conversations_json"
-    private const val KEY_ACTIVE_ID = "active_conversation_id"
+    private val userFlows = ConcurrentHashMap<String, MutableSharedFlow<AssistantStoreSnapshot>>()
 
-    private val _snapshotFlow = MutableSharedFlow<AssistantStoreSnapshot>(
-        replay = 1,
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    val snapshotFlow: SharedFlow<AssistantStoreSnapshot> = _snapshotFlow.asSharedFlow()
+    @Volatile
+    private var dbHelper: IfxDatabaseHelper? = null
 
-    fun ensureLoaded(context: Context): AssistantStoreSnapshot {
-        _snapshotFlow.replayCache.firstOrNull()?.let { return it }
-        val loaded = load(context)
-        _snapshotFlow.tryEmit(loaded)
+    private fun db(context: Context): IfxDatabaseHelper =
+        dbHelper ?: synchronized(this) {
+            dbHelper ?: IfxDatabaseHelper(context.applicationContext).also { dbHelper = it }
+        }
+
+    /**
+     * Resolves a strict, unique storage key per account so Guests never see signed-in chats
+     * and signed-in users never see each other's chats.
+     */
+    fun resolveOwnerKey(isGuest: Boolean, accountEmail: String?): String {
+        val fbUser = FirebaseAuthService.currentUser
+        if (isGuest) {
+            return if (fbUser != null && fbUser.isAnonymous) {
+                "guest_${fbUser.uid}"
+            } else {
+                "guest_local"
+            }
+        }
+        val uid = fbUser?.takeIf { !it.isAnonymous }?.uid
+        if (!uid.isNullOrBlank()) return "user_$uid"
+        val cleanEmail = accountEmail?.trim()?.lowercase().orEmpty()
+        if (cleanEmail.isNotBlank()) return "email_$cleanEmail"
+        return "guest_local"
+    }
+
+    private fun flowFor(ownerKey: String): MutableSharedFlow<AssistantStoreSnapshot> =
+        userFlows.getOrPut(ownerKey) {
+            MutableSharedFlow(
+                replay = 1,
+                extraBufferCapacity = 1,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST
+            )
+        }
+
+    fun snapshotFlow(ownerKey: String): SharedFlow<AssistantStoreSnapshot> =
+        flowFor(ownerKey).asSharedFlow()
+
+    fun ensureLoaded(context: Context, ownerKey: String): AssistantStoreSnapshot {
+        val flow = flowFor(ownerKey)
+        flow.replayCache.firstOrNull()?.let { return it }
+        val loaded = load(context, ownerKey)
+        flow.tryEmit(loaded)
         return loaded
     }
 
-    fun load(context: Context): AssistantStoreSnapshot {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_CONVERSATIONS, null)
-        val activeId = prefs.getString(KEY_ACTIVE_ID, null)
-        if (raw.isNullOrBlank()) {
-            return AssistantStoreSnapshot(emptyList(), null)
+    fun load(context: Context, ownerKey: String): AssistantStoreSnapshot {
+        val rows = runCatching { db(context).getAssistantConversations(ownerKey) }.getOrDefault(emptyList())
+        if (rows.isEmpty()) {
+            return AssistantStoreSnapshot(ownerKey, emptyList(), null)
         }
-        val list = runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val msgsArr = obj.optJSONArray("messages") ?: JSONArray()
-                    val msgs = buildList {
-                        for (j in 0 until msgsArr.length()) {
-                            val m = msgsArr.optJSONObject(j) ?: continue
-                            add(
-                                PersistedAssistantMessage(
-                                    id = m.optString("id"),
-                                    isUser = m.optBoolean("isUser"),
-                                    text = m.optString("text"),
-                                    actionType = m.optString("actionType", "NONE"),
-                                    actionTab = m.optString("actionTab").ifBlank { null },
-                                    actionLabel = m.optString("actionLabel").ifBlank { null },
-                                    actionOpenRunHistory = m.optBoolean("actionOpenRunHistory", false),
-                                    actionThemeMode = m.optString("actionThemeMode").ifBlank { null },
-                                    actionLanguageCode = m.optString("actionLanguageCode").ifBlank { null },
-                                    actionSparkId = m.optString("actionSparkId").ifBlank { null },
-                                    actionIsNewlyCreated = m.optBoolean("actionIsNewlyCreated", false)
-                                )
-                            )
-                        }
-                    }
-                    add(
-                        AssistantConversation(
-                            id = obj.optString("id"),
-                            title = obj.optString("title", "New chat"),
-                            updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis()),
-                            messages = msgs
-                        )
-                    )
-                }
+        var activeId: String? = null
+        val list = rows.map { row ->
+            if (row.isActive && activeId == null) {
+                activeId = row.id
             }
-        }.getOrDefault(emptyList())
-
-        val resolvedActive = activeId?.takeIf { id -> list.any { it.id == id } }
-        return AssistantStoreSnapshot(list, resolvedActive)
-    }
-
-    fun save(context: Context, conversations: List<AssistantConversation>, activeConversationId: String?) {
-        val arr = JSONArray()
-        conversations.take(20).forEach { conv ->
-            val msgsArr = JSONArray()
-            conv.messages.takeLast(60).forEach { m ->
-                msgsArr.put(
-                    JSONObject().apply {
-                        put("id", m.id)
-                        put("isUser", m.isUser)
-                        put("text", m.text)
-                        put("actionType", m.actionType)
-                        m.actionTab?.let { put("actionTab", it) }
-                        m.actionLabel?.let { put("actionLabel", it) }
-                        put("actionOpenRunHistory", m.actionOpenRunHistory)
-                        m.actionThemeMode?.let { put("actionThemeMode", it) }
-                        m.actionLanguageCode?.let { put("actionLanguageCode", it) }
-                        m.actionSparkId?.let { put("actionSparkId", it) }
-                        put("actionIsNewlyCreated", m.actionIsNewlyCreated)
-                    }
-                )
-            }
-            arr.put(
-                JSONObject().apply {
-                    put("id", conv.id)
-                    put("title", conv.title)
-                    put("updatedAtMillis", conv.updatedAtMillis)
-                    put("messages", msgsArr)
-                }
+            val msgs = decodeMessagesJson(row.messagesJson)
+            AssistantConversation(
+                id = row.id,
+                title = row.title,
+                updatedAtMillis = row.updatedAtMillis,
+                messages = msgs
             )
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_CONVERSATIONS, arr.toString())
-            .putString(KEY_ACTIVE_ID, activeConversationId)
-            .apply()
-        _snapshotFlow.tryEmit(
+        val resolvedActive = activeId?.takeIf { id -> list.any { it.id == id } }
+        return AssistantStoreSnapshot(ownerKey, list, resolvedActive)
+    }
+
+    fun save(
+        context: Context,
+        ownerKey: String,
+        conversations: List<AssistantConversation>,
+        activeConversationId: String?
+    ) {
+        val trimmed = conversations.take(20)
+        val rows = trimmed.map { conv ->
+            IfxDatabaseHelper.AssistantConversationRow(
+                id = conv.id,
+                title = conv.title,
+                updatedAtMillis = conv.updatedAtMillis,
+                messagesJson = encodeMessagesJson(conv.messages.takeLast(60)),
+                isActive = conv.id == activeConversationId
+            )
+        }
+        runCatching { db(context).replaceAssistantConversations(ownerKey, rows) }
+        flowFor(ownerKey).tryEmit(
             AssistantStoreSnapshot(
-                conversations = conversations.take(20),
+                ownerKey = ownerKey,
+                conversations = trimmed,
                 activeConversationId = activeConversationId
             )
         )
     }
 
-    fun clearAll(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
-        _snapshotFlow.tryEmit(AssistantStoreSnapshot(emptyList(), null))
+    fun clearForOwner(context: Context, ownerKey: String) {
+        runCatching { db(context).clearAssistantConversations(ownerKey) }
+        flowFor(ownerKey).tryEmit(AssistantStoreSnapshot(ownerKey, emptyList(), null))
+    }
+
+    private fun decodeMessagesJson(raw: String): List<PersistedAssistantMessage> = runCatching {
+        val msgsArr = JSONArray(raw)
+        buildList {
+            for (j in 0 until msgsArr.length()) {
+                val m = msgsArr.optJSONObject(j) ?: continue
+                add(
+                    PersistedAssistantMessage(
+                        id = m.optString("id"),
+                        isUser = m.optBoolean("isUser"),
+                        text = m.optString("text"),
+                        actionType = m.optString("actionType", "NONE"),
+                        actionTab = m.optString("actionTab").ifBlank { null },
+                        actionLabel = m.optString("actionLabel").ifBlank { null },
+                        actionOpenRunHistory = m.optBoolean("actionOpenRunHistory", false),
+                        actionThemeMode = m.optString("actionThemeMode").ifBlank { null },
+                        actionLanguageCode = m.optString("actionLanguageCode").ifBlank { null },
+                        actionSparkId = m.optString("actionSparkId").ifBlank { null },
+                        actionIsNewlyCreated = m.optBoolean("actionIsNewlyCreated", false)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeMessagesJson(messages: List<PersistedAssistantMessage>): String {
+        val msgsArr = JSONArray()
+        messages.forEach { m ->
+            msgsArr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("isUser", m.isUser)
+                    put("text", m.text)
+                    put("actionType", m.actionType)
+                    m.actionTab?.let { put("actionTab", it) }
+                    m.actionLabel?.let { put("actionLabel", it) }
+                    put("actionOpenRunHistory", m.actionOpenRunHistory)
+                    m.actionThemeMode?.let { put("actionThemeMode", it) }
+                    m.actionLanguageCode?.let { put("actionLanguageCode", it) }
+                    m.actionSparkId?.let { put("actionSparkId", it) }
+                    put("actionIsNewlyCreated", m.actionIsNewlyCreated)
+                }
+            )
+        }
+        return msgsArr.toString()
     }
 
     fun encodeAction(action: IfxAssistantAction): PersistedAssistantMessage {

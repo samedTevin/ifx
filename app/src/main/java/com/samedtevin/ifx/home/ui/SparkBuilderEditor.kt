@@ -262,6 +262,9 @@ fun SparkBuilderEditor(
 
     var nodes by remember(spark.id) { mutableStateOf(buildOriginalNodes(spark, spark.params)) }
     var edges by remember(spark.id) { mutableStateOf(buildSequentialEdges(nodes)) }
+    var draftTitle by remember(spark.id, spark.title) { mutableStateOf(spark.title) }
+    var showRenameTitleDialog by remember(spark.id) { mutableStateOf(false) }
+    var renameInput by remember(spark.id) { mutableStateOf(spark.title) }
 
     fun commitNodes(next: List<IfxFlowNode>) {
         nodes = next
@@ -453,7 +456,9 @@ fun SparkBuilderEditor(
                 }
             }.ifEmpty { spark.actions }
         }
+        val cleanSparkTitle = draftTitle.trim().ifBlank { spark.title }
         val updated = spark.copy(
+            title = cleanSparkTitle,
             primaryIcon = triggerNode?.iconKind ?: spark.primaryIcon,
             actionIcon = actionNodes.firstOrNull()?.iconKind ?: spark.actionIcon,
             triggerTitle = triggerNode?.title ?: spark.triggerTitle,
@@ -462,7 +467,6 @@ fun SparkBuilderEditor(
         ).withSyncedSubtitle()
         hasUnsavedChanges = false
         onSaveSpark(updated)
-        Toast.makeText(context, "Saved ${updated.title}", Toast.LENGTH_SHORT).show()
     }
 
     Column(
@@ -528,7 +532,7 @@ fun SparkBuilderEditor(
                             .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = spark.localizedTitle(appLanguage),
+                            text = if (draftTitle != spark.title) draftTitle else spark.localizedTitle(appLanguage),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.5.sp,
@@ -552,6 +556,27 @@ fun SparkBuilderEditor(
                         border = BorderStroke(1.2.dp, if (isDark) Color(0xFF2E3631) else IfxBlack),
                         shape = RoundedCornerShape(16.dp)
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = when (appLanguage) {
+                                        AppLanguage.TURKISH -> "✎  Başlığı düzenle"
+                                        AppLanguage.ARABIC -> "✎  تعديل العنوان"
+                                        else -> "✎  Rename Spark"
+                                    },
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = if (isDark) IfxLime else IfxBlack
+                                )
+                            },
+                            onClick = {
+                                showSparkSwitcher = false
+                                renameInput = draftTitle
+                                showRenameTitleDialog = true
+                            }
+                        )
+                        HorizontalDivider(color = if (isDark) Color(0xFF262D28) else Color(0xFFEAECEF))
                         allSparks.forEach { candidate ->
                             DropdownMenuItem(
                                 text = {
@@ -1158,7 +1183,10 @@ fun SparkBuilderEditor(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -1175,7 +1203,10 @@ fun SparkBuilderEditor(
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = if (isDark) Color.White else IfxBlack
+                                    color = if (isDark) Color.White else IfxBlack,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1198,7 +1229,10 @@ fun SparkBuilderEditor(
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
-                                color = if (isTestingFlow) IfxBlack else if (isDark) Color.White else IfxBlack
+                                color = if (isTestingFlow) IfxBlack else if (isDark) Color.White else IfxBlack,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1294,6 +1328,70 @@ fun SparkBuilderEditor(
     }
 
     // 8. Dry-Run Validation Error Alert Dialog
+    if (showRenameTitleDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameTitleDialog = false },
+            containerColor = if (isDark) Color(0xFF151917) else Color.White,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = when (appLanguage) {
+                        AppLanguage.TURKISH -> "Spark Başlığını Düzenle"
+                        AppLanguage.ARABIC -> "تعديل عنوان Spark"
+                        else -> "Rename Spark"
+                    },
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = if (isDark) Color.White else IfxBlack
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { if (it.length <= 42) renameInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
+                        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+                        focusedTextColor = if (isDark) Color.White else IfxBlack,
+                        unfocusedTextColor = if (isDark) Color.White else IfxBlack,
+                        cursorColor = if (isDark) IfxLime else IfxBlack
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameTitleDialog = false }) {
+                    Text(
+                        text = bStrings.dismiss,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameInput.trim().length >= 2,
+                    onClick = {
+                        draftTitle = renameInput.trim()
+                        hasUnsavedChanges = true
+                        showRenameTitleDialog = false
+                    }
+                ) {
+                    Text(
+                        text = bStrings.save,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isDark) IfxLime else IfxBlack
+                    )
+                }
+            }
+        )
+    }
+
     if (showValidationDialog && validationIssues.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showValidationDialog = false },

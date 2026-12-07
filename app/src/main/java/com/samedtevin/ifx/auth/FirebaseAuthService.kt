@@ -3,16 +3,18 @@ package com.samedtevin.ifx.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
 import com.google.firebase.auth.ActionCodeSettings
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
@@ -80,6 +82,27 @@ object FirebaseAuthService {
     val isUserSignedIn: Boolean
         get() = currentUser != null
 
+    val isAnonymousGuest: Boolean
+        get() = currentUser?.isAnonymous == true
+
+    /**
+     * Signs into Firebase using Anonymous Authentication so Guest Mode users receive a real
+     * Firebase UID that can later be seamlessly linked/upgraded to Google or Email/Password.
+     */
+    suspend fun signInAnonymously(): AuthResult<FirebaseUser> {
+        return try {
+            val existing = currentUser
+            if (existing != null && existing.isAnonymous) {
+                return AuthResult.Success(existing)
+            }
+            val result = auth.signInAnonymously().await()
+            val user = result.user ?: return AuthResult.Error("Guest session could not be initialized.")
+            AuthResult.Success(user)
+        } catch (e: Exception) {
+            AuthResult.Error(getReadableErrorMessage(e), e)
+        }
+    }
+
     suspend fun refreshAndCacheCurrentUserToken(): Pair<String, String>? {
         return try {
             val user = currentUser ?: return null
@@ -105,18 +128,21 @@ object FirebaseAuthService {
                 "25869147313-mf5duccjgtkhn8vs895ontj7q25ri38p.apps.googleusercontent.com"
             }
 
-            val googleIdOption = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(webClientId)
-                .setAutoSelectEnabled(false)
+            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
 
             val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
+                .addCredentialOption(signInWithGoogleOption)
                 .build()
 
             val credentialManager = CredentialManager.create(context)
             val hostActivity = context.findActivity() ?: context
+
+            // Clear any sticky cached credential state so the full Google account picker always appears
+            try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            } catch (_: Exception) {
+            }
 
             val result = credentialManager.getCredential(
                 request = request,
@@ -129,7 +155,17 @@ object FirebaseAuthService {
                 val idToken = googleIdTokenCredential.idToken
 
                 val authCredential = GoogleAuthProvider.getCredential(idToken, null)
-                val authResult = auth.signInWithCredential(authCredential).await()
+                val existingAnon = currentUser?.takeIf { it.isAnonymous }
+                val authResult = if (existingAnon != null) {
+                    try {
+                        existingAnon.linkWithCredential(authCredential).await()
+                    } catch (_: FirebaseAuthUserCollisionException) {
+                        // Google account already exists in Firebase: sign into it directly
+                        auth.signInWithCredential(authCredential).await()
+                    }
+                } else {
+                    auth.signInWithCredential(authCredential).await()
+                }
                 val user = authResult.user ?: return AuthResult.Error("Google sign-in succeeded, but Firebase user is missing.")
 
                 val googleDisplayName = googleIdTokenCredential.displayName
@@ -163,7 +199,13 @@ object FirebaseAuthService {
     suspend fun registerWithEmail(email: String, password: String): AuthResult<FirebaseUser> {
         return try {
             val cleanEmail = email.trim()
-            val result = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val existingAnon = currentUser?.takeIf { it.isAnonymous }
+            val result = if (existingAnon != null) {
+                val emailCred = EmailAuthProvider.getCredential(cleanEmail, password)
+                existingAnon.linkWithCredential(emailCred).await()
+            } else {
+                auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            }
             val user = result.user ?: return AuthResult.Error("Registration succeeded, but user session is missing.")
             lastKnownEmail = cleanEmail
             lastKnownPassword = password
@@ -490,6 +532,13 @@ object FirebaseAuthService {
 
     fun signOut() {
         auth.signOut()
+    }
+
+    suspend fun clearCredentialState(context: Context) {
+        try {
+            CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun deleteCurrentAccount(): AuthResult<Unit> {

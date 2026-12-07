@@ -89,7 +89,6 @@ fun LoginScreen(
     onSignInClick: (String, String) -> Unit = { _, _ -> },
     onForgotPasswordClick: (String) -> Unit = {},
     onGoogleClick: () -> Unit = {},
-    onMicrosoftClick: () -> Unit = {},
     onGuestClick: () -> Unit = {},
     onCreateAccountClick: () -> Unit = {}
 ) {
@@ -529,21 +528,15 @@ fun LoginScreen(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 8. Social Auth Options Row
+        // 8. Social Auth Options Row (Google + Guest)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SocialAuthButton(
                 text = "Google",
                 iconRes = R.drawable.ic_auth_google,
                 onClick = onGoogleClick,
-                modifier = Modifier.weight(1f)
-            )
-            SocialAuthButton(
-                text = "Microsoft",
-                iconRes = R.drawable.ic_auth_microsoft,
-                onClick = onMicrosoftClick,
                 modifier = Modifier.weight(1f)
             )
             SocialAuthButton(

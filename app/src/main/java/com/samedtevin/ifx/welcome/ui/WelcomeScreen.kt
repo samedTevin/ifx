@@ -44,7 +44,6 @@ fun WelcomeScreen(
     initialMode: WelcomeMode = if (savedAccount != null) WelcomeMode.SAVED_ACCOUNT else WelcomeMode.NEW_DEVICE,
     onEmailPasswordClick: () -> Unit = {},
     onGoogleClick: () -> Unit = {},
-    onMicrosoftClick: () -> Unit = {},
     onGuestClick: () -> Unit = {},
     onContinueAsAccount: (SavedAccountInfo?) -> Unit = {},
     onSignInClick: () -> Unit = {},
@@ -69,7 +68,6 @@ fun WelcomeScreen(
                     WelcomeNewDeviceContent(
                         onEmailClick = onEmailPasswordClick,
                         onGoogleClick = onGoogleClick,
-                        onMicrosoftClick = onMicrosoftClick,
                         onGuestClick = onGuestClick,
                         onSignInClick = onSignInClick
                     )
@@ -78,8 +76,8 @@ fun WelcomeScreen(
                     WelcomeSavedAccountContent(
                         account = savedAccount,
                         onContinueAsAccount = { onContinueAsAccount(savedAccount) },
-                        onEmailClick = onEmailPasswordClick,
-                        onMicrosoftClick = onMicrosoftClick,
+                        onEmailClick = onSignInClick,
+                        onGoogleClick = onGoogleClick,
                         onGuestClick = onGuestClick,
                         onUseDifferentAccountClick = {
                             currentMode = WelcomeMode.NEW_DEVICE
@@ -103,7 +101,6 @@ fun WelcomeNewDeviceContent(
     initialSelectedOption: AuthOptionType? = AuthOptionType.EMAIL,
     onEmailClick: () -> Unit = {},
     onGoogleClick: () -> Unit = {},
-    onMicrosoftClick: () -> Unit = {},
     onGuestClick: () -> Unit = {},
     onSignInClick: () -> Unit = {}
 ) {
@@ -162,19 +159,6 @@ fun WelcomeNewDeviceContent(
                 }
             )
 
-            // Option: Continue with Microsoft
-            AuthOptionCard(
-                title = strings.continueWithMicrosoft,
-                subtitle = strings.syncsOutlookSub,
-                iconRes = R.drawable.ic_auth_microsoft,
-                isSelected = selectedOption == AuthOptionType.MICROSOFT,
-                iconSize = 20.dp,
-                onClick = {
-                    selectedOption = AuthOptionType.MICROSOFT
-                    onMicrosoftClick()
-                }
-            )
-
             // Option: Continue as guest
             AuthOptionCard(
                 title = strings.continueAsGuest,
@@ -215,7 +199,7 @@ fun WelcomeSavedAccountContent(
     initialSelectedOption: AuthOptionType? = null,
     onContinueAsAccount: () -> Unit = {},
     onEmailClick: () -> Unit = {},
-    onMicrosoftClick: () -> Unit = {},
+    onGoogleClick: () -> Unit = {},
     onGuestClick: () -> Unit = {},
     onUseDifferentAccountClick: () -> Unit = {}
 ) {
@@ -272,16 +256,16 @@ fun WelcomeSavedAccountContent(
                 }
             )
 
-            // Option: Continue with Microsoft (highlights on click)
+            // Option: Continue with Google (highlights on click)
             AuthOptionCard(
-                title = strings.continueWithMicrosoft,
-                subtitle = strings.syncsOutlookSub,
-                iconRes = R.drawable.ic_auth_microsoft,
-                isSelected = selectedOption == AuthOptionType.MICROSOFT,
-                iconSize = 20.dp,
+                title = strings.continueWithGoogle,
+                subtitle = strings.syncsGmailSub,
+                iconRes = R.drawable.ic_auth_google,
+                isSelected = selectedOption == AuthOptionType.GOOGLE,
+                iconSize = 22.dp,
                 onClick = {
-                    selectedOption = AuthOptionType.MICROSOFT
-                    onMicrosoftClick()
+                    selectedOption = AuthOptionType.GOOGLE
+                    onGoogleClick()
                 }
             )
 

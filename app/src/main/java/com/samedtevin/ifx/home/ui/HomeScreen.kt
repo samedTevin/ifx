@@ -137,6 +137,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -653,6 +654,7 @@ fun HomeScreen(
     onLogoutClick: () -> Unit = {},
     onSwitchAccountClick: () -> Unit = {},
     onSignInClick: () -> Unit = {},
+    onGoogleSignInClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -690,6 +692,23 @@ fun HomeScreen(
     var showAiCreatorSheet by rememberSaveable { mutableStateOf(false) }
     var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
     var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
+    var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
+    var inAppNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    LaunchedEffect(inAppNotice) {
+        if (inAppNotice != null) {
+            delay(3200L)
+            inAppNotice = null
+        }
+    }
+
+    fun openAiCreatorOrPromptGuest() {
+        if (isGuest) {
+            guestUpgradeFeature = GuestLockedFeature.CREATE_AI_SPARK
+        } else {
+            showAiCreatorSheet = true
+        }
+    }
 
     // Guided App Tour state (shown once to newcomers; skipped/completed persisted in DataStore)
     var showTourInviteDialog by rememberSaveable { mutableStateOf(false) }
@@ -775,7 +794,7 @@ fun HomeScreen(
             if (account != null) {
                 onAccountUpdated(account.copy(photoUri = uriStr))
             }
-            Toast.makeText(context, "Profile photo updated!", Toast.LENGTH_SHORT).show()
+            inAppNotice = "Profile" to "Profile photo updated"
         }
     }
 
@@ -790,13 +809,25 @@ fun HomeScreen(
     fun toggleSparkEnabled(sparkId: String, targetEnabled: Boolean) {
         val current = sparks.firstOrNull { it.id == sparkId } ?: return
         if (current.enabled == targetEnabled) return
+        if (isGuest && targetEnabled) {
+            val isEmailSpark = sparkId in setOf("deadline_email", "receipt_tracker", "bill_due_alert") ||
+                current.topic == SparkTopic.EMAIL
+            if (isEmailSpark) {
+                guestUpgradeFeature = GuestLockedFeature.EMAIL_SPARK
+                return
+            }
+            if (sparks.count { it.enabled } >= 2) {
+                guestUpgradeFeature = GuestLockedFeature.ACTIVE_SPARK_LIMIT
+                return
+            }
+        }
         val updated = current.copy(enabled = targetEnabled)
         coroutineScope.launch {
             localRepo.upsertSpark(updated)
         }
         val nextSchedule = IfxSparkScheduler.syncSparkSchedule(context, updated)
         if (targetEnabled && nextSchedule != null) {
-            Toast.makeText(context, "Scheduled next run: $nextSchedule", Toast.LENGTH_SHORT).show()
+            inAppNotice = updated.title to "Scheduled: $nextSchedule"
         }
     }
 
@@ -980,10 +1011,19 @@ fun HomeScreen(
     val useDarkGridCanvas = isDarkTheme
 
     if (showAssistantScreen) {
+        val assistantOwnerKey = remember(isGuest, account?.email, com.samedtevin.ifx.auth.FirebaseAuthService.currentUser?.uid) {
+            com.samedtevin.ifx.ai.SparkAssistantStore.resolveOwnerKey(isGuest, account?.email)
+        }
         SparkAssistantScreen(
+            ownerKey = assistantOwnerKey,
             userName = customDisplayName,
             sparks = sparks,
             runHistory = persistedRunHistory,
+            isGuest = isGuest,
+            onGuestLimitReached = {
+                showAssistantScreen = false
+                guestUpgradeFeature = GuestLockedFeature.AI_ASSISTANT_LIMIT
+            },
             onBack = { showAssistantScreen = false },
             onNavigateTab = { targetTab ->
                 showAssistantScreen = false
@@ -999,7 +1039,11 @@ fun HomeScreen(
             },
             onOpenNewSparkCreator = {
                 showAssistantScreen = false
-                showAiCreatorSheet = true
+                if (isGuest) {
+                    guestUpgradeFeature = GuestLockedFeature.CREATE_AI_SPARK
+                } else {
+                    showAiCreatorSheet = true
+                }
             },
             onToggleSparkEnabled = { sparkId, enabled ->
                 toggleSparkEnabled(sparkId, enabled)
@@ -1071,7 +1115,7 @@ fun HomeScreen(
                             editingSparkId = chosen.id
                             selectedSparkId = chosen.id
                         },
-                        onCreateWithAiClick = { showAiCreatorSheet = true },
+                        onCreateWithAiClick = { openAiCreatorOrPromptGuest() },
                         onSaveSpark = { updated ->
                             val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
                             val toSave = if (hasTimeSchedule && !updated.enabled) {
@@ -1297,7 +1341,7 @@ fun HomeScreen(
                                             HomeEmptyStateSection(
                                                 strings = strings,
                                                 appLanguage = appLanguage,
-                                                onHeroCreateClick = { showAiCreatorSheet = true },
+                                                onHeroCreateClick = { openAiCreatorOrPromptGuest() },
                                                 onPresetChipClick = { presetId, presetTitle ->
                                                     activateSpecializedState(preferredSparkId = presetId)
                                                     Toast.makeText(
@@ -1350,7 +1394,7 @@ fun HomeScreen(
                                                     toggleSparkEnabled(toggledSpark.id, isEnabled)
                                                 },
                                                 onCreateCustomSparkClick = {
-                                                    showAiCreatorSheet = true
+                                                    openAiCreatorOrPromptGuest()
                                                 }
                                             )
                                         }
@@ -1366,6 +1410,10 @@ fun HomeScreen(
                                         editingSparkId = chosen.id
                                     },
                                     onSaveSpark = { updated ->
+                                        if (isGuest) {
+                                            guestUpgradeFeature = GuestLockedFeature.BUILDER_SAVE
+                                            return@BuilderTabSection
+                                        }
                                         val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
                                         val toSave = if (hasTimeSchedule && !updated.enabled) {
                                             updated.copy(enabled = true)
@@ -1421,7 +1469,7 @@ fun HomeScreen(
                                         coroutineScope.launch {
                                             localRepo.saveNote(entry)
                                         }
-                                        Toast.makeText(context, "Saved offline to Notebook", Toast.LENGTH_SHORT).show()
+                                        inAppNotice = entry.title to "Saved to Notebook"
                                     },
                                     onTogglePin = { noteId ->
                                         coroutineScope.launch {
@@ -1432,7 +1480,7 @@ fun HomeScreen(
                                         coroutineScope.launch {
                                             localRepo.deleteNote(noteId)
                                         }
-                                        Toast.makeText(context, "Note deleted", Toast.LENGTH_SHORT).show()
+                                        inAppNotice = "Notebook" to "Note deleted"
                                     }
                                 )
                             }
@@ -1458,7 +1506,13 @@ fun HomeScreen(
                                     onLanguageSelected = { chosenLang ->
                                         setAppLanguage(chosenLang)
                                     },
-                                    onEditProfileClick = { showProfileSheet = true },
+                                    onEditProfileClick = {
+                                        if (isGuest) {
+                                            guestUpgradeFeature = GuestLockedFeature.PROFILE_CUSTOMIZE
+                                        } else {
+                                            showProfileSheet = true
+                                        }
+                                    },
                                     onToggleEmptyState = { targetEmpty ->
                                         updateEmptyState(targetEmpty)
                                     },
@@ -1477,7 +1531,7 @@ fun HomeScreen(
                                         selectedSparkId = "deadline_email"
                                         geminiSuggestionAdded = false
                                         updateEmptyState(false)
-                                        Toast.makeText(context, "Default Sparks restored", Toast.LENGTH_SHORT).show()
+                                        inAppNotice = "Sparks" to "Default Sparks restored"
                                     },
                                     onNavigateToHome = { selectedTab = HomeNavTab.HOME },
                                     onNavigateToNotebook = { selectedTab = HomeNavTab.NOTEBOOK },
@@ -1489,7 +1543,7 @@ fun HomeScreen(
                                         coroutineScope.launch {
                                             localRepo.clearRunHistory()
                                         }
-                                        Toast.makeText(context, "Run history cleared", Toast.LENGTH_SHORT).show()
+                                        inAppNotice = "Run history" to "History cleared"
                                     },
                                     onSwitchAccountClick = onSwitchAccountClick,
                                     onLogoutClick = onLogoutClick,
@@ -1520,7 +1574,9 @@ fun HomeScreen(
                             .align(Alignment.BottomEnd)
                             .padding(end = 22.dp, bottom = 18.dp),
                         onClick = {
-                            if (isEmptyState) {
+                            if (isGuest) {
+                                guestUpgradeFeature = GuestLockedFeature.CREATE_AI_SPARK
+                            } else if (isEmptyState) {
                                 activateSpecializedState(preferredSparkId = "deadline_email")
                             } else {
                                 showAiCreatorSheet = true
@@ -1560,7 +1616,6 @@ fun HomeScreen(
                                 coroutineScope.launch {
                                     UserPreferencesDataStore.setAppTourCompleted(context, true)
                                 }
-                                Toast.makeText(context, "Tour complete! You're ready to automate.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         onSkip = {
@@ -1570,7 +1625,6 @@ fun HomeScreen(
                             coroutineScope.launch {
                                 UserPreferencesDataStore.setAppTourSkipped(context, true)
                             }
-                            Toast.makeText(context, "Tour skipped. You can replay it anytime from Profile.", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
@@ -1588,13 +1642,79 @@ fun HomeScreen(
                 }
             )
         }
+
+        // Sleek In-App IFX Notification Banner (replaces generic AI Toasts)
+        inAppNotice?.let { (noticeTitle, noticeBody) ->
+            Surface(
+                onClick = { inAppNotice = null },
+                shape = RoundedCornerShape(20.dp),
+                color = IfxBlack,
+                border = BorderStroke(1.2.dp, if (useDarkGridCanvas) IfxLime.copy(alpha = 0.45f) else IfxBlack),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(IfxLime),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✓", fontWeight = FontWeight.Black, fontSize = 14.sp, color = IfxBlack)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = noticeTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = noticeBody,
+                            fontFamily = Inter,
+                            fontSize = 12.sp,
+                            color = Color(0xFFB5BDC4),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // AI Spark Creator Sheet (describe what you want -> Gemini drafts workflow in ~1s -> opens in Builder)
+    guestUpgradeFeature?.let { lockedFeature ->
+        GuestUpgradeSheet(
+            feature = lockedFeature,
+            onDismiss = { guestUpgradeFeature = null },
+            onContinueWithGoogle = onGoogleSignInClick,
+            onSignInWithEmail = onSignInClick
+        )
+    }
+
     if (showAiCreatorSheet) {
+        val activeBuilderSpark = if (selectedTab == HomeNavTab.BUILDER) {
+            editingSparkId?.let { id -> sparks.firstOrNull { it.id == id } }
+        } else {
+            null
+        }
         AiSparkCreatorSheet(
+            currentSpark = activeBuilderSpark,
             onDismiss = { showAiCreatorSheet = false },
-            onSparkGenerated = { generated ->
+            onSparkGenerated = { generated, reply ->
                 coroutineScope.launch {
                     localRepo.upsertSpark(generated)
                 }
@@ -1608,13 +1728,56 @@ fun HomeScreen(
                     SparkNotificationItem(
                         id = "notif_ai_${System.currentTimeMillis()}",
                         sparkTitle = generated.title,
-                        message = "Created with AI and opened in Builder.",
+                        message = reply,
                         timestamp = "Just now",
                         isRead = false,
                         iconKind = generated.primaryIcon
                     )
                 ) + notifications
-                Toast.makeText(context, "Created \"${generated.title}\" in Builder", Toast.LENGTH_SHORT).show()
+                inAppNotice = generated.title to reply
+            },
+            onSparkUpdated = { updated, reply ->
+                coroutineScope.launch {
+                    localRepo.upsertSpark(updated)
+                }
+                IfxSparkScheduler.syncSparkSchedule(context, updated)
+                selectedSparkId = updated.id
+                editingSparkId = updated.id
+                showAiCreatorSheet = false
+                notifications = listOf(
+                    SparkNotificationItem(
+                        id = "notif_ai_upd_${System.currentTimeMillis()}",
+                        sparkTitle = updated.title,
+                        message = reply,
+                        timestamp = "Just now",
+                        isRead = false,
+                        iconKind = updated.primaryIcon
+                    )
+                ) + notifications
+                inAppNotice = updated.title to reply
+            },
+            onSparkDeleted = { sparkId, sparkTitle, reply ->
+                IfxSparkScheduler.cancelSparkAlarm(context, sparkId)
+                coroutineScope.launch {
+                    localRepo.deleteSpark(sparkId)
+                }
+                editingSparkId = null
+                if (selectedSparkId == sparkId) {
+                    selectedSparkId = sparks.firstOrNull { it.id != sparkId }?.id
+                }
+                showAiCreatorSheet = false
+                selectedTab = HomeNavTab.HOME
+                notifications = listOf(
+                    SparkNotificationItem(
+                        id = "notif_ai_del_${System.currentTimeMillis()}",
+                        sparkTitle = sparkTitle,
+                        message = reply,
+                        timestamp = "Just now",
+                        isRead = false,
+                        iconKind = SparkIconKind.BELL_ALERT
+                    )
+                ) + notifications
+                inAppNotice = sparkTitle to reply
             }
         )
     }
@@ -1689,7 +1852,6 @@ fun HomeScreen(
                 if (account != null) {
                     onAccountUpdated(account.copy(photoUri = null))
                 }
-                Toast.makeText(context, "Using initials placeholder ($currentInitials)", Toast.LENGTH_SHORT).show()
             },
             onUpdateDisplayName = { newName ->
                 val clean = newName.trim()
@@ -1766,7 +1928,7 @@ fun HomeScreen(
                 selectedSparkId = newId
                 updateEmptyState(false)
                 showSparkBuilderSheet = false
-                Toast.makeText(context, "Added \"$title\"", Toast.LENGTH_SHORT).show()
+                inAppNotice = title to "Added to your Sparks"
             },
             onResetToEmptyState = {
                 updateEmptyState(true)
@@ -3013,7 +3175,10 @@ private fun NewSparkFab(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 15.5.sp,
                 letterSpacing = (-0.2).sp,
-                color = IfxBlack
+                color = IfxBlack,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -3080,9 +3245,10 @@ private fun IfxBottomNavigationBar(
                         text = localizedTabLabel,
                         fontFamily = Inter,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = if (isSelected) Color.White else Color(0xFF9CA3AF),
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

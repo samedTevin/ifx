@@ -5,6 +5,10 @@ import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.home.ui.HomeNavTab
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,6 +46,20 @@ object SparkAssistantStore {
     private const val PREFS_NAME = "ifx_spark_assistant_store"
     private const val KEY_CONVERSATIONS = "conversations_json"
     private const val KEY_ACTIVE_ID = "active_conversation_id"
+
+    private val _snapshotFlow = MutableSharedFlow<AssistantStoreSnapshot>(
+        replay = 1,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val snapshotFlow: SharedFlow<AssistantStoreSnapshot> = _snapshotFlow.asSharedFlow()
+
+    fun ensureLoaded(context: Context): AssistantStoreSnapshot {
+        _snapshotFlow.replayCache.firstOrNull()?.let { return it }
+        val loaded = load(context)
+        _snapshotFlow.tryEmit(loaded)
+        return loaded
+    }
 
     fun load(context: Context): AssistantStoreSnapshot {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -127,6 +145,12 @@ object SparkAssistantStore {
             .putString(KEY_CONVERSATIONS, arr.toString())
             .putString(KEY_ACTIVE_ID, activeConversationId)
             .apply()
+        _snapshotFlow.tryEmit(
+            AssistantStoreSnapshot(
+                conversations = conversations.take(20),
+                activeConversationId = activeConversationId
+            )
+        )
     }
 
     fun clearAll(context: Context) {
@@ -134,6 +158,7 @@ object SparkAssistantStore {
             .edit()
             .clear()
             .apply()
+        _snapshotFlow.tryEmit(AssistantStoreSnapshot(emptyList(), null))
     }
 
     fun encodeAction(action: IfxAssistantAction): PersistedAssistantMessage {

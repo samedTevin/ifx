@@ -313,25 +313,44 @@ fun IfxFloatingAiOverlay(
     var initialized by remember { mutableStateOf(false) }
     var posX by remember { mutableFloatStateOf(0f) }
     var posY by remember { mutableFloatStateOf(0f) }
+    val tooltipVariants = remember(appLanguage) {
+        when (appLanguage) {
+            AppLanguage.TURKISH -> listOf(
+                "Yardım mı lazım? " to "ifx AI'a sor.",
+                "Rutin mi kuracaksın? " to "Spark oluştur.",
+                "Karanlık mod mu? " to "Söyle yeter.",
+                "Son çalışmalara bak? " to "ifx AI'a sor.",
+                "Dil mi değiştireceksin? " to "Hemen yapayım."
+            )
+            AppLanguage.ARABIC -> listOf(
+                "تحتاج مساعدة؟ " to "اسأل ifx AI.",
+                "تريد أتمتة روتين؟ " to "أنشئ Spark.",
+                "تبديل الوضع الداكن؟ " to "اطلب فقط.",
+                "مراجعة آخر التشغيلات؟ " to "اسأل ifx AI.",
+                "تغيير اللغة؟ " to "أخبرني فقط."
+            )
+            else -> listOf(
+                "Need a hand? " to "Ask ifx AI.",
+                "Automate a routine? " to "Draft a Spark.",
+                "Want Dark Mode? " to "Just ask.",
+                "Check recent runs? " to "Ask ifx AI.",
+                "Switch language? " to "Say the word."
+            )
+        }
+    }
+    var tooltipIndex by remember { mutableStateOf((tooltipVariants.indices).random()) }
     var showTooltip by rememberSaveable { mutableStateOf(true) }
 
-    LaunchedEffect(showTooltip) {
+    LaunchedEffect(showTooltip, tooltipVariants) {
         if (showTooltip) {
-            delay(6500L)
+            delay(3600L)
+            tooltipIndex = (tooltipIndex + 1) % tooltipVariants.size
+            delay(3600L)
             showTooltip = false
         }
     }
 
-    val tooltipPrefix = when (appLanguage) {
-        AppLanguage.TURKISH -> "Yardım mı lazım? "
-        AppLanguage.ARABIC -> "تحتاج مساعدة؟ "
-        else -> "Need a hand? "
-    }
-    val tooltipAccent = when (appLanguage) {
-        AppLanguage.TURKISH -> "ifx AI'a sor."
-        AppLanguage.ARABIC -> "اسأل ifx AI."
-        else -> "Ask ifx AI."
-    }
+    val (tooltipPrefix, tooltipAccent) = tooltipVariants[tooltipIndex % tooltipVariants.size]
     val dragHint = when (appLanguage) {
         AppLanguage.TURKISH -> "Sabitlemek için kenara sürükle"
         AppLanguage.ARABIC -> "اسحب إلى الحافة للتثبيت"

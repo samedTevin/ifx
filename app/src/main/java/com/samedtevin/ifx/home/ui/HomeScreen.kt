@@ -698,6 +698,7 @@ fun HomeScreen(
     var showSparkBuilderSheet by rememberSaveable { mutableStateOf(false) }
     var showAiCreatorSheet by rememberSaveable { mutableStateOf(false) }
     var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
+    var showConnectedAppsScreen by rememberSaveable { mutableStateOf(false) }
     var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
     var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
     var inAppNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -1135,6 +1136,22 @@ fun HomeScreen(
         null
     }
     val useDarkGridCanvas = isDarkTheme
+
+    if (showConnectedAppsScreen) {
+        ConnectedAppsScreen(
+            isGmailConnected = isGmailConnected,
+            connectedEmail = account?.email,
+            onBack = { showConnectedAppsScreen = false },
+            onConnectOrManageGmail = { connectGmailAndOptionallyRun(null) },
+            onDisconnectGmail = {
+                GmailAuthManager.setConnected(context, false)
+                isGmailConnected = false
+                inAppNotice = "Gmail" to "Disconnected"
+            },
+            modifier = modifier
+        )
+        return
+    }
 
     if (showAssistantScreen) {
         val assistantOwnerKey = remember(isGuest, account?.email, com.samedtevin.ifx.auth.FirebaseAuthService.currentUser?.uid) {
@@ -1625,6 +1642,7 @@ fun HomeScreen(
                                     appLanguage = appLanguage,
                                     isGmailConnected = isGmailConnected,
                                     onConnectGmailClick = { connectGmailAndOptionallyRun(null) },
+                                    onOpenConnectedApps = { showConnectedAppsScreen = true },
                                     sparks = sparks,
                                     notesCount = persistedNotes.size,
                                     runHistory = persistedRunHistory,

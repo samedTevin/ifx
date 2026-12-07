@@ -135,6 +135,7 @@ fun ProfileTabSection(
     appLanguage: AppLanguage,
     isGmailConnected: Boolean = false,
     onConnectGmailClick: () -> Unit = {},
+    onOpenConnectedApps: () -> Unit = {},
     sparks: List<SparkRoutineItem>,
     notesCount: Int,
     runHistory: List<RunHistoryEntry>,
@@ -518,25 +519,88 @@ fun ProfileTabSection(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    HorizontalDivider(color = if (isDarkTheme) Color(0xFF282E2A) else Color(0xFFEAECEF))
+                        // CONNECTED APPS Section (Screen 1: Gmail Inbox + More triggers -> Manage >)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when (appLanguage) {
+                                        AppLanguage.TURKISH -> "BAĞLI UYGULAMALAR"
+                                        AppLanguage.ARABIC -> "التطبيقات المتصلة"
+                                        else -> "CONNECTED APPS"
+                                    },
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.5.sp,
+                                    letterSpacing = 1.2.sp,
+                                    color = sectionHeaderColor
+                                )
+                                Text(
+                                    text = when (appLanguage) {
+                                        AppLanguage.TURKISH -> "Yönet ›"
+                                        AppLanguage.ARABIC -> "إدارة ‹"
+                                        else -> "Manage ›"
+                                    },
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    color = primaryTextColor,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onOpenConnectedApps)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
 
-                                    // Row 3: Gmail Inbox Connection (for Email Sparks)
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = if (isDarkTheme) Color(0xFF151917) else Color.White,
+                                border = BorderStroke(1.2.dp, cardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val cardFill = if (isDarkTheme) Color(0xFF151917) else Color.White
+                                val softGreyCircle = if (isDarkTheme) Color(0xFF202622) else Color(0xFFEEF1E8)
+                                val greyTint = if (isDarkTheme) Color(0xFFA8B0A6) else Color(0xFF4B5543)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    // Row 1: Gmail Inbox
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable(onClick = onConnectGmailClick)
                                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(IfxBlack),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            GmailMGlyph(tint = IfxLime, modifier = Modifier.size(20.dp))
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Gmail Inbox",
                                                 fontFamily = Inter,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 15.sp,
-                                                color = primaryTextColor
+                                                color = primaryTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = when (appLanguage) {
@@ -546,31 +610,23 @@ fun ProfileTabSection(
                                                 },
                                                 fontFamily = Inter,
                                                 fontSize = 12.sp,
-                                                color = secondaryTextColor
+                                                lineHeight = 16.sp,
+                                                color = secondaryTextColor,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Box(
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .background(
-                                                    if (isGmailConnected) IfxLime
-                                                    else if (isDarkTheme) Color(0xFF232925) else Color(0xFFECEFE8)
-                                                )
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                .background(if (isGmailConnected) IfxLime else softGreyCircle)
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
                                         ) {
                                             Text(
                                                 text = if (isGmailConnected) {
-                                                    when (appLanguage) {
-                                                        AppLanguage.TURKISH -> "Bağlı ✓"
-                                                        AppLanguage.ARABIC -> "متصل ✓"
-                                                        else -> "Connected ✓"
-                                                    }
+                                                    if (appLanguage == AppLanguage.TURKISH) "Bağlı ✓" else "Connected ✓"
                                                 } else {
-                                                    when (appLanguage) {
-                                                        AppLanguage.TURKISH -> "Bağla →"
-                                                        AppLanguage.ARABIC -> "ربط ←"
-                                                        else -> "Connect →"
-                                                    }
+                                                    if (appLanguage == AppLanguage.TURKISH) "Bağla" else "Connect"
                                                 },
                                                 fontFamily = Inter,
                                                 fontWeight = FontWeight.ExtraBold,
@@ -580,6 +636,65 @@ fun ProfileTabSection(
                                                 softWrap = false
                                             )
                                         }
+                                    }
+
+                                    HorizontalDivider(color = if (isDarkTheme) Color(0xFF282E2A) else Color(0xFFEAECEF))
+
+                                    // Row 2: More triggers (3 overlapping grey circles: WhatsApp, Telegram, Instagram)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(onClick = onOpenConnectedApps)
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+                                            listOf(
+                                                ComingSoonIntegration.WHATSAPP,
+                                                ComingSoonIntegration.TELEGRAM,
+                                                ComingSoonIntegration.INSTAGRAM
+                                            ).forEach { brand ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(softGreyCircle)
+                                                        .border(1.5.dp, cardFill, CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    ComingSoonBrandGlyph(
+                                                        app = brand,
+                                                        tint = greyTint,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (appLanguage == AppLanguage.TURKISH) "Daha fazla tetikleyici" else "More triggers",
+                                                fontFamily = Inter,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 15.sp,
+                                                color = primaryTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (appLanguage == AppLanguage.TURKISH) "Mesajlaşma, sağlık" else "Messaging, health",
+                                                fontFamily = Inter,
+                                                fontSize = 12.sp,
+                                                color = secondaryTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        SoonLockPill(
+                                            label = if (appLanguage == AppLanguage.TURKISH) "Yakında" else "Soon",
+                                            bg = softGreyCircle,
+                                            fg = secondaryTextColor
+                                        )
                                     }
                                 }
                             }

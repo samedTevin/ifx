@@ -52,6 +52,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 spark_code TEXT NOT NULL,
                 params_json TEXT NOT NULL,
                 custom_color_hex TEXT,
+                is_favorite INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL
             )
             """.trimIndent()
@@ -142,6 +143,11 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_assistant_owner_updated ON $TABLE_ASSISTANT_CONVERSATIONS(owner_key, updated_at DESC)")
+            }
+        }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_SPARKS ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -261,6 +267,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
         put("spark_code", sparkCode)
         put("params_json", LocalJsonCodec.encodeParams(params))
         put("custom_color_hex", customColorHex)
+        put("is_favorite", if (isFavorite) 1 else 0)
         put("updated_at", System.currentTimeMillis())
     }
 
@@ -290,7 +297,8 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
             actionTemplates = LocalJsonCodec.decodeStringList(getString(getColumnIndexOrThrow("action_templates_json"))),
             sparkCode = getString(getColumnIndexOrThrow("spark_code")),
             params = LocalJsonCodec.decodeParams(getString(getColumnIndexOrThrow("params_json"))),
-            customColorHex = getColumnIndex("custom_color_hex").takeIf { it >= 0 && !isNull(it) }?.let { getString(it) }
+            customColorHex = getColumnIndex("custom_color_hex").takeIf { it >= 0 && !isNull(it) }?.let { getString(it) },
+            isFavorite = getColumnIndex("is_favorite").takeIf { it >= 0 && !isNull(it) }?.let { getInt(it) == 1 } ?: false
         )
     }
 
@@ -568,7 +576,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "ifx_local.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
 
         private const val TABLE_SPARKS = "sparks"
         private const val TABLE_NOTEBOOK = "notebook_entries"

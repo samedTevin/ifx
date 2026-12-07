@@ -30,10 +30,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -59,6 +61,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +73,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -194,7 +198,8 @@ data class SparkRoutineItem(
     val actionTemplates: List<String> = emptyList(),
     val sparkCode: String = "IFX-1042",
     val params: List<SparkEditableParam> = emptyList(),
-    val customColorHex: String? = null
+    val customColorHex: String? = null,
+    val isFavorite: Boolean = false
 ) : Serializable {
 
     private fun interpolate(template: String): String {
@@ -251,6 +256,7 @@ enum class SparkCategory(
     val iconKind: SparkIconKind
 ) {
     ALL("All", "Browse all official and custom Sparks", SparkIconKind.BELL_ALERT),
+    FAVORITES("Favorites", "Your starred Sparks for quick access", SparkIconKind.GEMINI_AGENT),
     RECOMMENDED("Recommended", "Picked to automate your daily essentials", SparkIconKind.GEMINI_AGENT),
     MOST_POPULAR("Most Popular", "Most connected Sparks across IFX", SparkIconKind.WEEKLY_CHART),
     HEALTHY("Healthy", "Suggested for better rest, habits, and focus", SparkIconKind.HABIT_ROUTINE),
@@ -278,6 +284,7 @@ private fun filterSparksByCategory(
     }
     SparkCategory.FINANCE -> sparks.filter { it.topic == SparkTopic.FINANCE }
     SparkCategory.MY_SPARKS -> sparks.filter { !it.isOfficial }
+    SparkCategory.FAVORITES -> sparks.filter { it.isFavorite }
     SparkCategory.ALL -> sparks
 }
 
@@ -702,6 +709,7 @@ fun HomeScreen(
     var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
     var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
     var inAppNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var undoBanner by remember { mutableStateOf<IfxUndoBannerState?>(null) }
 
     LaunchedEffect(inAppNotice) {
         if (inAppNotice != null) {
@@ -1536,6 +1544,64 @@ fun HomeScreen(
                                                 onSparkToggle = { toggledSpark, isEnabled ->
                                                     toggleSparkEnabled(toggledSpark.id, isEnabled)
                                                 },
+                                                onSparkFavoriteToggle = { target ->
+                                                    val updated = target.copy(isFavorite = !target.isFavorite)
+                                                    coroutineScope.launch {
+                                                        localRepo.upsertSpark(updated)
+                                                    }
+                                                    undoBanner = IfxUndoBannerState(
+                                                        message = if (updated.isFavorite) "Added to Favorites" else "Removed from Favorites",
+                                                        onUndo = {
+                                                            coroutineScope.launch {
+                                                                localRepo.upsertSpark(target)
+                                                            }
+                                                        }
+                                                    )
+                                                },
+                                                onSparkEdit = { target ->
+                                                    editingSparkId = target.id
+                                                    selectedTab = HomeNavTab.BUILDER
+                                                },
+                                                onSparkDuplicate = { target ->
+                                                    val copy = target.copy(
+                                                        id = "spark_${System.currentTimeMillis()}",
+                                                        title = "${target.localizedTitle(appLanguage)} (Copy)",
+                                                        isOfficial = false,
+                                                        enabled = false,
+                                                        runsToday = 0,
+                                                        totalRunsCount = 0,
+                                                        isFavorite = false
+                                                    )
+                                                    coroutineScope.launch {
+                                                        localRepo.upsertSpark(copy)
+                                                    }
+                                                    inAppNotice = copy.title to "Duplicated"
+                                                },
+                                                onSparkDelete = { target ->
+                                                    val remaining = sparks.filterNot { it.id == target.id }
+                                                    IfxSparkScheduler.cancelSparkAlarm(context, target.id)
+                                                    coroutineScope.launch {
+                                                        localRepo.deleteSpark(target.id)
+                                                    }
+                                                    if (selectedSparkId == target.id) {
+                                                        selectedSparkId = remaining.firstOrNull()?.id
+                                                    }
+                                                    if (remaining.isEmpty()) {
+                                                        updateEmptyState(true)
+                                                    }
+                                                    undoBanner = IfxUndoBannerState(
+                                                        message = "${target.localizedTitle(appLanguage)} deleted",
+                                                        onUndo = {
+                                                            coroutineScope.launch {
+                                                                localRepo.upsertSpark(target)
+                                                            }
+                                                            IfxSparkScheduler.syncSparkSchedule(context, target)
+                                                            if (isEmptyState) {
+                                                                updateEmptyState(false)
+                                                            }
+                                                        }
+                                                    )
+                                                },
                                                 onCreateCustomSparkClick = {
                                                     openAiCreatorOrPromptGuest()
                                                 }
@@ -1615,15 +1681,35 @@ fun HomeScreen(
                                         inAppNotice = entry.title to "Saved to Notebook"
                                     },
                                     onTogglePin = { noteId ->
+                                        val existing = persistedNotes.firstOrNull { it.id == noteId }
+                                        val willPin = existing?.isPinned != true
                                         coroutineScope.launch {
                                             localRepo.togglePinNote(noteId)
                                         }
+                                        undoBanner = IfxUndoBannerState(
+                                            message = if (willPin) "Pinned to top" else "Unpinned",
+                                            onUndo = {
+                                                coroutineScope.launch {
+                                                    localRepo.togglePinNote(noteId)
+                                                }
+                                            }
+                                        )
                                     },
                                     onDeleteNote = { noteId ->
+                                        val snapshot = persistedNotes.firstOrNull { it.id == noteId }
                                         coroutineScope.launch {
                                             localRepo.deleteNote(noteId)
                                         }
-                                        inAppNotice = "Notebook" to "Note deleted"
+                                        if (snapshot != null) {
+                                            undoBanner = IfxUndoBannerState(
+                                                message = "${snapshot.title} deleted",
+                                                onUndo = {
+                                                    coroutineScope.launch {
+                                                        localRepo.saveNote(snapshot)
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -1713,12 +1799,17 @@ fun HomeScreen(
                 }
 
                 // 5. 3D Floating Action Button ("+ New Spark") -> Opens AI Spark Creator
+                val fabBottomPadding by animateDpAsState(
+                    targetValue = if (undoBanner != null) 84.dp else 18.dp,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "fabBottomPadding"
+                )
                 if (!isTourActive && selectedTab == HomeNavTab.HOME) {
                     NewSparkFab(
                         label = strings.newSpark,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 22.dp, bottom = 18.dp),
+                            .padding(end = 22.dp, bottom = fabBottomPadding),
                         onClick = {
                             if (isGuest) {
                                 guestUpgradeFeature = GuestLockedFeature.CREATE_AI_SPARK
@@ -1730,6 +1821,15 @@ fun HomeScreen(
                         }
                     )
                 }
+
+                // 5a. 5-Second Bottom Undo Bar (Delete / Favorite / Pin)
+                IfxUndoBar(
+                    state = undoBanner,
+                    onDismiss = { undoBanner = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                )
 
                 // 5b. Floating Draggable `ifx AI` Bubble + Edge Docking + Hide-for-Now Overlay
                 if (!isTourActive && !isFloatingAiHidden) {
@@ -2138,16 +2238,25 @@ private fun SparkCategoryMenuBar(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIfxIsDark.current
+    val hasFavorites = remember(sparks) { sparks.any { it.isFavorite } }
     val shuffledOtherCategoryNames = rememberSaveable {
         SparkCategory.entries
-            .filter { it != SparkCategory.ALL }
+            .filter { it != SparkCategory.ALL && it != SparkCategory.FAVORITES }
             .shuffled()
             .joinToString(",") { it.name }
     }
-    val orderedCategories = remember(shuffledOtherCategoryNames) {
-        listOf(SparkCategory.ALL) + shuffledOtherCategoryNames
-            .split(",")
-            .mapNotNull { name -> SparkCategory.entries.firstOrNull { it.name == name } }
+    val orderedCategories = remember(shuffledOtherCategoryNames, hasFavorites, selectedCategory) {
+        buildList {
+            add(SparkCategory.ALL)
+            if (hasFavorites || selectedCategory == SparkCategory.FAVORITES) {
+                add(SparkCategory.FAVORITES)
+            }
+            addAll(
+                shuffledOtherCategoryNames
+                    .split(",")
+                    .mapNotNull { name -> SparkCategory.entries.firstOrNull { it.name == name } }
+            )
+        }
     }
 
     Row(
@@ -2664,6 +2773,10 @@ private fun HomeSpecializedSparksSection(
     onClearSearch: () -> Unit = {},
     onSparkClick: (SparkRoutineItem) -> Unit,
     onSparkToggle: (SparkRoutineItem, Boolean) -> Unit,
+    onSparkFavoriteToggle: (SparkRoutineItem) -> Unit = {},
+    onSparkEdit: (SparkRoutineItem) -> Unit = {},
+    onSparkDuplicate: (SparkRoutineItem) -> Unit = {},
+    onSparkDelete: (SparkRoutineItem) -> Unit = {},
     onCreateCustomSparkClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2741,22 +2854,51 @@ private fun HomeSpecializedSparksSection(
                 }
             }
         } else {
+            var longPressedSpark by remember { mutableStateOf<SparkRoutineItem?>(null) }
+
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 sparks.forEach { spark ->
                     key(spark.id) {
                         val isSelected = spark.id == selectedSparkId
-                        Spark3DCard(
-                            spark = spark,
-                            isSelected = isSelected,
-                            strings = strings,
-                            appLanguage = appLanguage,
-                            onClick = { onSparkClick(spark) },
-                            onToggle = { enabled -> onSparkToggle(spark, enabled) }
-                        )
+                        IfxSwipeActionCard(
+                            cornerRadius = 28.dp,
+                            swipeRightLabel = if (spark.isFavorite) "UNFAVORITE" else "FAVORITE",
+                            swipeRightGlyph = IfxSwipeGlyph.STAR_FILLED,
+                            onSwipeRight = { onSparkFavoriteToggle(spark) },
+                            swipeLeftLabel = "DELETE",
+                            swipeLeftGlyph = IfxSwipeGlyph.TRASH,
+                            onSwipeLeft = { onSparkDelete(spark) },
+                            enableTilt = true,
+                            showTopStamp = true
+                        ) {
+                            Spark3DCard(
+                                spark = spark,
+                                isSelected = isSelected,
+                                strings = strings,
+                                appLanguage = appLanguage,
+                                onClick = { onSparkClick(spark) },
+                                onLongPress = { longPressedSpark = spark },
+                                onToggle = { enabled -> onSparkToggle(spark, enabled) }
+                            )
+                        }
                     }
                 }
+            }
+
+            longPressedSpark?.let { target ->
+                SparkLongPressSheet(
+                    spark = target,
+                    displayTitle = target.localizedTitle(appLanguage),
+                    isDarkTheme = isDarkTheme,
+                    onDismiss = { longPressedSpark = null },
+                    onToggleFavorite = { onSparkFavoriteToggle(target) },
+                    onOpenInBuilder = { onSparkEdit(target) },
+                    onDuplicate = { onSparkDuplicate(target) },
+                    onToggleEnabled = { onSparkToggle(target, !target.enabled) },
+                    onDelete = { onSparkDelete(target) }
+                )
             }
         }
     }
@@ -2769,6 +2911,7 @@ private fun HomeSpecializedSparksSection(
  * - Middle: ExtraBold title + concise 2-3 line summary.
  * - Bottom: Stacked `USED` / `RUNS` live counter with formatted number + wide tactile `Active`/`Start` pill.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Spark3DCard(
     spark: SparkRoutineItem,
@@ -2776,6 +2919,7 @@ private fun Spark3DCard(
     strings: IfxLocalizedStrings,
     appLanguage: AppLanguage = AppLanguage.ENGLISH,
     onClick: () -> Unit,
+    onLongPress: () -> Unit = {},
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2844,7 +2988,6 @@ private fun Spark3DCard(
     }
 
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(28.dp),
         color = cardBg,
         shadowElevation = cardElevation,
@@ -2852,7 +2995,13 @@ private fun Spark3DCard(
             width = if (isSelected) 1.8.dp else 1.2.dp,
             color = cardBorderColor
         ),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress
+            )
     ) {
         Column(
             modifier = Modifier
@@ -2878,21 +3027,42 @@ private fun Spark3DCard(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(stepsBg)
-                        .padding(horizontal = 13.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stepsLabel,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                        color = stepsText
-                    )
+                    if (spark.isFavorite) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(IfxBlack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IfxSwipeGlyphIcon(
+                                glyph = IfxSwipeGlyph.STAR_FILLED,
+                                tint = IfxLime,
+                                size = 15.dp
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(stepsBg)
+                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stepsLabel,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            color = stepsText
+                        )
+                    }
                 }
             }
 

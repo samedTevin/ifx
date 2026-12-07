@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.firebase.ai)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation(libs.googleid)
+    implementation(libs.play.services.auth)
     implementation(libs.androidx.datastore.preferences)
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")

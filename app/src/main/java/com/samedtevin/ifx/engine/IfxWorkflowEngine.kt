@@ -116,7 +116,11 @@ object IfxWorkflowEngine {
                     SparkActionKind.ADD_CALENDAR_EVENT -> dispatcher.addCalendarEvent(
                         title = action.title,
                         description = action.body,
-                        startMillis = computeSuggestedEventStartMillis(spark, context.referenceTimeMillis),
+                        startMillis = context.eventStartMillisOverride ?: computeSuggestedEventStartMillis(
+                            spark = spark,
+                            nowMillis = context.referenceTimeMillis,
+                            incomingText = context.sampleIncomingText
+                        ),
                         durationMinutes = action.durationMinutes,
                         reminderMinutes = action.reminderMinutes
                     )
@@ -453,8 +457,14 @@ object IfxWorkflowEngine {
 
     fun computeSuggestedEventStartMillis(
         spark: SparkRoutineItem,
-        nowMillis: Long
+        nowMillis: Long,
+        incomingText: String? = null
     ): Long {
+        // 1. If a real email/message mentions a date or time (e.g. "tomorrow at 8 am" or "14 december 2026 and 4:00 am"), honor it!
+        if (!incomingText.isNullOrBlank()) {
+            extractDateTimeFromText(incomingText, nowMillis)?.let { return it }
+        }
+
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
 
         // Apply explicit date if user picked a specific date in Builder (e.g. "Dec 14, 2026")
@@ -502,6 +512,89 @@ object IfxWorkflowEngine {
         cal.add(Calendar.MINUTE, 15)
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    internal fun extractDateTimeFromText(rawText: String, nowMillis: Long): Long? {
+        // Strip email header "Date:" line so we parse the deadline inside the subject/body, not the sent timestamp
+        val cleaned = rawText.lines()
+            .filterNot { it.trimStart().startsWith("Date:", ignoreCase = true) || it.trimStart().startsWith("From:", ignoreCase = true) }
+            .joinToString(" ")
+        val lower = cleaned.lowercase(Locale.ENGLISH)
+
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        var foundDate = false
+        var foundTime = false
+
+        val monthMap = mapOf(
+            "january" to Calendar.JANUARY, "jan" to Calendar.JANUARY, "ocak" to Calendar.JANUARY,
+            "february" to Calendar.FEBRUARY, "feb" to Calendar.FEBRUARY, "şubat" to Calendar.FEBRUARY,
+            "march" to Calendar.MARCH, "mar" to Calendar.MARCH, "mart" to Calendar.MARCH,
+            "april" to Calendar.APRIL, "apr" to Calendar.APRIL, "nisan" to Calendar.APRIL,
+            "may" to Calendar.MAY, "mayıs" to Calendar.MAY,
+            "june" to Calendar.JUNE, "jun" to Calendar.JUNE, "haziran" to Calendar.JUNE,
+            "july" to Calendar.JULY, "jul" to Calendar.JULY, "temmuz" to Calendar.JULY,
+            "august" to Calendar.AUGUST, "aug" to Calendar.AUGUST, "ağustos" to Calendar.AUGUST,
+            "september" to Calendar.SEPTEMBER, "sep" to Calendar.SEPTEMBER, "sept" to Calendar.SEPTEMBER, "eylül" to Calendar.SEPTEMBER,
+            "october" to Calendar.OCTOBER, "oct" to Calendar.OCTOBER, "ekim" to Calendar.OCTOBER,
+            "november" to Calendar.NOVEMBER, "nov" to Calendar.NOVEMBER, "kasım" to Calendar.NOVEMBER,
+            "december" to Calendar.DECEMBER, "dec" to Calendar.DECEMBER, "aralık" to Calendar.DECEMBER
+        )
+
+        // Match "14 december 2026" / "14 dec"
+        val dayMonthRegex = Regex("""\b(\d{1,2})\s+([a-zçğıöşü]{3,10})(?:\s+(\d{4}))?\b""")
+        val dmMatch = dayMonthRegex.findAll(lower).firstOrNull { m ->
+            monthMap.containsKey(m.groupValues[2])
+        }
+        if (dmMatch != null) {
+            val day = dmMatch.groupValues[1].toIntOrNull()
+            val month = monthMap[dmMatch.groupValues[2]]
+            val year = dmMatch.groupValues[3].toIntOrNull()
+            if (day != null && day in 1..31 && month != null) {
+                if (year != null) cal.set(Calendar.YEAR, year)
+                cal.set(Calendar.MONTH, month)
+                cal.set(Calendar.DAY_OF_MONTH, day)
+                foundDate = true
+            }
+        } else if (lower.contains("tomorrow") || lower.contains("yarın")) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            foundDate = true
+        } else if (lower.contains("today") || lower.contains("bugün")) {
+            foundDate = true
+        }
+
+        // Match "8 am", "8:30 am", "4:00 am", "5 pm", or "14:30"
+        val timeAmPmRegex = Regex("""\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)\b""")
+        val amPmMatch = timeAmPmRegex.find(lower)
+        if (amPmMatch != null) {
+            var hour = amPmMatch.groupValues[1].toInt()
+            val minute = amPmMatch.groupValues[2].toIntOrNull() ?: 0
+            val meridiem = amPmMatch.groupValues[3]
+            if (meridiem == "pm" && hour != 12) hour += 12
+            if (meridiem == "am" && hour == 12) hour = 0
+            cal.set(Calendar.HOUR_OF_DAY, hour)
+            cal.set(Calendar.MINUTE, minute)
+            foundTime = true
+        } else {
+            val time24Regex = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
+            val t24 = time24Regex.find(lower)
+            if (t24 != null) {
+                cal.set(Calendar.HOUR_OF_DAY, t24.groupValues[1].toInt())
+                cal.set(Calendar.MINUTE, t24.groupValues[2].toInt())
+                foundTime = true
+            }
+        }
+
+        if (!foundDate && !foundTime) return null
+        if (foundDate && !foundTime) {
+            cal.set(Calendar.HOUR_OF_DAY, 9)
+            cal.set(Calendar.MINUTE, 0)
+        }
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (!foundDate && cal.timeInMillis < nowMillis - 5 * 60_000L) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
         return cal.timeInMillis
     }
 

@@ -133,6 +133,8 @@ fun ProfileTabSection(
     isDarkTheme: Boolean,
     themeMode: AppThemeMode,
     appLanguage: AppLanguage,
+    isGmailConnected: Boolean = false,
+    onConnectGmailClick: () -> Unit = {},
     sparks: List<SparkRoutineItem>,
     notesCount: Int,
     runHistory: List<RunHistoryEntry>,
@@ -514,6 +516,69 @@ fun ProfileTabSection(
                                                     }
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = if (isDarkTheme) Color(0xFF282E2A) else Color(0xFFEAECEF))
+
+                                    // Row 3: Gmail Inbox Connection (for Email Sparks)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(onClick = onConnectGmailClick)
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Gmail Inbox",
+                                                fontFamily = Inter,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp,
+                                                color = primaryTextColor
+                                            )
+                                            Text(
+                                                text = when (appLanguage) {
+                                                    AppLanguage.TURKISH -> "E-posta Spark'ları için salt okunur erişim"
+                                                    AppLanguage.ARABIC -> "وصول للقراءة فقط لأتمتة البريد"
+                                                    else -> "Read-only access for Email Sparks"
+                                                },
+                                                fontFamily = Inter,
+                                                fontSize = 12.sp,
+                                                color = secondaryTextColor
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isGmailConnected) IfxLime
+                                                    else if (isDarkTheme) Color(0xFF232925) else Color(0xFFECEFE8)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isGmailConnected) {
+                                                    when (appLanguage) {
+                                                        AppLanguage.TURKISH -> "Bağlı ✓"
+                                                        AppLanguage.ARABIC -> "متصل ✓"
+                                                        else -> "Connected ✓"
+                                                    }
+                                                } else {
+                                                    when (appLanguage) {
+                                                        AppLanguage.TURKISH -> "Bağla →"
+                                                        AppLanguage.ARABIC -> "ربط ←"
+                                                        else -> "Connect →"
+                                                    }
+                                                },
+                                                fontFamily = Inter,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp,
+                                                color = if (isGmailConnected) IfxBlack else primaryTextColor,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
                                 }

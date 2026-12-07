@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -126,6 +127,12 @@ import com.samedtevin.ifx.engine.IfxPlatformActionDispatcher
 import com.samedtevin.ifx.engine.IfxSparkScheduler
 import com.samedtevin.ifx.engine.IfxWorkflowEngine
 import com.samedtevin.ifx.engine.SparkActionKind
+import com.samedtevin.ifx.engine.SparkExecutionContext
+import com.samedtevin.ifx.engine.SparkTriggerKind
+import com.samedtevin.ifx.gmail.GmailAuthManager
+import com.samedtevin.ifx.gmail.GmailAuthOutcome
+import com.samedtevin.ifx.gmail.GmailInboxService
+import com.samedtevin.ifx.gmail.GmailScanResult
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -859,8 +866,127 @@ fun HomeScreen(
     var pendingDelayedDemo by remember { mutableStateOf(false) }
     var runningSparkId by remember { mutableStateOf<String?>(null) }
     var lastCalendarEventTimeMillis by remember { mutableStateOf<Long?>(null) }
+    var isGmailConnected by remember { mutableStateOf(GmailAuthManager.isConnected(context)) }
+    var pendingGmailSparkId by remember { mutableStateOf<String?>(null) }
+
+    fun executeEmailSparkWithToken(spark: SparkRoutineItem, accessToken: String) {
+        if (runningSparkId == spark.id) return
+        runningSparkId = spark.id
+        coroutineScope.launch {
+            try {
+                val keyword = spark.params.firstOrNull { it.type == SparkParamType.KEYWORD }?.value
+                    ?.takeIf { it.isNotBlank() }
+                    ?: when (spark.id) {
+                        "receipt_tracker" -> "receipt"
+                        "bill_due_alert" -> "bill"
+                        else -> "deadline"
+                    }
+                when (val scan = GmailInboxService.searchLatestMatchingEmail(accessToken, keyword)) {
+                    is GmailScanResult.Matched -> {
+                        val email = scan.message
+                        val aiSchedule = GmailInboxService.analyzeFullEmailWithAi(email)
+                        val outcome = localRepo.executeSpark(
+                            sparkId = spark.id,
+                            mode = RunExecutionMode.MANUAL,
+                            executionContext = SparkExecutionContext(
+                                sampleIncomingText = email.toIncomingTriggerText(aiSummary = aiSchedule?.summary),
+                                eventTitleOverride = aiSchedule?.eventTitle ?: email.subject,
+                                eventStartMillisOverride = aiSchedule?.startMillis,
+                                enforceStrictTriggerMatch = false
+                            ),
+                            dispatcher = platformDispatcher
+                        )
+                        platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
+                            lastCalendarEventTimeMillis = ts
+                        }
+                        inAppNotice = "${spark.title} · Gmail" to (
+                            "Matched \"${email.subject}\"" +
+                                if (outcome != null && outcome.actionsExecutedCount > 0) " (${outcome.actionsExecutedCount} steps)" else ""
+                            )
+                    }
+                    is GmailScanResult.NoMatch -> {
+                        localRepo.executeSpark(
+                            sparkId = spark.id,
+                            mode = RunExecutionMode.MANUAL,
+                            executionContext = SparkExecutionContext(
+                                sampleIncomingText = "",
+                                enforceStrictTriggerMatch = true
+                            ),
+                            dispatcher = platformDispatcher
+                        )
+                        inAppNotice = "${spark.title} · Gmail" to "No inbox emails matching \"$keyword\""
+                    }
+                    is GmailScanResult.Error -> {
+                        if (scan.unauthorized) {
+                            GmailAuthManager.setConnected(context, false)
+                            isGmailConnected = false
+                        }
+                        inAppNotice = "Gmail" to scan.message
+                    }
+                }
+            } finally {
+                if (runningSparkId == spark.id) {
+                    runningSparkId = null
+                }
+            }
+        }
+    }
+
+    val gmailConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        val targetId = pendingGmailSparkId
+        pendingGmailSparkId = null
+        when (val outcome = GmailAuthManager.handleConsentResult(context, res.data)) {
+            is GmailAuthOutcome.Authorized -> {
+                isGmailConnected = true
+                val targetSpark = targetId?.let { id -> sparks.firstOrNull { it.id == id } }
+                if (targetSpark != null) {
+                    executeEmailSparkWithToken(targetSpark, outcome.accessToken)
+                } else {
+                    inAppNotice = "Gmail" to "Inbox connected"
+                }
+            }
+            is GmailAuthOutcome.Error -> {
+                inAppNotice = "Gmail" to outcome.message
+            }
+            is GmailAuthOutcome.NeedsConsent -> Unit
+        }
+    }
+
+    fun connectGmailAndOptionallyRun(spark: SparkRoutineItem?) {
+        if (isGuest) {
+            guestUpgradeFeature = GuestLockedFeature.EMAIL_SPARK
+            return
+        }
+        coroutineScope.launch {
+            when (val authOutcome = GmailAuthManager.authorize(context, account?.email)) {
+                is GmailAuthOutcome.Authorized -> {
+                    isGmailConnected = true
+                    if (spark != null) {
+                        executeEmailSparkWithToken(spark, authOutcome.accessToken)
+                    } else {
+                        inAppNotice = "Gmail" to "Inbox connected"
+                    }
+                }
+                is GmailAuthOutcome.NeedsConsent -> {
+                    pendingGmailSparkId = spark?.id
+                    gmailConsentLauncher.launch(
+                        IntentSenderRequest.Builder(authOutcome.intentSender).build()
+                    )
+                }
+                is GmailAuthOutcome.Error -> {
+                    inAppNotice = "Gmail" to authOutcome.message
+                }
+            }
+        }
+    }
 
     fun executeSparkLive(spark: SparkRoutineItem) {
+        if (IfxWorkflowEngine.classifyTrigger(spark) == SparkTriggerKind.EMAIL_KEYWORD) {
+            connectGmailAndOptionallyRun(spark)
+            return
+        }
         if (runningSparkId == spark.id) return
         runningSparkId = spark.id
         coroutineScope.launch {
@@ -874,7 +1000,7 @@ fun HomeScreen(
                     lastCalendarEventTimeMillis = ts
                 }
                 if (outcome != null) {
-                    Toast.makeText(context, outcome.summary, Toast.LENGTH_SHORT).show()
+                    inAppNotice = spark.title to outcome.summary
                 }
             } finally {
                 if (runningSparkId == spark.id) {
@@ -1497,6 +1623,8 @@ fun HomeScreen(
                                     isDarkTheme = isDarkTheme,
                                     themeMode = themeMode,
                                     appLanguage = appLanguage,
+                                    isGmailConnected = isGmailConnected,
+                                    onConnectGmailClick = { connectGmailAndOptionallyRun(null) },
                                     sparks = sparks,
                                     notesCount = persistedNotes.size,
                                     runHistory = persistedRunHistory,

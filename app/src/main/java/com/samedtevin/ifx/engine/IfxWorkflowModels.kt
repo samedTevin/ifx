@@ -33,6 +33,7 @@ data class SparkExecutionContext(
     val sampleIncomingText: String? = null,
     val sampleDayOfWeek: String? = null,
     val eventTitleOverride: String? = null,
+    val eventStartMillisOverride: Long? = null,
     val referenceTimeMillis: Long = System.currentTimeMillis(),
     val enforceStrictTriggerMatch: Boolean = false
 )

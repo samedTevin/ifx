@@ -149,7 +149,7 @@ object GmailInboxService {
             Read the ENTIRE email below carefully and extract:
             1. "eventTitle": Short, clear Calendar event title (2-6 words) based on what the email asks the user to do.
             2. "isoDateTime": Exact local date & time in "yyyy-MM-dd HH:mm" format if ANY deadline, due date, appointment, or relative date ("tomorrow at 8 am", "next Friday", "14 december 2026 at 4:00 am", "yarın saat 15:00", etc.) is mentioned. If only a date is mentioned without a time, default to "09:00". If NO date/time exists anywhere in the email, return null.
-            3. "summary": Crisp 1-2 sentence summary of the email's key requirement/amount/deadline.
+            3. "summary": Plain, easy-to-read 1-2 sentence explanation for a normal person describing what the email says, any action required, and key dates/amounts/locations. No raw headers or jargon.
 
             Output ONLY valid JSON (no markdown fences):
             {"eventTitle": "...", "isoDateTime": "yyyy-MM-dd HH:mm" or null, "summary": "..."}

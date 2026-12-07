@@ -276,6 +276,9 @@ object IfxWorkflowEngine {
             val calTitle = context.eventTitleOverride
                 ?: if (!spark.isOfficial) raw else "${spark.title}$keywordSuffix"
 
+            val noteTitle = buildNotebookTitle(spark, context)
+            val noteBody = buildNotebookBody(spark, context, formattedTime)
+
             if (mentionsCalendar && mentionsNotebook) {
                 // Compound action (e.g. "Add to Calendar & save a note") -> expand into both real steps!
                 result.add(
@@ -284,7 +287,7 @@ object IfxWorkflowEngine {
                         kind = SparkActionKind.ADD_CALENDAR_EVENT,
                         rawLabel = raw,
                         title = calTitle,
-                        body = "Scheduled automatically by IFX Spark (${spark.title}). Trigger: ${spark.resolvedTriggerText()}",
+                        body = noteBody,
                         targetTagOrCalendar = destinationParam,
                         reminderMinutes = parsedMinutes.coerceIn(5, 1440),
                         durationMinutes = 45
@@ -295,8 +298,8 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
                         rawLabel = raw,
-                        title = "${spark.title} · Summary",
-                        body = buildNotebookBody(spark, context, formattedTime),
+                        title = noteTitle,
+                        body = noteBody,
                         targetTagOrCalendar = destinationParam
                     )
                 )
@@ -318,8 +321,8 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
                         rawLabel = raw,
-                        title = "${spark.title} · Prep Note",
-                        body = buildNotebookBody(spark, context, formattedTime),
+                        title = noteTitle,
+                        body = noteBody,
                         targetTagOrCalendar = destinationParam
                     )
                 )
@@ -330,7 +333,7 @@ object IfxWorkflowEngine {
                         kind = SparkActionKind.ADD_CALENDAR_EVENT,
                         rawLabel = raw,
                         title = calTitle,
-                        body = "Created by IFX Spark \"$raw\" ($formattedTime).",
+                        body = noteBody,
                         targetTagOrCalendar = destinationParam,
                         reminderMinutes = parsedMinutes.coerceIn(5, 1440),
                         durationMinutes = 45
@@ -342,8 +345,8 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.SAVE_NOTEBOOK_ENTRY,
                         rawLabel = raw,
-                        title = "${spark.title} (${SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(context.referenceTimeMillis))})",
-                        body = buildNotebookBody(spark, context, formattedTime),
+                        title = noteTitle,
+                        body = noteBody,
                         targetTagOrCalendar = destinationParam
                     )
                 )
@@ -430,18 +433,103 @@ object IfxWorkflowEngine {
         }
     }
 
+    private fun buildNotebookTitle(
+        spark: SparkRoutineItem,
+        context: SparkExecutionContext
+    ): String {
+        val overrideTitle = context.eventTitleOverride?.trim()?.takeIf { it.isNotBlank() }
+        if (overrideTitle != null) return overrideTitle
+
+        val incoming = context.sampleIncomingText?.trim().orEmpty()
+        val subjectLine = incoming.lineSequence()
+            .firstOrNull { it.startsWith("Subject:", ignoreCase = true) }
+            ?.substringAfter(":")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("(No subject)", ignoreCase = true) }
+        if (subjectLine != null) return subjectLine
+
+        val shortDate = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(context.referenceTimeMillis))
+        return "${spark.title} ($shortDate)"
+    }
+
     private fun buildNotebookBody(
         spark: SparkRoutineItem,
         context: SparkExecutionContext,
         formattedTime: String
     ): String {
-        val sampleSnippet = context.sampleIncomingText?.takeIf { it.isNotBlank() }
-        return buildString {
-            append("Saved offline by \"${spark.title}\" on $formattedTime.\n")
-            append("Trigger: ${spark.resolvedTriggerText()}")
-            if (sampleSnippet != null) {
-                append("\nCaptured details: $sampleSnippet")
+        val incoming = context.sampleIncomingText?.trim().orEmpty()
+        val isStructuredEmail = incoming.contains("Subject:", ignoreCase = true) ||
+            incoming.contains("From:", ignoreCase = true)
+
+        if (!isStructuredEmail) {
+            return buildString {
+                if (incoming.isNotBlank()) {
+                    append(incoming)
+                } else {
+                    append(spark.about)
+                }
+                append("\n\nSaved on ").append(formattedTime)
             }
+        }
+
+        // Parse clean human-readable fields from the email instead of dumping raw Gmail headers
+        val lines = incoming.lines()
+        val rawFrom = lines.firstOrNull { it.startsWith("From:", ignoreCase = true) }
+            ?.substringAfter(":")?.trim().orEmpty()
+        val cleanSender = cleanEmailSenderName(rawFrom)
+        val aiSummary = lines.firstOrNull { it.startsWith("Summary:", ignoreCase = true) }
+            ?.substringAfter(":")?.trim().orEmpty()
+
+        // Extract the plain email body (everything after the header block)
+        val bodyBlock = incoming.substringAfter("\n\n", missingDelimiterValue = "")
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+
+        val mainExplanation = when {
+            aiSummary.isNotBlank() -> aiSummary
+            bodyBlock.isNotBlank() -> bodyBlock.take(320).let {
+                if (bodyBlock.length > 320) "$it…" else it
+            }
+            else -> spark.about
+        }
+
+        val dueMillis = context.eventStartMillisOverride
+        val dueFormatted = dueMillis?.let {
+            SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH).format(Date(it))
+        }
+
+        return buildString {
+            append(mainExplanation)
+            if (aiSummary.isNotBlank() && bodyBlock.isNotBlank()) {
+                val normalizedSummary = aiSummary.lowercase()
+                val normalizedBody = bodyBlock.lowercase()
+                // Only add extra details if the email body has meaningful info beyond the summary
+                if (!normalizedBody.startsWith(normalizedSummary.take(40)) && bodyBlock.length > aiSummary.length + 25) {
+                    val cleanSnippet = bodyBlock.take(260).let {
+                        if (bodyBlock.length > 260) "$it…" else it
+                    }
+                    append("\n\nDetails:\n").append(cleanSnippet)
+                }
+            }
+
+            val metaLines = mutableListOf<String>()
+            if (!dueFormatted.isNullOrBlank()) metaLines.add("When: $dueFormatted")
+            if (cleanSender.isNotBlank()) metaLines.add("From: $cleanSender")
+            if (metaLines.isNotEmpty()) {
+                append("\n\n")
+                append(metaLines.joinToString("\n"))
+            }
+        }.trim()
+    }
+
+    private fun cleanEmailSenderName(rawFrom: String): String {
+        if (rawFrom.isBlank()) return ""
+        val beforeBracket = rawFrom.substringBefore("<").trim().trim('"', '\'')
+        return if (beforeBracket.isNotBlank()) {
+            beforeBracket
+        } else {
+            rawFrom.substringAfter("<").substringBefore(">").trim()
         }
     }
 

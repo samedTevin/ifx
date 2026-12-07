@@ -1,0 +1,2319 @@
+package com.samedtevin.ifx.home.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.samedtevin.ifx.ai.AssistantConversation
+import com.samedtevin.ifx.ai.IfxAssistantAction
+import com.samedtevin.ifx.ai.IfxAssistantEngine
+import com.samedtevin.ifx.ai.PersistedAssistantMessage
+import com.samedtevin.ifx.ai.SparkAssistantStore
+import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.data.AppThemeMode
+import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.ui.theme.IfxBlack
+import com.samedtevin.ifx.ui.theme.IfxLime
+import com.samedtevin.ifx.ui.theme.Inter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
+
+private data class AssistantChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val action: IfxAssistantAction = IfxAssistantAction.None
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SparkAssistantScreen(
+    userName: String,
+    sparks: List<SparkRoutineItem>,
+    runHistory: List<RunHistoryEntry>,
+    onBack: () -> Unit,
+    onNavigateTab: (HomeNavTab) -> Unit,
+    onSetThemeMode: (AppThemeMode) -> Unit,
+    onSetLanguage: (AppLanguage) -> Unit = {},
+    onOpenNewSparkCreator: () -> Unit = {},
+    onToggleSparkEnabled: (String, Boolean) -> Unit,
+    onOpenSparkInBuilder: (SparkRoutineItem) -> Unit,
+    onAddGeneratedSpark: (SparkRoutineItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val isDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val layoutDir = if (appLanguage == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val aStrings = remember(appLanguage) { assistantUiStringsFor(appLanguage) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val initialSnapshot = remember { SparkAssistantStore.ensureLoaded(context) }
+    val storeSnapshot by SparkAssistantStore.snapshotFlow.collectAsState(initial = initialSnapshot)
+    var conversations by remember { mutableStateOf(storeSnapshot.conversations) }
+    var activeConversationId by remember { mutableStateOf(storeSnapshot.activeConversationId) }
+    val messages = remember {
+        mutableStateListOf<AssistantChatMessage>().apply {
+            val initialConv = initialSnapshot.conversations.firstOrNull { it.id == initialSnapshot.activeConversationId }
+            initialConv?.messages?.forEach { m ->
+                add(
+                    AssistantChatMessage(
+                        id = m.id,
+                        isUser = m.isUser,
+                        text = m.text,
+                        action = SparkAssistantStore.decodeAction(m, sparks)
+                    )
+                )
+            }
+        }
+    }
+    var inputText by remember { mutableStateOf("") }
+    var isListening by remember { mutableStateOf(false) }
+    var isThinking by remember { mutableStateOf(false) }
+    var isBuildingSpark by remember { mutableStateOf(false) }
+    var buildingStep by remember { mutableStateOf(1) }
+    var isOfflineFallback by remember { mutableStateOf(false) }
+    var recentlyCompleted by remember { mutableStateOf(false) }
+    var statusActionNote by remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var headerMenuExpanded by remember { mutableStateOf(false) }
+    var chatsSheetOpen by remember { mutableStateOf(false) }
+    var pendingDeleteConversationId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val headerLogoState = when {
+        isThinking || isBuildingSpark -> IfxAiLogoState.THINKING
+        isOfflineFallback -> IfxAiLogoState.OFFLINE
+        recentlyCompleted -> IfxAiLogoState.DONE
+        else -> IfxAiLogoState.IDLE
+    }
+
+    LaunchedEffect(recentlyCompleted) {
+        if (recentlyCompleted) {
+            delay(2400L)
+            recentlyCompleted = false
+            statusActionNote = null
+        }
+    }
+
+    fun hydrateMessagesFor(convId: String?) {
+        messages.clear()
+        val conv = conversations.firstOrNull { it.id == convId } ?: return
+        conv.messages.forEach { m ->
+            messages.add(
+                AssistantChatMessage(
+                    id = m.id,
+                    isUser = m.isUser,
+                    text = m.text,
+                    action = SparkAssistantStore.decodeAction(m, sparks)
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(storeSnapshot) {
+        conversations = storeSnapshot.conversations
+        if (activeConversationId != storeSnapshot.activeConversationId) {
+            activeConversationId = storeSnapshot.activeConversationId
+            hydrateMessagesFor(storeSnapshot.activeConversationId)
+        }
+    }
+
+    fun persistCurrentMessages(firstUserPrompt: String? = null) {
+        val convId = activeConversationId ?: "conv_${System.currentTimeMillis()}".also {
+            activeConversationId = it
+        }
+        val persistedMsgs = messages.map { msg ->
+            val encoded = SparkAssistantStore.encodeAction(msg.action)
+            encoded.copy(
+                id = msg.id,
+                isUser = msg.isUser,
+                text = msg.text
+            )
+        }
+        val existing = conversations.firstOrNull { it.id == convId }
+        val title = existing?.title?.takeIf { it.isNotBlank() && it != aStrings.newChatTitle }
+            ?: firstUserPrompt?.trim()?.take(32)?.ifBlank { null }
+            ?: aStrings.newChatTitle
+        val updatedConv = AssistantConversation(
+            id = convId,
+            title = title,
+            updatedAtMillis = System.currentTimeMillis(),
+            messages = persistedMsgs
+        )
+        val nextList = listOf(updatedConv) + conversations.filterNot { it.id == convId }
+        conversations = nextList
+        SparkAssistantStore.save(context, nextList, convId)
+    }
+
+    fun startNewConversation() {
+        if (isThinking) return
+        activeConversationId = null
+        messages.clear()
+        SparkAssistantStore.save(context, conversations, null)
+    }
+
+    fun deleteConversationById(targetId: String?) {
+        if (isThinking) return
+        if (targetId == null) {
+            messages.clear()
+            return
+        }
+        val remaining = conversations.filterNot { it.id == targetId }
+        conversations = remaining
+        if (activeConversationId == targetId) {
+            activeConversationId = null
+            messages.clear()
+        }
+        SparkAssistantStore.save(context, remaining, activeConversationId)
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        isListening = false
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                inputText = spoken
+            }
+        }
+    }
+
+    fun sendPrompt(raw: String, minThinkingMs: Long = 1250L) {
+        val clean = raw.trim()
+        if (clean.isBlank() || isThinking) return
+        if (messages.isEmpty()) {
+            val firstName = userName.trim().substringBefore(" ").ifBlank { "Alex" }
+            messages.add(
+                AssistantChatMessage(
+                    id = "welcome_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = aStrings.greeting(firstName)
+                )
+            )
+        }
+        val historySnapshot = messages.map { it.isUser to it.text }
+        messages.add(
+            AssistantChatMessage(
+                id = "u_${System.currentTimeMillis()}",
+                isUser = true,
+                text = clean
+            )
+        )
+        persistCurrentMessages(firstUserPrompt = clean)
+        inputText = ""
+        val lowerClean = clean.lowercase()
+        val looksLikeSparkBuild = lowerClean.contains("remind") || lowerClean.contains("every ") ||
+            lowerClean.contains("create a spark") || lowerClean.contains("automate") ||
+            lowerClean.contains("schedule") || lowerClean.contains("hatırlat") || lowerClean.contains("oluştur")
+        isThinking = true
+        isBuildingSpark = looksLikeSparkBuild
+        buildingStep = 1
+        isOfflineFallback = false
+        statusActionNote = null
+        activeJob = coroutineScope.launch {
+            val started = System.currentTimeMillis()
+            val stepTicker = if (looksLikeSparkBuild) {
+                launch {
+                    delay(420L)
+                    buildingStep = 2
+                    delay(520L)
+                    buildingStep = 3
+                }
+            } else {
+                null
+            }
+            val reply = IfxAssistantEngine.respond(
+                userMessage = clean,
+                sparks = sparks,
+                runHistory = runHistory,
+                appLanguage = appLanguage,
+                recentHistory = historySnapshot
+            )
+            val elapsed = System.currentTimeMillis() - started
+            if (elapsed < minThinkingMs) {
+                delay(minThinkingMs - elapsed)
+            }
+            stepTicker?.cancel()
+            isThinking = false
+            isBuildingSpark = false
+            activeJob = null
+            isOfflineFallback = !reply.generatedByGemini && !reply.blockedByGuardrail
+            recentlyCompleted = !isOfflineFallback
+            when (val act = reply.action) {
+                is IfxAssistantAction.SwitchTheme -> {
+                    onSetThemeMode(act.mode)
+                    statusActionNote = act.label
+                }
+                is IfxAssistantAction.SwitchLanguage -> {
+                    onSetLanguage(act.language)
+                    statusActionNote = act.label
+                }
+                is IfxAssistantAction.OpenPage -> {
+                    statusActionNote = "${aStrings.openingPrefix} ${act.label}"
+                }
+                else -> Unit
+            }
+            messages.add(
+                AssistantChatMessage(
+                    id = "a_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = reply.text,
+                    action = reply.action
+                )
+            )
+            persistCurrentMessages(firstUserPrompt = clean)
+        }
+    }
+
+    fun startCreateSparkConversation() {
+        if (isThinking) return
+        if (messages.isEmpty()) {
+            messages.add(
+                AssistantChatMessage(
+                    id = "create_intro_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = aStrings.createSparkIntro
+                )
+            )
+            persistCurrentMessages(firstUserPrompt = aStrings.tileCreateTitle)
+        } else {
+            onOpenNewSparkCreator()
+        }
+    }
+
+    LaunchedEffect(messages.size, isThinking) {
+        if (messages.isNotEmpty()) {
+            val targetIdx = if (isThinking) messages.size else messages.lastIndex
+            listState.animateScrollToItem(targetIdx.coerceAtLeast(0))
+        }
+    }
+
+    val fg = if (isDark) Color.White else IfxBlack
+    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF525866)
+    val surfaceBg = if (isDark) Color(0xFF151917) else Color.White
+    val borderCol = if (isDark) Color(0xFF2B312D) else Color(0xFFDDE2E8)
+
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(if (isDark) Color(0xFF0C0E0D) else Color(0xFFFCFDF9))
+                .ifxSquareGridBackground(isDark = isDark)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // 1. Pixel-Exact State-Driven `ifx AI` Header Bar (44dp height, 20dp side padding, 12dp gaps)
+            val specInk = Color(0xFF0B0B0C)
+            val specLime = Color(0xFFC6FF3D)
+            val specMuted = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5543)
+            val headerOutline = if (isDark) borderCol else specInk
+            val isBusy = isThinking || isListening
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 1. Back button: 44dp circle, white, 2dp black border, line left arrow (stroke 2.5dp)
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = surfaceBg,
+                        border = BorderStroke(2.dp, headerOutline),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            HeaderBackArrowGlyph(tint = fg, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // 2. Logo: 40dp `ifx` rounded square with live state badge
+                    IfxAiLogoBadge(
+                        size = 40.dp,
+                        state = headerLogoState,
+                        compactBadge = true,
+                        isDark = isDark
+                    )
+
+                    // 3. Title & dynamic status stacked + 220dp Menu Open card
+                    Box(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !isBusy) { headerMenuExpanded = !headerMenuExpanded }
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "ifx AI",
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                    lineHeight = 20.sp,
+                                    letterSpacing = (-0.5).sp,
+                                    color = fg
+                                )
+                                if (!isBusy && !isOfflineFallback) {
+                                    HeaderChevronGlyph(
+                                        pointingUp = headerMenuExpanded,
+                                        tint = fg,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                when {
+                                    isListening -> {
+                                        HeaderWaveformGlyph(tint = fg, modifier = Modifier.size(width = 18.dp, height = 12.dp))
+                                        Text(
+                                            text = aStrings.listeningStatus,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    isBuildingSpark -> {
+                                        HeaderSpinnerArcGlyph(tint = fg, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            text = aStrings.buildingStepStatus(buildingStep),
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    isThinking -> {
+                                        HeaderThreeDotsGlyph(tint = fg, modifier = Modifier.size(width = 16.dp, height = 8.dp))
+                                        Text(
+                                            text = aStrings.thinkingStatus,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    isOfflineFallback -> {
+                                        HeaderDashedRingGlyph(tint = specMuted, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            text = aStrings.offlineStatus,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    recentlyCompleted -> {
+                                        HeaderRightArrowGlyph(tint = fg, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            text = statusActionNote ?: aStrings.doneStatus,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    else -> {
+                                        // Ready: small black dot with lime ring
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(specLime)
+                                                .padding(2.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                                    .background(specInk)
+                                            )
+                                        }
+                                        Text(
+                                            text = aStrings.readySubtitle,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = specMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 7. MENU OPEN: 220dp wide card, 2dp black border, soft shadow, 46dp rows
+                        DropdownMenu(
+                            expanded = headerMenuExpanded,
+                            onDismissRequest = { headerMenuExpanded = false },
+                            containerColor = surfaceBg,
+                            border = BorderStroke(2.dp, headerOutline),
+                            shape = RoundedCornerShape(20.dp),
+                            shadowElevation = 10.dp,
+                            modifier = Modifier.widthIn(min = 220.dp)
+                        ) {
+                            DropdownMenuItem(
+                                modifier = Modifier.height(46.dp),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        AssistantNewChatGlyph(tint = fg, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = aStrings.newChatTitle,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.5.sp,
+                                            color = fg
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    headerMenuExpanded = false
+                                    startNewConversation()
+                                }
+                            )
+                            HorizontalDivider(color = if (isDark) borderCol else Color(0xFFE4E9DA))
+                            DropdownMenuItem(
+                                modifier = Modifier.height(46.dp),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        SparkGlyphVector(
+                                            iconKind = SparkIconKind.CLOCK_TRIGGER,
+                                            tint = fg,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = aStrings.chatHistoryItem,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.5.sp,
+                                            color = fg
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    headerMenuExpanded = false
+                                    chatsSheetOpen = true
+                                }
+                            )
+                            HorizontalDivider(color = if (isDark) borderCol else Color(0xFFE4E9DA))
+                            DropdownMenuItem(
+                                modifier = Modifier.height(46.dp),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        SparkGlyphVector(
+                                            iconKind = SparkIconKind.NOTEBOOK_PAGE,
+                                            tint = fg,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = aStrings.tileNotebookPrompt,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.5.sp,
+                                            color = fg
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    headerMenuExpanded = false
+                                    onNavigateTab(HomeNavTab.NOTEBOOK)
+                                }
+                            )
+                            HorizontalDivider(color = if (isDark) borderCol else Color(0xFFE4E9DA))
+                            DropdownMenuItem(
+                                modifier = Modifier.height(46.dp),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        AssistantTrashGlyph(tint = fg, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = aStrings.clearConversationItem,
+                                            fontFamily = Inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.5.sp,
+                                            color = fg
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    headerMenuExpanded = false
+                                    if (messages.isNotEmpty()) {
+                                        pendingDeleteConversationId = activeConversationId ?: ""
+                                    } else {
+                                        Toast.makeText(context, aStrings.noSavedChats, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // 4. Right Action Button: 44dp circle changing by state
+                    when {
+                        isBusy -> {
+                            Surface(
+                                onClick = {
+                                    activeJob?.cancel()
+                                    activeJob = null
+                                    isThinking = false
+                                    isBuildingSpark = false
+                                    isListening = false
+                                },
+                                shape = CircleShape,
+                                color = specInk,
+                                border = if (isDark) BorderStroke(1.5.dp, borderCol) else null,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(specLime)
+                                    )
+                                }
+                            }
+                        }
+                        isOfflineFallback -> {
+                            Surface(
+                                onClick = { isOfflineFallback = false },
+                                shape = CircleShape,
+                                color = specLime,
+                                border = BorderStroke(2.dp, specInk),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    HeaderRefreshGlyph(tint = specInk, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        else -> {
+                            Surface(
+                                onClick = { startNewConversation() },
+                                shape = CircleShape,
+                                color = surfaceBg,
+                                border = BorderStroke(2.dp, headerOutline),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AssistantNewChatGlyph(tint = fg, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Under-bar progress row: 3-segment bar (Building) OR 4dp track (Thinking)
+                if (isBuildingSpark) {
+                    AssistantBuildingProgressBar(
+                        completedSteps = buildingStep.coerceIn(1, 3),
+                        isDark = isDark,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 6.dp)
+                    )
+                } else if (isThinking) {
+                    AssistantThinkingProgressBar(
+                        isDark = isDark,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 6.dp)
+                    )
+                }
+
+                // Offline 40dp full-width black pill banner
+                if (isOfflineFallback) {
+                    Surface(
+                        shape = CircleShape,
+                        color = specInk,
+                        border = if (isDark) BorderStroke(1.dp, borderCol) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .height(40.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(specLime),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("!", fontWeight = FontWeight.Black, fontSize = 13.sp, color = specInk)
+                            }
+                            Text(
+                                text = aStrings.offlineBannerText,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Main Body: Landing (Image 1) vs Active Chat (Image 2)
+            if (messages.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 10.dp)
+                ) {
+                    // Display Headline: "Ask [ifx] / anything"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (aStrings.askPrefix.isNotEmpty()) {
+                            Text(
+                                text = aStrings.askPrefix,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 40.sp,
+                                lineHeight = 44.sp,
+                                letterSpacing = (-1.4).sp,
+                                color = fg
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(IfxLime)
+                                .padding(horizontal = 12.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "ifx",
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 38.sp,
+                                lineHeight = 42.sp,
+                                letterSpacing = (-1.2).sp,
+                                color = IfxBlack
+                            )
+                        }
+                    }
+                    Text(
+                        text = aStrings.askSuffix,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 40.sp,
+                        lineHeight = 44.sp,
+                        letterSpacing = (-1.4).sp,
+                        color = fg
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = aStrings.landingSubtitle,
+                        fontFamily = Inter,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        color = subFg
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // 2x2 Action Tiles — all open a brief conversational flow + loading bubble before navigating!
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AssistantTileCard(
+                            title = aStrings.tileCreateTitle,
+                            subtitle = aStrings.tileCreateSub,
+                            isLime = false,
+                            iconKind = SparkIconKind.GEMINI_AGENT,
+                            isDarkApp = isDark,
+                            onClick = { startCreateSparkConversation() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AssistantTileCard(
+                            title = aStrings.tileBuilderTitle,
+                            subtitle = aStrings.tileBuilderSub,
+                            isLime = true,
+                            iconKind = SparkIconKind.HABIT_ROUTINE,
+                            isDarkApp = isDark,
+                            onClick = { sendPrompt(aStrings.tileBuilderPrompt) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AssistantTileCard(
+                            title = aStrings.tileNotebookTitle,
+                            subtitle = aStrings.tileNotebookSub,
+                            isLime = true,
+                            iconKind = SparkIconKind.NOTEBOOK_PAGE,
+                            isDarkApp = isDark,
+                            onClick = { sendPrompt(aStrings.tileNotebookPrompt) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AssistantTileCard(
+                            title = aStrings.tileHistoryTitle,
+                            subtitle = aStrings.tileHistorySub,
+                            isLime = false,
+                            iconKind = SparkIconKind.CLOCK_TRIGGER,
+                            isDarkApp = isDark,
+                            onClick = { sendPrompt(aStrings.tileHistoryPrompt) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    Text(
+                        text = aStrings.tryAskingHeader,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 1.1.sp,
+                        color = subFg
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    TryAskingRow(
+                        text = aStrings.tryPrompt1,
+                        isDark = isDark,
+                        onClick = { sendPrompt(aStrings.tryPrompt1) }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TryAskingRow(
+                        text = if (isDark) aStrings.tryPromptLight else aStrings.tryPromptDark,
+                        isDark = isDark,
+                        onClick = { sendPrompt(if (isDark) aStrings.tryPromptLight else aStrings.tryPromptDark) }
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF1E2420) else Color(0xFFECEFE6))
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = aStrings.todayPill,
+                                    fontFamily = Inter,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = subFg
+                                )
+                            }
+                        }
+                    }
+
+                    items(messages, key = { it.id }) { msg ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (msg.isUser) Alignment.End else Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(
+                                    topStart = 20.dp,
+                                    topEnd = 20.dp,
+                                    bottomStart = if (msg.isUser) 20.dp else 5.dp,
+                                    bottomEnd = if (msg.isUser) 5.dp else 20.dp
+                                ),
+                                color = if (msg.isUser) IfxBlack else surfaceBg,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (msg.isUser) {
+                                        if (isDark) Color(0xFF2E3631) else IfxBlack
+                                    } else {
+                                        borderCol
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth(0.84f)
+                            ) {
+                                Text(
+                                    text = msg.text,
+                                    fontFamily = Inter,
+                                    fontWeight = if (msg.isUser) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontSize = 15.sp,
+                                    lineHeight = 21.sp,
+                                    color = if (msg.isUser) Color.White else fg,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                )
+                            }
+
+                            when (val act = msg.action) {
+                                is IfxAssistantAction.ShowSparkCard -> {
+                                    val liveSpark = sparks.firstOrNull { it.id == act.spark.id } ?: act.spark
+                                    AssistantSparkActionCard(
+                                        spark = liveSpark,
+                                        appLanguage = appLanguage,
+                                        turnOnLabel = if (liveSpark.enabled) aStrings.activeChip else aStrings.turnOnChip,
+                                        editLabel = aStrings.editChip,
+                                        onTurnOnClick = {
+                                            if (act.isNewlyCreated && sparks.none { it.id == liveSpark.id }) {
+                                                onAddGeneratedSpark(liveSpark.copy(enabled = true))
+                                            } else {
+                                                onToggleSparkEnabled(liveSpark.id, !liveSpark.enabled)
+                                            }
+                                        },
+                                        onEditClick = {
+                                            if (act.isNewlyCreated && sparks.none { it.id == liveSpark.id }) {
+                                                onAddGeneratedSpark(liveSpark)
+                                            } else {
+                                                onOpenSparkInBuilder(liveSpark)
+                                            }
+                                        }
+                                    )
+                                }
+
+                                is IfxAssistantAction.OpenPage -> {
+                                    AssistantNavigationPillCard(
+                                        openingLabel = aStrings.openingPageHeader,
+                                        pageTitle = act.label,
+                                        goLabel = aStrings.goButton,
+                                        isDarkApp = isDark,
+                                        onGoClick = { onNavigateTab(act.tab) }
+                                    )
+                                }
+
+                                is IfxAssistantAction.SwitchTheme -> {
+                                    AssistantNavigationPillCard(
+                                        openingLabel = aStrings.themeUpdatedHeader,
+                                        pageTitle = act.label,
+                                        goLabel = "✓",
+                                        isDarkApp = isDark,
+                                        onGoClick = { onSetThemeMode(act.mode) }
+                                    )
+                                }
+
+                                is IfxAssistantAction.SwitchLanguage -> {
+                                    AssistantNavigationPillCard(
+                                        openingLabel = aStrings.languageUpdatedHeader,
+                                        pageTitle = act.label,
+                                        goLabel = "✓",
+                                        isDarkApp = isDark,
+                                        onGoClick = { onSetLanguage(act.language) }
+                                    )
+                                }
+
+                                IfxAssistantAction.None -> Unit
+                            }
+                        }
+                    }
+
+                    // Animated 3-dot AI Typing Bubble while generating/loading
+                    if (isThinking) {
+                        item(key = "ai_typing_bubble") {
+                            AssistantTypingBubble(
+                                surfaceBg = surfaceBg,
+                                borderCol = borderCol,
+                                isDark = isDark
+                            )
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(6.dp)) }
+                }
+
+                // Quick action chips above composer
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onOpenNewSparkCreator,
+                        shape = CircleShape,
+                        color = IfxBlack,
+                        border = if (isDark) BorderStroke(1.dp, Color(0xFF2E3631)) else null
+                    ) {
+                        Text(
+                            text = "✦ ${aStrings.newSparkChip}",
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = IfxLime,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { onNavigateTab(HomeNavTab.BUILDER) },
+                        shape = CircleShape,
+                        color = surfaceBg,
+                        border = BorderStroke(1.dp, borderCol)
+                    ) {
+                        Text(
+                            text = aStrings.tileBuilderTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = fg,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { onNavigateTab(HomeNavTab.NOTEBOOK) },
+                        shape = CircleShape,
+                        color = surfaceBg,
+                        border = BorderStroke(1.dp, borderCol)
+                    ) {
+                        Text(
+                            text = aStrings.tileNotebookTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = fg,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3. Bottom Composer Capsule: Voice Mic + Input + Send Arrow
+            Surface(
+                shape = CircleShape,
+                color = surfaceBg,
+                border = BorderStroke(1.3.dp, if (isDark) Color(0xFF343B36) else IfxBlack),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .height(58.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF222824) else Color(0xFFEDEFE8))
+                            .clickable {
+                                try {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                        )
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, appLanguage.code)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, aStrings.inputPlaceholder)
+                                    }
+                                    isListening = true
+                                    voiceLauncher.launch(intent)
+                                } catch (_: Exception) {
+                                    isListening = false
+                                    Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AssistantMicGlyph(tint = fg, modifier = Modifier.size(19.dp))
+                    }
+
+                    BasicTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (inputText.isNotBlank() && !isThinking) {
+                                    sendPrompt(inputText)
+                                }
+                            }
+                        ),
+                        textStyle = TextStyle(
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = fg
+                        ),
+                        cursorBrush = SolidColor(if (isDark) IfxLime else IfxBlack),
+                        decorationBox = { inner ->
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (inputText.isEmpty()) {
+                                    Text(
+                                        text = aStrings.inputPlaceholder,
+                                        fontFamily = Inter,
+                                        fontSize = 15.sp,
+                                        color = subFg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { keyEvent ->
+                                val isEnter = keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter
+                                if (isEnter && keyEvent.type == KeyEventType.KeyUp) {
+                                    if (inputText.isNotBlank() && !isThinking) {
+                                        sendPrompt(inputText)
+                                    }
+                                    true
+                                } else {
+                                    isEnter && keyEvent.type == KeyEventType.KeyDown
+                                }
+                            }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) IfxLime else IfxBlack)
+                            .clickable(enabled = inputText.isNotBlank() && !isThinking) {
+                                sendPrompt(inputText)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "↑",
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp,
+                            color = if (isDark) IfxBlack else IfxLime
+                        )
+                    }
+                }
+            }
+        }
+
+        // Saved Conversations Management Bottom Sheet (switch, create, or delete any chat)
+        if (chatsSheetOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { chatsSheetOpen = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = surfaceBg,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = aStrings.conversationsTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            color = fg
+                        )
+                        Surface(
+                            onClick = {
+                                chatsSheetOpen = false
+                                startNewConversation()
+                            },
+                            shape = CircleShape,
+                            color = if (isDark) IfxLime else IfxBlack
+                        ) {
+                            Text(
+                                text = "+ ${aStrings.newChatTitle}",
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp,
+                                color = if (isDark) IfxBlack else IfxLime,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    if (conversations.isEmpty()) {
+                        Text(
+                            text = aStrings.noSavedChats,
+                            fontFamily = Inter,
+                            fontSize = 14.sp,
+                            color = subFg,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            conversations.forEach { conv ->
+                                val isSelected = conv.id == activeConversationId
+                                Surface(
+                                    onClick = {
+                                        chatsSheetOpen = false
+                                        activeConversationId = conv.id
+                                        hydrateMessagesFor(conv.id)
+                                        SparkAssistantStore.save(context, conversations, conv.id)
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (isSelected) {
+                                        if (isDark) Color(0xFF1F2721) else Color(0xFFF3FAE4)
+                                    } else {
+                                        if (isDark) Color(0xFF1B201D) else Color(0xFFF8F9FA)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.4.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            if (isDark) IfxLime else IfxBlack
+                                        } else {
+                                            borderCol
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) IfxLime else borderCol)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = conv.title,
+                                                fontFamily = Inter,
+                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                fontSize = 14.5.sp,
+                                                color = fg,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${conv.messages.size} ${aStrings.messagesWord}",
+                                                fontFamily = Inter,
+                                                fontSize = 12.sp,
+                                                color = subFg
+                                            )
+                                        }
+                                        Surface(
+                                            onClick = { pendingDeleteConversationId = conv.id },
+                                            shape = CircleShape,
+                                            color = if (isDark) Color(0xFF281719) else Color(0xFFFEF2F2),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isDark) Color(0xFF4A2528) else Color(0xFFFECACA)
+                                            ),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                AssistantTrashGlyph(
+                                                    tint = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pendingDeleteConversationId != null) {
+            AlertDialog(
+                onDismissRequest = { pendingDeleteConversationId = null },
+                containerColor = surfaceBg,
+                titleContentColor = fg,
+                textContentColor = subFg,
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = aStrings.clearDialogTitle,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = fg
+                    )
+                },
+                text = {
+                    Text(
+                        text = aStrings.clearDialogMessage,
+                        fontFamily = Inter,
+                        fontSize = 14.5.sp,
+                        lineHeight = 20.sp,
+                        color = subFg
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteConversationId = null }) {
+                        Text(
+                            text = aStrings.clearDialogCancel,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.SemiBold,
+                            color = subFg
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val target = pendingDeleteConversationId?.ifBlank { null }
+                            pendingDeleteConversationId = null
+                            deleteConversationById(target)
+                        }
+                    ) {
+                        Text(
+                            text = aStrings.clearDialogConfirm,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantBuildingProgressBar(
+    completedSteps: Int,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = if (isDark) Color(0xFFC6FF3D) else Color(0xFF0B0B0C)
+    val inactiveColor = if (isDark) Color(0xFF262D28) else Color(0xFFD5DBC8)
+    Row(
+        modifier = modifier.height(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        repeat(3) { idx ->
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(if (idx < completedSteps) activeColor else inactiveColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeaderBackArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = 2.5.dp.toPx()
+        val cy = size.height / 2f
+        drawLine(tint, Offset(size.width * 0.84f, cy), Offset(size.width * 0.18f, cy), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.44f, size.height * 0.22f), Offset(size.width * 0.16f, cy), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.44f, size.height * 0.78f), Offset(size.width * 0.16f, cy), strokeWidth = s, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun HeaderRightArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = 2.dp.toPx()
+        val cy = size.height / 2f
+        drawLine(tint, Offset(size.width * 0.14f, cy), Offset(size.width * 0.84f, cy), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.56f, size.height * 0.22f), Offset(size.width * 0.86f, cy), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.56f, size.height * 0.78f), Offset(size.width * 0.86f, cy), strokeWidth = s, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun HeaderChevronGlyph(pointingUp: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = 2.2.dp.toPx()
+        val p = Path().apply {
+            if (pointingUp) {
+                moveTo(size.width * 0.16f, size.height * 0.68f)
+                lineTo(size.width * 0.50f, size.height * 0.32f)
+                lineTo(size.width * 0.84f, size.height * 0.68f)
+            } else {
+                moveTo(size.width * 0.16f, size.height * 0.34f)
+                lineTo(size.width * 0.50f, size.height * 0.70f)
+                lineTo(size.width * 0.84f, size.height * 0.34f)
+            }
+        }
+        drawPath(p, color = tint, style = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun HeaderWaveformGlyph(tint: Color, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "wave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Restart),
+        label = "wavePhase"
+    )
+    Canvas(modifier = modifier) {
+        val s = 2.dp.toPx()
+        val baseHeights = listOf(0.45f, 0.85f, 1.0f, 0.75f, 0.45f)
+        val step = size.width / 5f
+        baseHeights.forEachIndexed { idx, base ->
+            val mod = (0.65f + 0.35f * sin(phase + idx * 0.9f)).coerceIn(0.35f, 1f)
+            val halfH = (size.height * base * mod) / 2f
+            val x = step * idx + step / 2f
+            drawLine(tint, Offset(x, size.height / 2f - halfH), Offset(x, size.height / 2f + halfH), strokeWidth = s, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun HeaderThreeDotsGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val r = 2.dp.toPx()
+        val cy = size.height / 2f
+        val xs = listOf(size.width * 0.18f, size.width * 0.50f, size.width * 0.82f)
+        xs.forEach { x -> drawCircle(tint, radius = r, center = Offset(x, cy)) }
+    }
+}
+
+@Composable
+private fun HeaderSpinnerArcGlyph(tint: Color, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "spinnerArc")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "spinnerDeg"
+    )
+    Canvas(modifier = modifier) {
+        val s = 2.dp.toPx()
+        drawArc(
+            color = tint,
+            startAngle = angle,
+            sweepAngle = 255f,
+            useCenter = false,
+            style = Stroke(width = s, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun HeaderDashedRingGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        drawCircle(
+            color = tint,
+            style = Stroke(
+                width = 1.8.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+            )
+        )
+    }
+}
+
+@Composable
+private fun HeaderRefreshGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = 2.2.dp.toPx()
+        val inset = s
+        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+        drawArc(tint, startAngle = -140f, sweepAngle = 125f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(width = s, cap = StrokeCap.Round))
+        drawArc(tint, startAngle = 40f, sweepAngle = 125f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(width = s, cap = StrokeCap.Round))
+        // Small arrowheads
+        drawLine(tint, Offset(size.width * 0.82f, size.height * 0.22f), Offset(size.width * 0.86f, size.height * 0.44f), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.82f, size.height * 0.44f), Offset(size.width * 0.64f, size.height * 0.42f), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.18f, size.height * 0.78f), Offset(size.width * 0.14f, size.height * 0.56f), strokeWidth = s, cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.18f, size.height * 0.56f), Offset(size.width * 0.36f, size.height * 0.58f), strokeWidth = s, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun AssistantThinkingProgressBar(
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "thinkingBar")
+    val fraction by transition.animateFloat(
+        initialValue = -0.40f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "thinkingBarPos"
+    )
+    Canvas(modifier = modifier.height(4.dp)) {
+        val trackColor = if (isDark) Color(0xFF262D28) else Color(0xFFE4E9DA)
+        val barColor = if (isDark) Color(0xFFC6FF3D) else Color(0xFF0B0B0C)
+        val r = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(color = trackColor, cornerRadius = r)
+        val segWidth = size.width * 0.40f
+        val left = (fraction * size.width).coerceIn(0f, size.width)
+        val right = (fraction * size.width + segWidth).coerceIn(0f, size.width)
+        if (right > left) {
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(left, 0f),
+                size = Size(right - left, size.height),
+                cornerRadius = r
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantTypingBubble(
+    surfaceBg: Color,
+    borderCol: Color,
+    isDark: Boolean
+) {
+    val transition = rememberInfiniteTransition(label = "aiTypingTransition")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "aiTypingPhase"
+    )
+    val dotColor = if (isDark) IfxLime else IfxBlack
+
+    Surface(
+        shape = RoundedCornerShape(
+            topStart = 20.dp,
+            topEnd = 20.dp,
+            bottomStart = 5.dp,
+            bottomEnd = 20.dp
+        ),
+        color = surfaceBg,
+        border = BorderStroke(1.dp, borderCol)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(3) { index ->
+                val wave = sin(phase - index * 0.9f)
+                val yOffset = (-3.5f * wave).dp
+                val dotAlpha = (0.45f + 0.55f * ((wave + 1f) / 2f)).coerceIn(0.35f, 1f)
+                Box(
+                    modifier = Modifier
+                        .offset(y = yOffset)
+                        .size(8.dp)
+                        .alpha(dotAlpha)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantTileCard(
+    title: String,
+    subtitle: String,
+    isLime: Boolean,
+    iconKind: SparkIconKind,
+    isDarkApp: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (isLime) IfxLime else if (isDarkApp) Color(0xFF151917) else IfxBlack
+    val titleCol = if (isLime) IfxBlack else Color.White
+    val subCol = if (isLime) IfxBlack.copy(alpha = 0.72f) else Color(0xFFA2A7B0)
+    val circleBg = if (isLime) IfxBlack else IfxLime
+    val iconTint = if (isLime) IfxLime else IfxBlack
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = bg,
+        border = if (!isLime && isDarkApp) BorderStroke(1.dp, Color(0xFF2B312D)) else null,
+        modifier = modifier.height(142.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(circleBg),
+                contentAlignment = Alignment.Center
+            ) {
+                if (iconKind == SparkIconKind.GEMINI_AGENT) {
+                    FourPointSparkleGlyph(tint = iconTint, modifier = Modifier.size(19.dp))
+                } else {
+                    SparkGlyphVector(iconKind = iconKind, tint = iconTint, modifier = Modifier.size(19.dp))
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp,
+                    color = titleCol,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontFamily = Inter,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = subCol,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TryAskingRow(
+    text: String,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (isDark) Color(0xFF151917) else Color.White,
+        border = BorderStroke(1.dp, if (isDark) Color(0xFF2B312D) else Color(0xFFE0E4EA)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = text,
+                fontFamily = Inter,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                color = if (isDark) Color.White else IfxBlack,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(IfxLime),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("→", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = IfxBlack)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantSparkActionCard(
+    spark: SparkRoutineItem,
+    appLanguage: AppLanguage,
+    turnOnLabel: String,
+    editLabel: String,
+    onTurnOnClick: () -> Unit,
+    onEditClick: () -> Unit
+) {
+    val stepCount = 1 + spark.resolvedActions().size.coerceAtLeast(1)
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = IfxLime,
+        modifier = Modifier.fillMaxWidth(0.92f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                    listOf(spark.primaryIcon, spark.actionIcon).forEach { icon ->
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.5.dp, IfxLime, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SparkGlyphVector(iconKind = icon, tint = IfxBlack, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(IfxBlack)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "$stepCount STEPS",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.7.sp,
+                        color = IfxLime
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = spark.localizedTitle(appLanguage),
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp,
+                    color = IfxBlack
+                )
+                Text(
+                    text = spark.localizedAbout(appLanguage),
+                    fontFamily = Inter,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = IfxBlack.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = onTurnOnClick,
+                    shape = CircleShape,
+                    color = IfxBlack,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = turnOnLabel,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = Color.White
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(IfxLime),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("✓", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = IfxBlack)
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onEditClick,
+                    shape = CircleShape,
+                    color = IfxLime,
+                    border = BorderStroke(1.3.dp, IfxBlack),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .height(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = editLabel,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp,
+                            color = IfxBlack
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantNavigationPillCard(
+    openingLabel: String,
+    pageTitle: String,
+    goLabel: String,
+    isDarkApp: Boolean,
+    onGoClick: () -> Unit
+) {
+    Surface(
+        onClick = onGoClick,
+        shape = CircleShape,
+        color = IfxBlack,
+        border = if (isDarkApp) BorderStroke(1.dp, Color(0xFF2E3631)) else null,
+        modifier = Modifier.fillMaxWidth(0.88f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(IfxLime),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SparkGlyphVector(iconKind = SparkIconKind.CLOCK_TRIGGER, tint = IfxBlack, modifier = Modifier.size(19.dp))
+                }
+                Column {
+                    Text(
+                        text = openingLabel,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp,
+                        color = IfxLime
+                    )
+                    Text(
+                        text = pageTitle,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.5.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(IfxLime)
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = goLabel,
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.5.sp,
+                    color = IfxBlack
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FourPointSparkleGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val p = Path().apply {
+            moveTo(cx, 0f)
+            quadraticTo(cx, cy, w, cy)
+            quadraticTo(cx, cy, cx, h)
+            quadraticTo(cx, cy, 0f, cy)
+            quadraticTo(cx, cy, cx, 0f)
+            close()
+        }
+        drawPath(path = p, color = tint)
+    }
+}
+
+@Composable
+private fun AssistantNewChatGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawLine(tint, Offset(w * 0.5f, h * 0.14f), Offset(w * 0.5f, h * 0.86f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, h * 0.5f), Offset(w * 0.86f, h * 0.5f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun AssistantTrashGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.7.dp.toPx()
+        val w = size.width
+        val h = size.height
+        // Lid
+        drawLine(tint, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.36f, h * 0.12f),
+            size = Size(w * 0.28f, h * 0.14f),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        // Bin body
+        val body = Path().apply {
+            moveTo(w * 0.24f, h * 0.26f)
+            lineTo(w * 0.28f, h * 0.86f)
+            lineTo(w * 0.72f, h * 0.86f)
+            lineTo(w * 0.76f, h * 0.26f)
+        }
+        drawPath(body, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(tint, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.42f, h * 0.70f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.58f, h * 0.42f), Offset(w * 0.58f, h * 0.70f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun AssistantMicGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.34f, h * 0.10f),
+            size = Size(w * 0.32f, h * 0.48f),
+            cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+            style = Stroke(width = stroke)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.20f, h * 0.34f),
+            size = Size(w * 0.60f, h * 0.38f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.72f),
+            end = Offset(w * 0.50f, h * 0.90f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.34f, h * 0.90f),
+            end = Offset(w * 0.66f, h * 0.90f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+private data class AssistantUiStrings(
+    val headerTitle: String,
+    val readySubtitle: String,
+    val activeSubtitle: String,
+    val typingSubtitle: String,
+    val newChatTitle: String,
+    val askPrefix: String,
+    val askSuffix: String,
+    val landingSubtitle: String,
+    val tileCreateTitle: String,
+    val tileCreateSub: String,
+    val tileCreatePrompt: String,
+    val tileBuilderTitle: String,
+    val tileBuilderSub: String,
+    val tileBuilderPrompt: String,
+    val tileNotebookTitle: String,
+    val tileNotebookSub: String,
+    val tileNotebookPrompt: String,
+    val tileHistoryTitle: String,
+    val tileHistorySub: String,
+    val tileHistoryPrompt: String,
+    val tryAskingHeader: String,
+    val tryPrompt1: String,
+    val tryPromptDark: String,
+    val tryPromptLight: String,
+    val todayPill: String,
+    val greeting: (String) -> String,
+    val turnOnChip: String,
+    val activeChip: String,
+    val editChip: String,
+    val openingPageHeader: String,
+    val themeUpdatedHeader: String,
+    val languageUpdatedHeader: String,
+    val goButton: String,
+    val newSparkChip: String,
+    val inputPlaceholder: String,
+    val createSparkIntro: String,
+    val clearDialogTitle: String,
+    val clearDialogMessage: String,
+    val clearDialogCancel: String,
+    val clearDialogConfirm: String,
+    val conversationsTitle: String,
+    val noSavedChats: String,
+    val messagesWord: String,
+    val thinkingStatus: String,
+    val listeningStatus: String,
+    val buildingStepStatus: (Int) -> String,
+    val offlineStatus: String,
+    val doneStatus: String,
+    val openingPrefix: String,
+    val offlineBannerText: String,
+    val chatHistoryItem: String,
+    val clearConversationItem: String
+)
+
+private fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = when (language) {
+    AppLanguage.TURKISH -> AssistantUiStrings(
+        headerTitle = "Spark Asistanı",
+        readySubtitle = "Yardıma hazır",
+        activeSubtitle = "Spark'larını ve sayfaları bilir",
+        typingSubtitle = "Yazıyor...",
+        newChatTitle = "Yeni sohbet",
+        askPrefix = "",
+        askSuffix = "'e sor",
+        landingSubtitle = "Spark oluşturmak veya doğru sayfaya gitmek için sohbet et.",
+        tileCreateTitle = "Spark Oluştur",
+        tileCreateSub = "Tek cümleyle anlat",
+        tileCreatePrompt = "Son tarih e-postalarını bana hatırlat",
+        tileBuilderTitle = "Oluşturucuyu Aç",
+        tileBuilderSub = "Akışı görsel düzenle",
+        tileBuilderPrompt = "Oluşturucuyu aç",
+        tileNotebookTitle = "Not Defteri",
+        tileNotebookSub = "Kayıtlı notların",
+        tileNotebookPrompt = "Not Defterini aç",
+        tileHistoryTitle = "Çalışma geçmişi",
+        tileHistorySub = "Nelerin çalıştığını gör",
+        tileHistoryPrompt = "Çalışma geçmişimi göster",
+        tryAskingHeader = "BUNLARI SORABİLİRSİN",
+        tryPrompt1 = "Son Spark'ım neden hata verdi?",
+        tryPromptDark = "Uygulamayı karanlık moda geçir",
+        tryPromptLight = "Uygulamayı aydınlık moda geçir",
+        todayPill = "Bugün",
+        greeting = { name -> "Merhaba $name. Ne otomatikleştirmek istediğini söyle ya da seni istediğin sayfaya götüreyim." },
+        turnOnChip = "Aç",
+        activeChip = "Aktif",
+        editChip = "Düzenle",
+        openingPageHeader = "SAYFA AÇILIYOR",
+        themeUpdatedHeader = "TEMA GÜNCELLENDİ",
+        languageUpdatedHeader = "DİL GÜNCELLENDİ",
+        goButton = "Git →",
+        newSparkChip = "Yeni Spark",
+        inputPlaceholder = "Sor veya bir Spark tarif et",
+        createSparkIntro = "Harika! Ne otomatikleştirmek istediğini tek cümleyle yaz (örneğin: \"Hafta içi her sabah 08:00'de su içmemi hatırlat\").",
+        clearDialogTitle = "Sohbeti temizle?",
+        clearDialogMessage = "Bu sohbeti silmek istediğine emin misin? Bu işlem geri alınamaz.",
+        clearDialogCancel = "Vazgeç",
+        clearDialogConfirm = "Sil",
+        conversationsTitle = "Sohbetler",
+        noSavedChats = "Henüz kayıtlı sohbet yok.",
+        messagesWord = "mesaj",
+        thinkingStatus = "Düşünüyor...",
+        listeningStatus = "Dinliyor...",
+        buildingStepStatus = { step -> "Oluşturuluyor · adım $step / 3" },
+        offlineStatus = "Çevrimdışı · bağlanıyor",
+        doneStatus = "Tamamlandı",
+        openingPrefix = "Açılıyor:",
+        offlineBannerText = "Bağlantı yok. Çevrimdışı modda yanıtlandı.",
+        chatHistoryItem = "Sohbet geçmişi",
+        clearConversationItem = "Sohbeti temizle"
+    )
+    AppLanguage.ARABIC -> AssistantUiStrings(
+        headerTitle = "مساعد Spark",
+        readySubtitle = "جاهز للمساعدة",
+        activeSubtitle = "يعرف Sparks وصفحاتك",
+        typingSubtitle = "يكتب...",
+        newChatTitle = "محادثة جديدة",
+        askPrefix = "اسأل ",
+        askSuffix = "أي شيء",
+        landingSubtitle = "تحدث لإنشاء Spark أو اطلب مني نقلك إلى الصفحة المناسبة.",
+        tileCreateTitle = "إنشاء Spark",
+        tileCreateSub = "صفه في جملة",
+        tileCreatePrompt = "ذكّرني برسائل المواعيد النهائية",
+        tileBuilderTitle = "فتح المنشئ",
+        tileBuilderSub = "عدّل المسار مرئياً",
+        tileBuilderPrompt = "افتح المنشئ",
+        tileNotebookTitle = "الدفتر",
+        tileNotebookSub = "ملاحظاتك المحفوظة",
+        tileNotebookPrompt = "افتح الدفتر",
+        tileHistoryTitle = "سجل التشغيل",
+        tileHistorySub = "شاهد ما تم تشغيله",
+        tileHistoryPrompt = "أظهر سجل التشغيل",
+        tryAskingHeader = "جرّب أن تسأل",
+        tryPrompt1 = "لماذا فشل آخر Spark؟",
+        tryPromptDark = "حوّل التطبيق إلى الوضع الداكن",
+        tryPromptLight = "حوّل التطبيق إلى الوضع الفاتح",
+        todayPill = "اليوم",
+        greeting = { name -> "مرحباً $name. أخبرني بما تريد أتمتته، أو اطلب مني فتح أي صفحة." },
+        turnOnChip = "تشغيل",
+        activeChip = "نشط",
+        editChip = "تعديل",
+        openingPageHeader = "فتح الصفحة",
+        themeUpdatedHeader = "تم تحديث المظهر",
+        languageUpdatedHeader = "تم تحديث اللغة",
+        goButton = "انتقال ←",
+        newSparkChip = "Spark جديد",
+        inputPlaceholder = "اسأل أو صف Spark",
+        createSparkIntro = "رائع! صف ما تريد أتمتته في جملة واحدة (مثلاً: \"ذكّرني بشرب الماء كل صباح الساعة 8\").",
+        clearDialogTitle = "مسح المحادثة؟",
+        clearDialogMessage = "هل أنت متأكد من أنك تريد حذف هذه المحادثة؟ لا يمكن التراجع عن ذلك.",
+        clearDialogCancel = "إلغاء",
+        clearDialogConfirm = "حذف",
+        conversationsTitle = "المحادثات",
+        noSavedChats = "لا توجد محادثات محفوظة بعد.",
+        messagesWord = "رسالة",
+        thinkingStatus = "يفكر...",
+        listeningStatus = "يستمع...",
+        buildingStepStatus = { step -> "جاري البناء · خطوة $step من 3" },
+        offlineStatus = "غير متصل · يعيد الاتصال",
+        doneStatus = "تم",
+        openingPrefix = "فتح",
+        offlineBannerText = "لا يوجد اتصال. تم الرد دون إنترنت.",
+        chatHistoryItem = "سجل المحادثات",
+        clearConversationItem = "مسح المحادثة"
+    )
+    else -> AssistantUiStrings(
+        headerTitle = "Spark Assistant",
+        readySubtitle = "Ready to help",
+        activeSubtitle = "Knows your Sparks and pages",
+        typingSubtitle = "Typing...",
+        newChatTitle = "New chat",
+        askPrefix = "Ask ",
+        askSuffix = "anything",
+        landingSubtitle = "Chat to create a Spark, or ask me to take you to the right page.",
+        tileCreateTitle = "Create a Spark",
+        tileCreateSub = "Describe it in a sentence",
+        tileCreatePrompt = "Remind me about deadline emails",
+        tileBuilderTitle = "Open Builder",
+        tileBuilderSub = "Edit a flow visually",
+        tileBuilderPrompt = "Open Builder",
+        tileNotebookTitle = "Notebook",
+        tileNotebookSub = "Your saved notes",
+        tileNotebookPrompt = "Open Notebook",
+        tileHistoryTitle = "Run history",
+        tileHistorySub = "See what ran",
+        tileHistoryPrompt = "Show me my run history",
+        tryAskingHeader = "TRY ASKING",
+        tryPrompt1 = "Why did my last Spark fail?",
+        tryPromptDark = "Switch the app to dark mode",
+        tryPromptLight = "Switch the app to light mode",
+        todayPill = "Today",
+        greeting = { name -> "Hi $name. Tell me what to automate, or ask me to take you to any page." },
+        turnOnChip = "Turn on",
+        activeChip = "Active",
+        editChip = "Edit",
+        openingPageHeader = "OPENING PAGE",
+        themeUpdatedHeader = "THEME UPDATED",
+        languageUpdatedHeader = "LANGUAGE UPDATED",
+        goButton = "Go →",
+        newSparkChip = "New Spark",
+        inputPlaceholder = "Ask or describe a Spark",
+        createSparkIntro = "Sure! Describe what you want to automate in one sentence (for example: \"Every weekday at 8 AM remind me to drink water\").",
+        clearDialogTitle = "Clear conversation?",
+        clearDialogMessage = "Are you sure you want to delete this conversation? This cannot be undone.",
+        clearDialogCancel = "Cancel",
+        clearDialogConfirm = "Delete",
+        conversationsTitle = "Conversations",
+        noSavedChats = "No saved conversations yet.",
+        messagesWord = "messages",
+        thinkingStatus = "Thinking…",
+        listeningStatus = "Listening…",
+        buildingStepStatus = { step -> "Building · step $step of 3" },
+        offlineStatus = "Offline · reconnecting",
+        doneStatus = "Done",
+        openingPrefix = "Opening",
+        offlineBannerText = "No connection. Drafting needs internet.",
+        chatHistoryItem = "Chat history",
+        clearConversationItem = "Clear conversation"
+    )
+}

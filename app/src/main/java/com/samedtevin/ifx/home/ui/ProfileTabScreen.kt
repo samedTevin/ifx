@@ -1877,56 +1877,6 @@ private fun HelpAndAboutSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.homeLayout,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            color = fg
-                        )
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (isDark) Color(0xFF121614) else Color(0xFFECEEF2))
-                                .padding(3.dp)
-                        ) {
-                            listOf(true to strings.emptyStateShort, false to "Sparks").forEach { (emptyFlag, label) ->
-                                val active = isEmptyState == emptyFlag
-                                Surface(
-                                    onClick = { onToggleEmptyState(emptyFlag) },
-                                    shape = CircleShape,
-                                    color = when {
-                                        active && isDark -> IfxLime
-                                        active -> IfxBlack
-                                        else -> Color.Transparent
-                                    }
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontFamily = Inter,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.5.sp,
-                                        color = when {
-                                            active && isDark -> IfxBlack
-                                            active -> Color.White
-                                            else -> subFg
-                                        },
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFEAECEF))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
                             .clickable(onClick = onRestoreDefaults)
                             .padding(horizontal = 18.dp, vertical = 15.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,

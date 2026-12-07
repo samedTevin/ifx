@@ -45,12 +45,20 @@ class IfxLocalRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 if (_isLoaded.value) return@withLock
+                val existingSparks = dbHelper.getAllSparks()
                 if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED)) {
-                    val existingSparks = dbHelper.getAllSparks()
                     if (existingSparks.isEmpty()) {
                         dbHelper.replaceAllSparks(defaultSparksProvider())
                     }
                     dbHelper.setMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED, true)
+                }
+                // Ensure official built-in app Sparks exist even if custom Sparks were created first
+                val currentIds = dbHelper.getAllSparks().map { it.id }.toSet()
+                val defaults = defaultSparksProvider()
+                defaults.forEachIndexed { idx, official ->
+                    if (official.id !in currentIds) {
+                        dbHelper.upsertSpark(official, sortOrder = 100 + idx)
+                    }
                 }
                 if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_PURGED_DUMMY_V2)) {
                     dbHelper.purgeLegacyDummyData()

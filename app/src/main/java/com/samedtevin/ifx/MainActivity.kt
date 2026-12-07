@@ -534,6 +534,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         coroutineScope.launch {
                             FirebaseAuthService.deleteCurrentAccount()
                             UserPreferencesDataStore.clearAccountCompletely(context)
+                            com.samedtevin.ifx.ai.SparkAssistantStore.clearAll(context)
                         }
                         currentDestination = AppDestination.WELCOME
                         Toast.makeText(context, "Account deleted", Toast.LENGTH_SHORT).show()

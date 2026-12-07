@@ -48,6 +48,17 @@ object IfxSparkScheduler {
         }
 
         val now = System.currentTimeMillis()
+
+        // Email-based Sparks (Deadline Email, Receipt Tracker, Bill Due Alert, custom email Sparks)
+        // run on a recurring background Gmail alarm check!
+        if (IfxWorkflowEngine.classifyTrigger(spark) == SparkTriggerKind.EMAIL_KEYWORD) {
+            val delayMs = if (allowSameMinuteGrace) 60_000L else 5 * 60_000L
+            val nextMillis = now + delayMs
+            val pendingIntent = buildScheduledPendingIntent(appContext, spark.id)
+            scheduleExactAlarmZeroWindow(appContext, nextMillis, pendingIntent)
+            return "Gmail check · every 5m"
+        }
+
         val nextMillis = computeNextTriggerMillis(
             spark = spark,
             nowMillis = now,

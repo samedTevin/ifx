@@ -185,7 +185,8 @@ data class SparkRoutineItem(
     val actions: List<String> = listOf("Run automated action"),
     val actionTemplates: List<String> = emptyList(),
     val sparkCode: String = "IFX-1042",
-    val params: List<SparkEditableParam> = emptyList()
+    val params: List<SparkEditableParam> = emptyList(),
+    val customColorHex: String? = null
 ) : Serializable {
 
     private fun interpolate(template: String): String {
@@ -688,6 +689,7 @@ fun HomeScreen(
     var showSparkBuilderSheet by rememberSaveable { mutableStateOf(false) }
     var showAiCreatorSheet by rememberSaveable { mutableStateOf(false) }
     var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
+    var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
 
     // Guided App Tour state (shown once to newcomers; skipped/completed persisted in DataStore)
     var showTourInviteDialog by rememberSaveable { mutableStateOf(false) }
@@ -992,6 +994,13 @@ fun HomeScreen(
             onSetThemeMode = { chosenMode ->
                 setThemeMode(chosenMode)
             },
+            onSetLanguage = { chosenLang ->
+                setAppLanguage(chosenLang)
+            },
+            onOpenNewSparkCreator = {
+                showAssistantScreen = false
+                showAiCreatorSheet = true
+            },
             onToggleSparkEnabled = { sparkId, enabled ->
                 toggleSparkEnabled(sparkId, enabled)
             },
@@ -1139,21 +1148,22 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                onClick = { showAssistantScreen = true },
-                                shape = CircleShape,
-                                color = IfxBlack,
-                                shadowElevation = if (isDarkTheme) 0.dp else 2.dp,
-                                border = BorderStroke(
-                                    width = 1.2.dp,
-                                    color = if (isDarkTheme) Color(0xFF2E3631) else IfxBlack
-                                ),
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    FourPointSparkleGlyph(
-                                        tint = IfxLime,
-                                        modifier = Modifier.size(20.dp)
+                            // Show compact header `ifx AI` button only when the floating bubble is hidden
+                            if (isFloatingAiHidden) {
+                                Box(
+                                    modifier = Modifier
+                                        .clickable {
+                                            isFloatingAiHidden = false
+                                            showAssistantScreen = true
+                                        }
+                                        .padding(end = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    IfxAiLogoBadge(
+                                        size = 42.dp,
+                                        state = IfxAiLogoState.IDLE,
+                                        compactBadge = true,
+                                        isDark = isDarkTheme
                                     )
                                 }
                             }
@@ -1516,6 +1526,16 @@ fun HomeScreen(
                                 showAiCreatorSheet = true
                             }
                         }
+                    )
+                }
+
+                // 5b. Floating Draggable `ifx AI` Bubble + Edge Docking + Hide-for-Now Overlay
+                if (!isTourActive && !isFloatingAiHidden) {
+                    IfxFloatingAiOverlay(
+                        isDark = isDarkTheme,
+                        appLanguage = appLanguage,
+                        onOpenAssistant = { showAssistantScreen = true },
+                        onHideForNow = { isFloatingAiHidden = true }
                     )
                 }
 
@@ -2452,15 +2472,32 @@ private fun Spark3DCard(
     modifier: Modifier = Modifier
 ) {
     val topic = spark.topic
-    val isDarkCard = topic == SparkTopic.NIGHT
+    val customBgColor = remember(spark.customColorHex) {
+        spark.customColorHex?.let { hex ->
+            runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+        }
+    }
+    val isDarkCard = if (customBgColor != null) {
+        spark.customColorHex.equals("#111412", ignoreCase = true)
+    } else {
+        topic == SparkTopic.NIGHT
+    }
 
-    val cardBg = topic.heroBg
-    val titleColor = topic.heroContent
-    val descColor = topic.heroSubtle
-    val microLabelColor = topic.heroSubtle.copy(alpha = 0.78f)
+    val cardBg = customBgColor ?: topic.heroBg
+    val titleColor = if (customBgColor != null) {
+        if (isDarkCard) Color.White else IfxBlack
+    } else {
+        topic.heroContent
+    }
+    val descColor = if (customBgColor != null) {
+        if (isDarkCard) Color(0xFFB5BDC4) else IfxBlack.copy(alpha = 0.76f)
+    } else {
+        topic.heroSubtle
+    }
+    val microLabelColor = descColor.copy(alpha = 0.78f)
     val badgeBg = if (isDarkCard) IfxLime else Color.White
     val stepsBg = if (isDarkCard) IfxLime else IfxBlack
-    val stepsText = if (isDarkCard) IfxBlack else topic.tileIcon
+    val stepsText = if (isDarkCard) IfxBlack else if (customBgColor != null) IfxLime else topic.tileIcon
 
     val cardBorderColor by animateColorAsState(
         targetValue = when {
@@ -3674,50 +3711,6 @@ private fun ProfileAndPreferencesSheet(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Home layout",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = fg
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isDark) Color(0xFF121614) else Color(0xFFECEEF2))
-                                .padding(2.dp)
-                        ) {
-                            listOf(true to "Empty", false to "Sparks").forEach { (emptyFlag, label) ->
-                                val active = isEmptyState == emptyFlag
-                                Surface(
-                                    onClick = { onToggleEmptyState(emptyFlag) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = when {
-                                        active && isDark -> IfxLime
-                                        active -> Color.White
-                                        else -> Color.Transparent
-                                    },
-                                    shadowElevation = if (active && !isDark) 1.dp else 0.dp
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontFamily = Inter,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = if (active) IfxBlack else subFg,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
 
                     HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFEAECEF))
 

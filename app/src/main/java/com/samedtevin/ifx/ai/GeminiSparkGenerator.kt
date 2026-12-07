@@ -25,23 +25,25 @@ data class SparkGenerationResult(
 )
 
 /**
- * Generates structured IFX Sparks via Firebase AI Logic (Gemini 2.5 Flash)
+ * Generates structured IFX Sparks via Firebase AI Logic (Gemini 3.5 Flash-Lite)
  * and automatically falls back to local offline parsing if offline or unavailable.
  */
 object GeminiSparkGenerator {
 
-    private const val MODEL_NAME = "gemini-2.5-flash"
-    private const val TIMEOUT_MS = 12_000L
+    private val MODEL_CANDIDATES = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite"
+    )
+    private const val TIMEOUT_MS = 14_000L
 
-    private val model by lazy {
+    private fun buildModel(modelName: String) =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = MODEL_NAME,
+            modelName = modelName,
             generationConfig = generationConfig {
-                temperature = 0.2f
+                temperature = 0.25f
                 responseMimeType = "application/json"
             }
         )
-    }
 
     suspend fun generateSpark(
         userPrompt: String,
@@ -56,30 +58,32 @@ object GeminiSparkGenerator {
             )
         }
 
-        val geminiResult = runCatching {
-            withTimeout(TIMEOUT_MS) {
-                val response = model.generateContent(buildPrompt(clean, appLanguage))
-                val rawText = response.text?.trim().orEmpty()
-                parseGeminiJsonToSpark(rawText, clean)
-                    ?: error("Unparseable Gemini JSON response")
+        val prompt = buildPrompt(clean, appLanguage)
+        var lastError: Throwable? = null
+        for (modelName in MODEL_CANDIDATES) {
+            val attempt = runCatching {
+                withTimeout(TIMEOUT_MS) {
+                    val response = buildModel(modelName).generateContent(prompt)
+                    val rawText = response.text?.trim().orEmpty()
+                    parseGeminiJsonToSpark(rawText, clean)
+                        ?: error("Unparseable Gemini JSON response")
+                }
             }
-        }
-
-        geminiResult.fold(
-            onSuccess = { spark ->
-                SparkGenerationResult(
-                    spark = spark,
+            if (attempt.isSuccess) {
+                return@withContext SparkGenerationResult(
+                    spark = attempt.getOrThrow(),
                     generatedByGemini = true
                 )
-            },
-            onFailure = { err ->
-                Log.w("GeminiSparkGenerator", "Gemini fallback triggered: ${err.message}", err)
-                SparkGenerationResult(
-                    spark = draftSparkFromPrompt(clean),
-                    generatedByGemini = false,
-                    fallbackReason = err.message ?: "Offline fallback"
-                )
             }
+            lastError = attempt.exceptionOrNull()
+            Log.w("GeminiSparkGenerator", "Model $modelName failed: ${lastError?.message}")
+        }
+
+        Log.w("GeminiSparkGenerator", "Gemini fallback triggered: ${lastError?.message}", lastError)
+        SparkGenerationResult(
+            spark = draftSparkFromPrompt(clean),
+            generatedByGemini = false,
+            fallbackReason = lastError?.message ?: "Offline fallback"
         )
     }
 

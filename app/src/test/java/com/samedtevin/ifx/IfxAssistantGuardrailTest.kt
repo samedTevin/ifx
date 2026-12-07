@@ -101,6 +101,39 @@ class IfxAssistantGuardrailTest {
     }
 
     @Test
+    fun localDirectAction_handlesDisableDarkModeAndLanguageSwitch() {
+        val disableDark = IfxAssistantEngine.tryLocalDirectAction(
+            "disable dark mode",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertNotNull(disableDark)
+        assertEquals(AppThemeMode.LIGHT, (disableDark!!.action as IfxAssistantAction.SwitchTheme).mode)
+
+        val switchLang = IfxAssistantEngine.tryLocalDirectAction(
+            "translate it to turkish",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertNotNull(switchLang)
+        assertEquals(AppLanguage.TURKISH, (switchLang!!.action as IfxAssistantAction.SwitchLanguage).language)
+    }
+
+    @Test
+    fun offlineFallback_answersCreatorQuestionWithoutCreatingSpark() {
+        val reply = IfxAssistantEngine.offlineFallback(
+            "who is the builder of that app",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertEquals(IfxAssistantAction.None, reply.action)
+        assertTrue(reply.text.contains("Samed Tevin"))
+    }
+
+    @Test
     fun parseAssistantJson_parsesNavigationAndMatchSpark() {
         val json = """
             {

@@ -51,6 +51,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 action_templates_json TEXT NOT NULL,
                 spark_code TEXT NOT NULL,
                 params_json TEXT NOT NULL,
+                custom_color_hex TEXT,
                 updated_at INTEGER NOT NULL
             )
             """.trimIndent()
@@ -105,7 +106,11 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future schema migrations go here without dropping user data.
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_SPARKS ADD COLUMN custom_color_hex TEXT")
+            }
+        }
     }
 
     fun getMetaFlag(key: String): Boolean {
@@ -222,6 +227,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
         put("action_templates_json", LocalJsonCodec.encodeStringList(actionTemplates))
         put("spark_code", sparkCode)
         put("params_json", LocalJsonCodec.encodeParams(params))
+        put("custom_color_hex", customColorHex)
         put("updated_at", System.currentTimeMillis())
     }
 
@@ -250,7 +256,8 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
             actions = LocalJsonCodec.decodeStringList(getString(getColumnIndexOrThrow("actions_json"))),
             actionTemplates = LocalJsonCodec.decodeStringList(getString(getColumnIndexOrThrow("action_templates_json"))),
             sparkCode = getString(getColumnIndexOrThrow("spark_code")),
-            params = LocalJsonCodec.decodeParams(getString(getColumnIndexOrThrow("params_json")))
+            params = LocalJsonCodec.decodeParams(getString(getColumnIndexOrThrow("params_json"))),
+            customColorHex = getColumnIndex("custom_color_hex").takeIf { it >= 0 && !isNull(it) }?.let { getString(it) }
         )
     }
 
@@ -456,7 +463,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "ifx_local.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
 
         private const val TABLE_SPARKS = "sparks"
         private const val TABLE_NOTEBOOK = "notebook_entries"

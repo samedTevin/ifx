@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +80,7 @@ fun AiSparkCreatorSheet(
     val coroutineScope = rememberCoroutineScope()
     var prompt by rememberSaveable { mutableStateOf("") }
     var isGenerating by rememberSaveable { mutableStateOf(false) }
+    var selectedColorHex by rememberSaveable { mutableStateOf(SPARK_CARD_COLOR_PRESETS.first().hex) }
 
     ModalBottomSheet(
         onDismissRequest = { if (!isGenerating) onDismiss() },
@@ -198,6 +200,56 @@ fun AiSparkCreatorSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // Card Color Picker for the new custom Spark
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = aiStrings.cardColorLabel,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = fg
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SPARK_CARD_COLOR_PRESETS.forEach { preset ->
+                            val isSelected = selectedColorHex.equals(preset.hex, ignoreCase = true)
+                            val swatchColor = preset.color
+                            val checkColor = if (preset.isDark) IfxLime else IfxBlack
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.2.dp,
+                                        color = if (isSelected) {
+                                            if (isDark) IfxLime else IfxBlack
+                                        } else {
+                                            if (isDark) Color(0xFF343B36) else Color(0xFFD0D5DD)
+                                        },
+                                        shape = CircleShape
+                                    )
+                                    .padding(3.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .clickable { selectedColorHex = preset.hex },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Text(
+                                        text = "✓",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp,
+                                        color = checkColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
                         val clean = prompt.trim()
@@ -212,7 +264,7 @@ fun AiSparkCreatorSheet(
                                 "Generated offline (fallback)"
                             }
                             Toast.makeText(context, statusMsg, Toast.LENGTH_SHORT).show()
-                            onSparkGenerated(result.spark)
+                            onSparkGenerated(result.spark.copy(customColorHex = selectedColorHex))
                         }
                     },
                     enabled = prompt.isNotBlank(),
@@ -239,10 +291,26 @@ fun AiSparkCreatorSheet(
     }
 }
 
+private data class SparkCardColorPreset(
+    val hex: String,
+    val color: Color,
+    val isDark: Boolean = false
+)
+
+private val SPARK_CARD_COLOR_PRESETS = listOf(
+    SparkCardColorPreset("#C8FF2E", Color(0xFFC8FF2E), isDark = false),
+    SparkCardColorPreset("#111412", Color(0xFF111412), isDark = true),
+    SparkCardColorPreset("#38BDF8", Color(0xFF38BDF8), isDark = false),
+    SparkCardColorPreset("#FF6B4A", Color(0xFFFF6B4A), isDark = false),
+    SparkCardColorPreset("#A78BFA", Color(0xFFA78BFA), isDark = false),
+    SparkCardColorPreset("#FACC15", Color(0xFFFACC15), isDark = false)
+)
+
 private data class AiCreatorStrings(
     val title: String,
     val description: String,
     val placeholder: String,
+    val cardColorLabel: String,
     val generateButton: String,
     val draftingTitle: String,
     val draftingSubtitle: String
@@ -253,6 +321,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Create with AI",
         description = "Describe what you want in plain words. AI will build the workflow nodes for you.",
         placeholder = "e.g. Every weekday at 7:30 AM remind me to stretch and save a daily note",
+        cardColorLabel = "Card Color",
         generateButton = "Generate Spark  →",
         draftingTitle = "Drafting your Spark...",
         draftingSubtitle = "Building trigger and actions from your description."
@@ -261,6 +330,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Yapay Zeka ile Oluştur",
         description = "İstediğini günlük dille yaz. Yapay zeka akış adımlarını senin için kursun.",
         placeholder = "örn. Hafta içi her gün 07:30'da esnemeyi hatırlat ve günlük not kaydet",
+        cardColorLabel = "Kart Rengi",
         generateButton = "Spark Oluştur  →",
         draftingTitle = "Spark hazırlanıyor...",
         draftingSubtitle = "Açıklamandan tetikleyici ve eylemler oluşturuluyor."
@@ -269,6 +339,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "إنشاء بالذكاء الاصطناعي",
         description = "صف ما تريده بكلمات بسيطة. سيبني الذكاء الاصطناعي خطوات المسار لك.",
         placeholder = "مثال: كل يوم عمل الساعة 7:30 صباحاً ذكّرني بالتمدد واحفظ ملاحظة يومية",
+        cardColorLabel = "لون البطاقة",
         generateButton = "إنشاء Spark  ←",
         draftingTitle = "جاري تجهيز Spark...",
         draftingSubtitle = "جاري بناء المُشغّل والإجراءات من وصفك."
@@ -277,6 +348,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Mit KI erstellen",
         description = "Beschreibe einfach, was du möchtest. Die KI baut die Workflow-Knoten für dich.",
         placeholder = "z. B. Werktags um 7:30 Uhr ans Dehnen erinnern und eine Tagesnotiz speichern",
+        cardColorLabel = "Kartenfarbe",
         generateButton = "Spark erstellen  →",
         draftingTitle = "Spark wird erstellt...",
         draftingSubtitle = "Auslöser und Aktionen werden aus deiner Beschreibung erstellt."
@@ -285,6 +357,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Crear con IA",
         description = "Describe lo que quieres con palabras simples. La IA creará los nodos por ti.",
         placeholder = "ej. De lunes a viernes a las 7:30 recuérdame estirar y guarda una nota diaria",
+        cardColorLabel = "Color de tarjeta",
         generateButton = "Generar Spark  →",
         draftingTitle = "Creando tu Spark...",
         draftingSubtitle = "Construyendo disparador y acciones desde tu descripción."
@@ -293,6 +366,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Créer avec l'IA",
         description = "Décrivez ce que vous voulez simplement. L'IA crée les étapes du flux pour vous.",
         placeholder = "ex. En semaine à 7h30, rappelle-moi de m'étirer et enregistre une note",
+        cardColorLabel = "Couleur de carte",
         generateButton = "Générer le Spark  →",
         draftingTitle = "Création de votre Spark...",
         draftingSubtitle = "Construction du déclencheur et des actions depuis votre texte."
@@ -301,6 +375,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Crea con l'IA",
         description = "Descrivi cosa vuoi con parole semplici. L'IA costruirà i nodi del flusso per te.",
         placeholder = "es. Nei giorni feriali alle 7:30 ricordami di fare stretching e salva una nota",
+        cardColorLabel = "Colore scheda",
         generateButton = "Genera Spark  →",
         draftingTitle = "Creazione dello Spark...",
         draftingSubtitle = "Costruzione di trigger e azioni dalla tua descrizione."
@@ -309,6 +384,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Criar com IA",
         description = "Descreva o que você quer em palavras simples. A IA montará os nós do fluxo.",
         placeholder = "ex. Dias úteis às 7:30 lembre-me de alongar e salve uma nota diária",
+        cardColorLabel = "Cor do cartão",
         generateButton = "Gerar Spark  →",
         draftingTitle = "Montando seu Spark...",
         draftingSubtitle = "Criando gatilho e ações a partir da sua descrição."
@@ -317,6 +393,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "Создать с ИИ",
         description = "Опишите задачу простыми словами. ИИ соберёт узлы автоматизации за вас.",
         placeholder = "напр. По будням в 7:30 напоминай о разминке и сохраняй заметку",
+        cardColorLabel = "Цвет карточки",
         generateButton = "Создать Spark  →",
         draftingTitle = "Создаём Spark...",
         draftingSubtitle = "Собираем триггер и действия по вашему описанию."
@@ -325,6 +402,7 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
         title = "AIで作成",
         description = "やりたいことを自然な言葉で入力してください。AIがワークフローを組み立てます。",
         placeholder = "例：平日の朝7:30にストレッチを通知して、ノートに記録する",
+        cardColorLabel = "カードカラー",
         generateButton = "Sparkを生成  →",
         draftingTitle = "Sparkを作成中...",
         draftingSubtitle = "説明からトリガーとアクションを構築しています。"

@@ -1,11 +1,14 @@
 package com.samedtevin.ifx.home.ui
 
+import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -382,9 +388,26 @@ fun NotebookTabSection(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                filteredNotes.forEach { note ->
-                    key(note.id) {
+            val context = LocalContext.current
+            var longPressedNote by remember { mutableStateOf<NotebookEntry?>(null) }
+            val pinnedNotes = remember(filteredNotes) { filteredNotes.filter { it.isPinned } }
+            val unpinnedNotes = remember(filteredNotes) { filteredNotes.filter { !it.isPinned } }
+            val showSectionHeaders = pinnedNotes.isNotEmpty() && activeFilter != NotebookFilter.PINNED
+
+            @Composable
+            fun RenderNotebookSwipeCard(note: NotebookEntry) {
+                key(note.id) {
+                    IfxSwipeActionCard(
+                        cornerRadius = 24.dp,
+                        swipeRightLabel = if (note.isPinned) "UNPIN" else "PIN",
+                        swipeRightGlyph = IfxSwipeGlyph.PIN,
+                        onSwipeRight = { onTogglePin(note.id) },
+                        swipeLeftLabel = "DELETE",
+                        swipeLeftGlyph = IfxSwipeGlyph.TRASH,
+                        onSwipeLeft = { onDeleteNote(note.id) },
+                        enableTilt = false,
+                        showTopStamp = false
+                    ) {
                         OfflineNotebookCard(
                             note = note,
                             appLanguage = appLanguage,
@@ -394,10 +417,66 @@ fun NotebookTabSection(
                                 editingNote = note
                                 isCreatingNew = false
                             },
+                            onLongPress = { longPressedNote = note },
                             onTogglePin = { onTogglePin(note.id) }
                         )
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (showSectionHeaders) {
+                    Text(
+                        text = "PINNED",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 1.2.sp,
+                        color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF4B5543),
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                    )
+                    pinnedNotes.forEach { note -> RenderNotebookSwipeCard(note) }
+
+                    if (unpinnedNotes.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "ALL NOTES",
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 1.2.sp,
+                            color = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF4B5543),
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
+                        unpinnedNotes.forEach { note -> RenderNotebookSwipeCard(note) }
+                    }
+                } else {
+                    filteredNotes.forEach { note -> RenderNotebookSwipeCard(note) }
+                }
+            }
+
+            longPressedNote?.let { target ->
+                NotebookLongPressSheet(
+                    note = target,
+                    isDarkTheme = isDarkTheme,
+                    onDismiss = { longPressedNote = null },
+                    onTogglePin = { onTogglePin(target.id) },
+                    onEdit = {
+                        editingNote = target
+                        isCreatingNew = false
+                    },
+                    onShare = {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, target.title)
+                            putExtra(Intent.EXTRA_TEXT, "${target.title}\n\n${target.content}")
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(shareIntent, "Share note"))
+                        }
+                    },
+                    onDelete = { onDeleteNote(target.id) }
+                )
             }
         }
     }
@@ -425,6 +504,7 @@ fun NotebookTabSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OfflineNotebookCard(
     note: NotebookEntry,
@@ -432,23 +512,29 @@ private fun OfflineNotebookCard(
     strings: IfxLocalizedStrings,
     isDarkTheme: Boolean = false,
     onClick: () -> Unit,
+    onLongPress: () -> Unit = {},
     onTogglePin: () -> Unit
 ) {
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = if (isDarkTheme) Color(0xFF151917) else Color.White,
         border = BorderStroke(
             width = if (note.isPinned) 1.5.dp else 1.2.dp,
             color = when {
                 note.isPinned && isDarkTheme -> IfxLime
-                note.isPinned -> IfxBlack
+                note.isPinned -> Color(0xFFD5DBC8)
                 isDarkTheme -> Color(0xFF2B312D)
-                else -> Color(0xFFE4E7EC)
+                else -> Color(0xFFD5DBC8)
             }
         ),
-        shadowElevation = if (isDarkTheme) 0.dp else if (note.isPinned) 4.dp else 2.dp,
-        modifier = Modifier.fillMaxWidth()
+        shadowElevation = if (isDarkTheme) 0.dp else if (note.isPinned) 3.dp else 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress
+            )
     ) {
         Column(
             modifier = Modifier
@@ -518,30 +604,38 @@ private fun OfflineNotebookCard(
                         .clip(CircleShape)
                         .background(
                             when {
-                                note.isPinned -> IfxLime
+                                note.isPinned -> IfxBlack
                                 isDarkTheme -> Color(0xFF242B27)
-                                else -> Color(0xFFF3F4F6)
+                                else -> Color(0xFFEEF1E8)
                             }
                         )
                         .border(
-                            width = if (note.isPinned || isDarkTheme) 1.dp else 0.dp,
-                            color = when {
-                                note.isPinned -> IfxBlack
-                                isDarkTheme -> Color(0xFF343B36)
-                                else -> Color.Transparent
-                            },
+                            width = if (isDarkTheme && note.isPinned) 1.dp else 0.dp,
+                            color = if (isDarkTheme && note.isPinned) IfxLime else Color.Transparent,
                             shape = CircleShape
                         )
                         .clickable(onClick = onTogglePin)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
-                    Text(
-                        text = if (note.isPinned) strings.pinnedState else strings.pinAction,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = if (note.isPinned) IfxBlack else if (isDarkTheme) Color.White else IfxBlack
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (note.isPinned) {
+                            IfxSwipeGlyphIcon(
+                                glyph = IfxSwipeGlyph.PIN,
+                                tint = IfxLime,
+                                size = 12.dp
+                            )
+                        }
+                        Text(
+                            text = if (note.isPinned) strings.pinnedState else strings.pinAction,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.5.sp,
+                            color = if (note.isPinned) IfxLime else if (isDarkTheme) Color.White else IfxBlack
+                        )
+                    }
                 }
             }
 

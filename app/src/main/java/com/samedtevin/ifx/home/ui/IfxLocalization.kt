@@ -207,6 +207,7 @@ data class IfxLocalizedStrings(
 )
 
 fun SparkCategory.localizedLabel(s: IfxLocalizedStrings): String = when (this) {
+    SparkCategory.FAVORITES -> "Favorites"
     SparkCategory.RECOMMENDED -> s.catRecommended
     SparkCategory.MOST_POPULAR -> s.catMostPopular
     SparkCategory.HEALTHY -> s.catHealthy
@@ -217,6 +218,7 @@ fun SparkCategory.localizedLabel(s: IfxLocalizedStrings): String = when (this) {
 }
 
 fun SparkCategory.localizedRecommendation(s: IfxLocalizedStrings): String = when (this) {
+    SparkCategory.FAVORITES -> "Your starred Sparks for quick access"
     SparkCategory.RECOMMENDED -> s.catRecommendedSub
     SparkCategory.MOST_POPULAR -> s.catMostPopularSub
     SparkCategory.HEALTHY -> s.catHealthySub

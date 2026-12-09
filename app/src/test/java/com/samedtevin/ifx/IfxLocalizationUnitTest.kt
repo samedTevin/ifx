@@ -6,7 +6,10 @@ import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkParamType
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import com.samedtevin.ifx.home.ui.builderStringsForLanguage
+import com.samedtevin.ifx.home.ui.canonicalizeNotebookTag
+import com.samedtevin.ifx.home.ui.connectedAppsStringsFor
 import com.samedtevin.ifx.home.ui.formatRelativeTimeLocalized
+import com.samedtevin.ifx.home.ui.localizeNotebookTag
 import com.samedtevin.ifx.home.ui.localizedAbout
 import com.samedtevin.ifx.home.ui.localizedActions
 import com.samedtevin.ifx.home.ui.localizedLabel
@@ -14,8 +17,13 @@ import com.samedtevin.ifx.home.ui.localizedRecommendation
 import com.samedtevin.ifx.home.ui.localizedTitle
 import com.samedtevin.ifx.home.ui.localizedTriggerText
 import com.samedtevin.ifx.home.ui.stringsForLanguage
+import com.samedtevin.ifx.home.ui.swipeStringsFor
+import com.samedtevin.ifx.home.ui.validateNotebookTagsInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -142,5 +150,47 @@ class IfxLocalizationUnitTest {
                 assertEquals(2, officialDeadline.localizedActions(lang).size)
             }
         }
+    }
+
+    @Test
+    fun notebookTags_localizeAndCanonicalizeAcrossAllTenLanguages() {
+        val presets = listOf("Deadline", "Study", "Personal", "Review", "Work", "Idea", "Inbox")
+        AppLanguage.entries.forEach { lang ->
+            val s = stringsForLanguage(lang)
+            assertFalse(
+                "noteTagsLabel should not contain developer '(comma' hint in ${lang.englishName}",
+                s.noteTagsLabel.contains("(")
+            )
+            val swipe = swipeStringsFor(lang)
+            val connected = connectedAppsStringsFor(lang)
+            assertTrue(swipe.undoButton.isNotBlank())
+            assertTrue(connected.manageAccessBtn.isNotBlank())
+
+            presets.forEach { canonical ->
+                val localized = localizeNotebookTag(canonical, lang)
+                assertTrue(localized.isNotBlank())
+                assertEquals(canonical, canonicalizeNotebookTag(localized))
+            }
+            // Custom user tag stays verbatim
+            assertEquals("GraduationProject", localizeNotebookTag("GraduationProject", lang))
+        }
+
+        assertEquals("Son Tarih", localizeNotebookTag("Deadline", AppLanguage.TURKISH))
+        assertEquals("Gelen Kutusu", localizeNotebookTag("Inbox", AppLanguage.TURKISH))
+        assertEquals("Favoriler", SparkCategory.FAVORITES.localizedLabel(stringsForLanguage(AppLanguage.TURKISH)))
+    }
+
+    @Test
+    fun notebookTagValidation_flagsInvalidInputAndAcceptsValidLocalizedTags() {
+        assertNull(validateNotebookTagsInput("", AppLanguage.TURKISH))
+        assertNull(validateNotebookTagsInput("Çalışma, İş, Gelen Kutusu", AppLanguage.TURKISH))
+        assertNull(validateNotebookTagsInput("دراسة، عمل", AppLanguage.ARABIC))
+        assertNull(validateNotebookTagsInput("学習、仕事", AppLanguage.JAPANESE))
+
+        assertNotNull(validateNotebookTagsInput("Work@@Study", AppLanguage.ENGLISH))
+        assertNotNull(validateNotebookTagsInput("Çalışma,, İş", AppLanguage.TURKISH))
+        assertNotNull(validateNotebookTagsInput("Çalışma,", AppLanguage.TURKISH))
+        assertNotNull(validateNotebookTagsInput("Study Work Personal", AppLanguage.ENGLISH))
+        assertNotNull(validateNotebookTagsInput("a, b, c, d, e, f, g, h, i", AppLanguage.ENGLISH))
     }
 }

@@ -340,19 +340,20 @@ fun SparkBuilderEditor(
 
     fun validateWorkflow(): List<ValidationIssue> {
         val issues = mutableListOf<ValidationIssue>()
+        val inspectorText = builderInspectorStringsFor(appLanguage)
         nodes.forEach { node ->
             val cleanTitle = node.title.trim()
             if (cleanTitle.length < 3) {
-                issues.add(ValidationIssue(node.id, node.label, "Step description is too short."))
+                issues.add(ValidationIssue(node.id, node.label, inspectorText.stepTooShort))
             } else if (looksLikeGibberish(cleanTitle)) {
-                issues.add(ValidationIssue(node.id, node.label, "\"$cleanTitle\" does not look like a valid step."))
+                issues.add(ValidationIssue(node.id, node.label, inspectorText.invalidStepWord(cleanTitle)))
             }
         }
         draftParams.forEach { param ->
             val targetNodeId = if (param.appliesToTrigger) "if_trigger" else "do_action_0"
-            val err = validateParamValue(param)
+            val err = validateParamValue(param, appLanguage)
             if (err != null) {
-                issues.add(ValidationIssue(targetNodeId, param.label, err))
+                issues.add(ValidationIssue(targetNodeId, param.localizedLabel(appLanguage), err))
             }
         }
         return issues
@@ -510,13 +511,28 @@ fun SparkBuilderEditor(
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "←",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = if (isDark) Color.White else IfxBlack
-                        )
+                        val arrowTint = if (isDark) Color.White else IfxBlack
+                        Canvas(modifier = Modifier.size(17.dp)) {
+                            val sw = 2.2.dp.toPx()
+                            val cy = size.height * 0.50f
+                            drawLine(
+                                color = arrowTint,
+                                start = Offset(size.width * 0.84f, cy),
+                                end = Offset(size.width * 0.16f, cy),
+                                strokeWidth = sw,
+                                cap = StrokeCap.Round
+                            )
+                            val head = Path().apply {
+                                moveTo(size.width * 0.46f, size.height * 0.20f)
+                                lineTo(size.width * 0.16f, cy)
+                                lineTo(size.width * 0.46f, size.height * 0.80f)
+                            }
+                            drawPath(
+                                path = head,
+                                color = arrowTint,
+                                style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
                     }
                 }
 
@@ -2156,6 +2172,7 @@ private fun IfxDetailedNodeSheet(
             }
 
             // 2. Scannable Node Metadata Strip (Service · Timing · Failure policy)
+            val inspectorStrings = remember(appLanguage) { builderInspectorStringsFor(appLanguage) }
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (isDark) Color(0xFF1A201D) else Color(0xFFF7F8FA),
@@ -2168,16 +2185,16 @@ private fun IfxDetailedNodeSheet(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    NodeMetaColumn(label = "Service", value = localizeServiceName(node.serviceName, bStrings), modifier = Modifier.weight(1f))
-                    NodeMetaColumn(label = "Timing", value = node.timingRule, modifier = Modifier.weight(1f))
-                    NodeMetaColumn(label = "On failure", value = node.onFailureRule, modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = inspectorStrings.serviceLabel, value = localizeServiceName(node.serviceName, bStrings), modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = inspectorStrings.timingLabel, value = node.timingRule, modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = inspectorStrings.onFailureLabel, value = node.onFailureRule, modifier = Modifier.weight(1f))
                 }
             }
 
             // 3. Execution Statement
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Execution",
+                    text = inspectorStrings.executionHeading,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -2201,7 +2218,7 @@ private fun IfxDetailedNodeSheet(
                     }
                 } else {
                     val titleErr = if (titleDraft.trim().length < 3 || looksLikeGibberish(titleDraft)) {
-                        "Enter a clear step description"
+                        inspectorStrings.clearStepDescPrompt
                     } else null
                     OutlinedTextField(
                         value = titleDraft,
@@ -2223,7 +2240,7 @@ private fun IfxDetailedNodeSheet(
             if (nodeParams.isNotEmpty() && node.isOfficialCore) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Configuration",
+                        text = inspectorStrings.configurationHeading,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -2437,7 +2454,7 @@ private fun IfxDetailedNodeSheet(
                             }
 
                             SparkParamType.KEYWORD, SparkParamType.ACTIVITY -> {
-                                val err = validateParamValue(param)
+                                val err = validateParamValue(param, appLanguage)
                                 OutlinedTextField(
                                     value = param.value,
                                     onValueChange = { onUpdateParam(param.key, it) },
@@ -2459,7 +2476,7 @@ private fun IfxDetailedNodeSheet(
             if (!isOfficialSpark) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Step Settings",
+                        text = inspectorStrings.stepSettingsHeading,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -2469,10 +2486,10 @@ private fun IfxDetailedNodeSheet(
                     // Service Switcher
                     Box(modifier = Modifier.fillMaxWidth()) {
                         SelectorInputRow(
-                            label = "App / Service",
+                            label = inspectorStrings.appServiceLabel,
                             value = node.serviceName,
                             iconKind = node.iconKind,
-                            actionHint = "Change ▾",
+                            actionHint = "${inspectorStrings.changeAction} ▾",
                             onClick = { serviceMenuOpen = true }
                         )
                         DropdownMenu(
@@ -2509,7 +2526,7 @@ private fun IfxDetailedNodeSheet(
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             CompactDropdownSelector(
-                                label = "Timing",
+                                label = inspectorStrings.timingLabel,
                                 value = node.timingRule,
                                 onClick = { timingMenuOpen = true }
                             )
@@ -2534,7 +2551,7 @@ private fun IfxDetailedNodeSheet(
 
                         Box(modifier = Modifier.weight(1f)) {
                             CompactDropdownSelector(
-                                label = "On failure",
+                                label = inspectorStrings.onFailureLabel,
                                 value = node.onFailureRule,
                                 onClick = { failureMenuOpen = true }
                             )
@@ -2562,8 +2579,8 @@ private fun IfxDetailedNodeSheet(
                     if (connectableTargets.isNotEmpty()) {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             CompactDropdownSelector(
-                                label = "Next connected step",
-                                value = connectedNextNode?.let { "${it.label}: ${it.title}" } ?: "Not connected",
+                                label = inspectorStrings.nextConnectedStepLabel,
+                                value = connectedNextNode?.let { "${it.label}: ${it.title}" } ?: inspectorStrings.notConnectedLabel,
                                 onClick = { nextStepMenuOpen = true }
                             )
                             DropdownMenu(
@@ -2787,27 +2804,277 @@ private val splitDurationRegex = Regex("""^(\d{0,3})\s*(.*)$""")
 private val parseHourMinuteRegex = Regex("""(\d{1,2}):(\d{2})\s*(AM|PM)?""", RegexOption.IGNORE_CASE)
 private val gibberishMashPatterns = listOf("asdf", "qwer", "zxcv", "aada", "dsad", "fghj", "hjkl", "jkl")
 
-private fun validateParamValue(param: SparkEditableParam): String? {
+private data class BuilderInspectorStrings(
+    val serviceLabel: String,
+    val timingLabel: String,
+    val onFailureLabel: String,
+    val executionHeading: String,
+    val configurationHeading: String,
+    val stepSettingsHeading: String,
+    val appServiceLabel: String,
+    val changeAction: String,
+    val nextConnectedStepLabel: String,
+    val notConnectedLabel: String,
+    val clearStepDescPrompt: String,
+    val stepTooShort: String,
+    val invalidStepWord: (String) -> String,
+    val cannotBeEmpty: (String) -> String,
+    val invalidTimeMsg: String,
+    val invalidDurationMsg: String,
+    val selectValidOptionMsg: String,
+    val minCharsMsg: String,
+    val enterWordsNotNumbersMsg: String,
+    val invalidWordMsg: (String) -> String
+)
+
+private fun builderInspectorStringsFor(language: AppLanguage): BuilderInspectorStrings = when (language) {
+    AppLanguage.TURKISH -> BuilderInspectorStrings(
+        serviceLabel = "Servis",
+        timingLabel = "Zamanlama",
+        onFailureLabel = "Hata durumunda",
+        executionHeading = "Çalıştırma",
+        configurationHeading = "Ayarlar",
+        stepSettingsHeading = "Adım Ayarları",
+        appServiceLabel = "Uygulama / Servis",
+        changeAction = "Değiştir",
+        nextConnectedStepLabel = "Sonraki bağlı adım",
+        notConnectedLabel = "Bağlı değil",
+        clearStepDescPrompt = "Açık bir adım açıklaması gir",
+        stepTooShort = "Adım açıklaması çok kısa.",
+        invalidStepWord = { "\"$it\" geçerli bir adım gibi görünmüyor." },
+        cannotBeEmpty = { "$it boş bırakılamaz." },
+        invalidTimeMsg = "Saat seçiciden geçerli bir saat seç.",
+        invalidDurationMsg = "0'dan büyük geçerli bir sayı ve birim gir.",
+        selectValidOptionMsg = "Geçerli bir seçenek belirle.",
+        minCharsMsg = "En az 2 karakter olmalıdır.",
+        enterWordsNotNumbersMsg = "Sadece rakam değil, kelime gir.",
+        invalidWordMsg = { "\"$it\" geçerli bir kelime gibi görünmüyor." }
+    )
+    AppLanguage.GERMAN -> BuilderInspectorStrings(
+        serviceLabel = "Dienst",
+        timingLabel = "Zeitplan",
+        onFailureLabel = "Bei Fehler",
+        executionHeading = "Ausführung",
+        configurationHeading = "Konfiguration",
+        stepSettingsHeading = "Schritt-Einstellungen",
+        appServiceLabel = "App / Dienst",
+        changeAction = "Ändern",
+        nextConnectedStepLabel = "Nächster Schritt",
+        notConnectedLabel = "Nicht verbunden",
+        clearStepDescPrompt = "Klare Schrittbeschreibung eingeben",
+        stepTooShort = "Schrittbeschreibung ist zu kurz.",
+        invalidStepWord = { "\"$it\" sieht nicht nach einem gültigen Schritt aus." },
+        cannotBeEmpty = { "$it darf nicht leer sein." },
+        invalidTimeMsg = "Wähle eine gültige Uhrzeit aus.",
+        invalidDurationMsg = "Gib eine gültige Zahl größer als 0 mit Einheit ein.",
+        selectValidOptionMsg = "Wähle eine gültige Option.",
+        minCharsMsg = "Mindestens 2 Zeichen erforderlich.",
+        enterWordsNotNumbersMsg = "Gib Wörter ein, nicht nur Zahlen.",
+        invalidWordMsg = { "\"$it\" sieht nicht nach einem gültigen Wort aus." }
+    )
+    AppLanguage.SPANISH -> BuilderInspectorStrings(
+        serviceLabel = "Servicio",
+        timingLabel = "Horario",
+        onFailureLabel = "Si falla",
+        executionHeading = "Ejecución",
+        configurationHeading = "Configuración",
+        stepSettingsHeading = "Ajustes del paso",
+        appServiceLabel = "App / Servicio",
+        changeAction = "Cambiar",
+        nextConnectedStepLabel = "Siguiente paso conectado",
+        notConnectedLabel = "No conectado",
+        clearStepDescPrompt = "Escribe una descripción clara",
+        stepTooShort = "La descripción del paso es demasiado corta.",
+        invalidStepWord = { "\"$it\" no parece un paso válido." },
+        cannotBeEmpty = { "$it no puede estar vacío." },
+        invalidTimeMsg = "Elige una hora válida en el reloj.",
+        invalidDurationMsg = "Introduce un número mayor que 0 con una unidad.",
+        selectValidOptionMsg = "Selecciona una opción válida.",
+        minCharsMsg = "Debe tener al menos 2 caracteres.",
+        enterWordsNotNumbersMsg = "Escribe palabras, no solo números.",
+        invalidWordMsg = { "\"$it\" no parece una palabra válida." }
+    )
+    AppLanguage.FRENCH -> BuilderInspectorStrings(
+        serviceLabel = "Service",
+        timingLabel = "Horaire",
+        onFailureLabel = "En cas d'erreur",
+        executionHeading = "Exécution",
+        configurationHeading = "Configuration",
+        stepSettingsHeading = "Paramètres de l'étape",
+        appServiceLabel = "App / Service",
+        changeAction = "Changer",
+        nextConnectedStepLabel = "Étape suivante connectée",
+        notConnectedLabel = "Non connecté",
+        clearStepDescPrompt = "Saisissez une description claire",
+        stepTooShort = "La description de l'étape est trop courte.",
+        invalidStepWord = { "« $it » ne ressemble pas à une étape valide." },
+        cannotBeEmpty = { "$it ne peut pas être vide." },
+        invalidTimeMsg = "Choisissez une heure valide.",
+        invalidDurationMsg = "Entrez un nombre supérieur à 0 avec une unité.",
+        selectValidOptionMsg = "Sélectionnez une option valide.",
+        minCharsMsg = "Doit contenir au moins 2 caractères.",
+        enterWordsNotNumbersMsg = "Saisissez des mots, pas seulement des chiffres.",
+        invalidWordMsg = { "« $it » ne ressemble pas à un mot valide." }
+    )
+    AppLanguage.ITALIAN -> BuilderInspectorStrings(
+        serviceLabel = "Servizio",
+        timingLabel = "Orario",
+        onFailureLabel = "In caso di errore",
+        executionHeading = "Esecuzione",
+        configurationHeading = "Configurazione",
+        stepSettingsHeading = "Impostazioni passaggio",
+        appServiceLabel = "App / Servizio",
+        changeAction = "Cambia",
+        nextConnectedStepLabel = "Passaggio successivo",
+        notConnectedLabel = "Non collegato",
+        clearStepDescPrompt = "Inserisci una descrizione chiara",
+        stepTooShort = "La descrizione del passaggio è troppo corta.",
+        invalidStepWord = { "\"$it\" non sembra un passaggio valido." },
+        cannotBeEmpty = { "$it non può essere vuoto." },
+        invalidTimeMsg = "Seleziona un orario valido.",
+        invalidDurationMsg = "Inserisci un numero maggiore di 0 con un'unità.",
+        selectValidOptionMsg = "Seleziona un'opzione valida.",
+        minCharsMsg = "Deve contenere almeno 2 caratteri.",
+        enterWordsNotNumbersMsg = "Inserisci parole, non solo numeri.",
+        invalidWordMsg = { "\"$it\" non sembra una parola valida." }
+    )
+    AppLanguage.PORTUGUESE -> BuilderInspectorStrings(
+        serviceLabel = "Serviço",
+        timingLabel = "Horário",
+        onFailureLabel = "Se falhar",
+        executionHeading = "Execução",
+        configurationHeading = "Configuração",
+        stepSettingsHeading = "Ajustes da etapa",
+        appServiceLabel = "App / Serviço",
+        changeAction = "Alterar",
+        nextConnectedStepLabel = "Próxima etapa conectada",
+        notConnectedLabel = "Não conectado",
+        clearStepDescPrompt = "Digite uma descrição clara",
+        stepTooShort = "A descrição da etapa é muito curta.",
+        invalidStepWord = { "\"$it\" não parece uma etapa válida." },
+        cannotBeEmpty = { "$it não pode ficar vazio." },
+        invalidTimeMsg = "Escolha um horário válido no relógio.",
+        invalidDurationMsg = "Digite um número maior que 0 com unidade.",
+        selectValidOptionMsg = "Selecione uma opção válida.",
+        minCharsMsg = "Deve ter pelo menos 2 caracteres.",
+        enterWordsNotNumbersMsg = "Digite palavras, não apenas números.",
+        invalidWordMsg = { "\"$it\" não parece uma palavra válida." }
+    )
+    AppLanguage.ARABIC -> BuilderInspectorStrings(
+        serviceLabel = "الخدمة",
+        timingLabel = "التوقيت",
+        onFailureLabel = "عند الفشل",
+        executionHeading = "التنفيذ",
+        configurationHeading = "الإعدادات",
+        stepSettingsHeading = "إعدادات الخطوة",
+        appServiceLabel = "التطبيق / الخدمة",
+        changeAction = "تغيير",
+        nextConnectedStepLabel = "الخطوة التالية المتصلة",
+        notConnectedLabel = "غير متصل",
+        clearStepDescPrompt = "أدخل وصفاً واضحاً للخطوة",
+        stepTooShort = "وصف الخطوة قصير جداً.",
+        invalidStepWord = { "\"$it\" لا يبدو خطوة صالحة." },
+        cannotBeEmpty = { "لا يمكن ترك $it فارغاً." },
+        invalidTimeMsg = "اختر وقتاً صالحاً من منتقي الساعة.",
+        invalidDurationMsg = "أدخل رقماً أكبر من 0 مع وحدة زمنية.",
+        selectValidOptionMsg = "اختر خياراً صالحاً.",
+        minCharsMsg = "يجب أن يكون حرفين على الأقل.",
+        enterWordsNotNumbersMsg = "أدخل كلمات وليس أرقاماً فقط.",
+        invalidWordMsg = { "\"$it\" لا تبدو كلمة صالحة." }
+    )
+    AppLanguage.JAPANESE -> BuilderInspectorStrings(
+        serviceLabel = "サービス",
+        timingLabel = "タイミング",
+        onFailureLabel = "エラー時",
+        executionHeading = "実行内容",
+        configurationHeading = "設定",
+        stepSettingsHeading = "ステップ設定",
+        appServiceLabel = "アプリ / サービス",
+        changeAction = "変更",
+        nextConnectedStepLabel = "次の接続ステップ",
+        notConnectedLabel = "未接続",
+        clearStepDescPrompt = "わかりやすいステップ説明を入力",
+        stepTooShort = "ステップの説明が短すぎます。",
+        invalidStepWord = { "「$it」は有効なステップではありません。" },
+        cannotBeEmpty = { "${it}は空にできません。" },
+        invalidTimeMsg = "時計ピッカーから有効な時刻を選んでください。",
+        invalidDurationMsg = "0より大きい数値と単位を入力してください。",
+        selectValidOptionMsg = "有効な選択肢を選んでください。",
+        minCharsMsg = "2文字以上で入力してください。",
+        enterWordsNotNumbersMsg = "数字だけでなく単語を入力してください。",
+        invalidWordMsg = { "「$it」は有効な単語ではありません。" }
+    )
+    AppLanguage.RUSSIAN -> BuilderInspectorStrings(
+        serviceLabel = "Сервис",
+        timingLabel = "Время",
+        onFailureLabel = "При ошибке",
+        executionHeading = "Выполнение",
+        configurationHeading = "Настройка",
+        stepSettingsHeading = "Параметры шага",
+        appServiceLabel = "Приложение / Сервис",
+        changeAction = "Изменить",
+        nextConnectedStepLabel = "Следующий шаг",
+        notConnectedLabel = "Не подключено",
+        clearStepDescPrompt = "Введите понятное описание шага",
+        stepTooShort = "Описание шага слишком короткое.",
+        invalidStepWord = { "«$it» не похоже на корректный шаг." },
+        cannotBeEmpty = { "Поле «$it» не может быть пустым." },
+        invalidTimeMsg = "Выберите корректное время.",
+        invalidDurationMsg = "Введите число больше 0 и единицу измерения.",
+        selectValidOptionMsg = "Выберите корректный вариант.",
+        minCharsMsg = "Минимум 2 символа.",
+        enterWordsNotNumbersMsg = "Введите слова, а не только цифры.",
+        invalidWordMsg = { "«$it» не похоже на корректное слово." }
+    )
+    AppLanguage.ENGLISH -> BuilderInspectorStrings(
+        serviceLabel = "Service",
+        timingLabel = "Timing",
+        onFailureLabel = "On failure",
+        executionHeading = "Execution",
+        configurationHeading = "Configuration",
+        stepSettingsHeading = "Step Settings",
+        appServiceLabel = "App / Service",
+        changeAction = "Change",
+        nextConnectedStepLabel = "Next connected step",
+        notConnectedLabel = "Not connected",
+        clearStepDescPrompt = "Enter a clear step description",
+        stepTooShort = "Step description is too short.",
+        invalidStepWord = { "\"$it\" does not look like a valid step." },
+        cannotBeEmpty = { "$it cannot be empty." },
+        invalidTimeMsg = "Pick a valid time using the clock picker.",
+        invalidDurationMsg = "Enter a valid number greater than 0 with a unit.",
+        selectValidOptionMsg = "Select a valid option.",
+        minCharsMsg = "Must be at least 2 characters.",
+        enterWordsNotNumbersMsg = "Enter words, not just numbers.",
+        invalidWordMsg = { "\"$it\" doesn't look like a valid word." }
+    )
+}
+
+private fun validateParamValue(
+    param: SparkEditableParam,
+    language: AppLanguage = AppLanguage.ENGLISH
+): String? {
+    val s = builderInspectorStringsFor(language)
     val v = param.value.trim()
-    if (v.isEmpty()) return "${param.label} cannot be empty."
+    if (v.isEmpty()) return s.cannotBeEmpty(param.localizedLabel(language))
     return when (param.type) {
         SparkParamType.TIME -> {
             val ok = timeParamRegex.matches(v)
-            if (!ok) "Pick a valid time using the clock picker." else null
+            if (!ok) s.invalidTimeMsg else null
         }
         SparkParamType.DURATION -> {
             val match = durationParamRegex.find(v)
             val num = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            if (match == null || num <= 0) "Enter a valid number greater than 0 with a unit." else null
+            if (match == null || num <= 0) s.invalidDurationMsg else null
         }
         SparkParamType.DAY, SparkParamType.DESTINATION -> {
-            if (v.length < 2) "Select a valid option." else null
+            if (v.length < 2) s.selectValidOptionMsg else null
         }
         SparkParamType.KEYWORD, SparkParamType.ACTIVITY -> {
             when {
-                v.length < 2 -> "Must be at least 2 characters."
-                v.all { it.isDigit() } -> "Enter words, not just numbers."
-                looksLikeGibberish(v) -> "\"$v\" doesn't look like a valid word."
+                v.length < 2 -> s.minCharsMsg
+                v.all { it.isDigit() } -> s.enterWordsNotNumbersMsg
+                looksLikeGibberish(v) -> s.invalidWordMsg(v)
                 else -> null
             }
         }

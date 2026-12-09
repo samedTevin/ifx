@@ -1492,12 +1492,9 @@ fun SparkAssistantScreen(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "↑",
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 19.sp,
-                                color = if (isDark) IfxBlack else IfxLime
+                            AssistantUpArrowGlyph(
+                                tint = if (isDark) IfxBlack else IfxLime,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -2064,12 +2061,15 @@ private fun TryAskingRow(
             Spacer(modifier = Modifier.width(10.dp))
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(IfxLime),
                 contentAlignment = Alignment.Center
             ) {
-                Text("→", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = IfxBlack)
+                AssistantRightArrowGlyph(
+                    tint = IfxBlack,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -2122,7 +2122,7 @@ private fun AssistantSparkActionCard(
                         .padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "$stepCount STEPS",
+                        text = "$stepCount ${stringsForLanguage(appLanguage).stepWord}",
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 10.5.sp,
@@ -2313,6 +2313,60 @@ fun FourPointSparkleGlyph(tint: Color, modifier: Modifier = Modifier) {
             close()
         }
         drawPath(path = p, color = tint)
+    }
+}
+
+@Composable
+private fun AssistantRightArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 2.2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val cy = h * 0.50f
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.16f, cy),
+            end = Offset(w * 0.84f, cy),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        val head = Path().apply {
+            moveTo(w * 0.54f, h * 0.20f)
+            lineTo(w * 0.84f, cy)
+            lineTo(w * 0.54f, h * 0.80f)
+        }
+        drawPath(
+            path = head,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun AssistantUpArrowGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 2.3.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.50f
+        drawLine(
+            color = tint,
+            start = Offset(cx, h * 0.84f),
+            end = Offset(cx, h * 0.18f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        val head = Path().apply {
+            moveTo(w * 0.20f, h * 0.46f)
+            lineTo(cx, h * 0.16f)
+            lineTo(w * 0.80f, h * 0.46f)
+        }
+        drawPath(
+            path = head,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
     }
 }
 

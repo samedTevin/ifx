@@ -148,4 +148,52 @@ class IfxAssistantGuardrailTest {
         assertTrue(parsed!!.generatedByGemini)
         assertEquals("deadline_email", (parsed.action as IfxAssistantAction.ShowSparkCard).spark.id)
     }
+
+    @Test
+    fun localDirectAction_handlesClearConversationNewChatAndCloseApp() {
+        val clearTr = IfxAssistantEngine.tryLocalDirectAction(
+            "Konuşmayı sil",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.TURKISH
+        )
+        assertNotNull(clearTr)
+        assertEquals(IfxAssistantAction.ClearConversation, clearTr!!.action)
+
+        val clearEn = IfxAssistantEngine.tryLocalDirectAction(
+            "remove the conversation",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertNotNull(clearEn)
+        assertEquals(IfxAssistantAction.ClearConversation, clearEn!!.action)
+
+        val closeAppEn = IfxAssistantEngine.tryLocalDirectAction(
+            "close the app",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertNotNull(closeAppEn)
+        assertEquals(IfxAssistantAction.CloseApp, closeAppEn!!.action)
+
+        val closeAppTr = IfxAssistantEngine.tryLocalDirectAction(
+            "uygulamayı kapat",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.TURKISH
+        )
+        assertNotNull(closeAppTr)
+        assertEquals(IfxAssistantAction.CloseApp, closeAppTr!!.action)
+
+        val newChat = IfxAssistantEngine.tryLocalDirectAction(
+            "start a new chat",
+            sampleSparks,
+            emptyList(),
+            AppLanguage.ENGLISH
+        )
+        assertNotNull(newChat)
+        assertEquals(IfxAssistantAction.StartNewChat, newChat!!.action)
+    }
 }

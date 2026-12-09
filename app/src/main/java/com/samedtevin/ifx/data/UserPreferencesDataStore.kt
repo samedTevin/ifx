@@ -101,6 +101,46 @@ enum class AppLanguage(
     }
 }
 
+/**
+ * Selectable response/intelligence modes for `ifx AI` (inspired by modern adaptive model pickers,
+ * using ifx's own Spark-native terminology).
+ */
+enum class IfxAiMode(
+    val engineLabel: String,
+    val isLocked: Boolean = false
+) {
+    AUTO("ifx Auto"),
+    QUICK("ifx Pulse"),
+    DEEP("ifx Flow"),
+    PRO("ifx Core", isLocked = true);
+
+    companion object {
+        fun fromString(raw: String?): IfxAiMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) && !it.isLocked } ?: AUTO
+    }
+}
+
+/**
+ * Selectable Gemini Live prebuilt neural voices (Female & Male personas) for `ifx AI` Live Voice.
+ */
+enum class IfxAiVoicePreset(
+    val geminiVoiceName: String,
+    val isFemale: Boolean
+) {
+    AOEDE("Aoede", isFemale = true),
+    KORE("Kore", isFemale = true),
+    PUCK("Puck", isFemale = false),
+    CHARON("Charon", isFemale = false),
+    FENRIR("Fenrir", isFemale = false);
+
+    companion object {
+        fun fromString(raw: String?): IfxAiVoicePreset =
+            entries.firstOrNull {
+                it.name.equals(raw, ignoreCase = true) || it.geminiVoiceName.equals(raw, ignoreCase = true)
+            } ?: AOEDE
+    }
+}
+
 data class UserSessionPreferences(
     val onboardingCompleted: Boolean = false,
     val isLoggedIn: Boolean = false,
@@ -113,7 +153,9 @@ data class UserSessionPreferences(
     val appTourCompleted: Boolean = false,
     val homeEmptyState: Boolean? = null,
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
-    val language: AppLanguage = AppLanguage.ENGLISH
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val aiMode: IfxAiMode = IfxAiMode.AUTO,
+    val aiVoicePreset: IfxAiVoicePreset = IfxAiVoicePreset.AOEDE
 ) {
     val hasSeenAppTour: Boolean
         get() = appTourSkipped || appTourCompleted
@@ -144,6 +186,8 @@ object UserPreferencesDataStore {
     private val HOME_EMPTY_STATE = booleanPreferencesKey("home_empty_state")
     private val THEME_MODE = stringPreferencesKey("app_theme_mode")
     private val APP_LANGUAGE = stringPreferencesKey("app_language_code")
+    private val AI_MODE = stringPreferencesKey("ifx_ai_mode")
+    private val AI_VOICE_PRESET = stringPreferencesKey("ifx_ai_voice_preset")
 
     fun observePreferences(context: Context): Flow<UserSessionPreferences> {
         return context.userPreferencesDataStore.data.map { prefs ->
@@ -177,7 +221,9 @@ object UserPreferencesDataStore {
                 appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false,
                 homeEmptyState = prefs[HOME_EMPTY_STATE],
                 themeMode = AppThemeMode.fromString(prefs[THEME_MODE]),
-                language = AppLanguage.fromCode(prefs[APP_LANGUAGE])
+                language = AppLanguage.fromCode(prefs[APP_LANGUAGE]),
+                aiMode = IfxAiMode.fromString(prefs[AI_MODE]),
+                aiVoicePreset = IfxAiVoicePreset.fromString(prefs[AI_VOICE_PRESET])
             )
         }
     }
@@ -229,6 +275,19 @@ object UserPreferencesDataStore {
     suspend fun setAppLanguage(context: Context, language: AppLanguage) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[APP_LANGUAGE] = language.code
+        }
+    }
+
+    suspend fun setAiMode(context: Context, mode: IfxAiMode) {
+        if (mode.isLocked) return
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[AI_MODE] = mode.name
+        }
+    }
+
+    suspend fun setAiVoicePreset(context: Context, voice: IfxAiVoicePreset) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[AI_VOICE_PRESET] = voice.name
         }
     }
 

@@ -872,7 +872,6 @@ fun HomeScreen(
     }
 
     var pendingRunSparkId by remember { mutableStateOf<String?>(null) }
-    var pendingDelayedDemo by remember { mutableStateOf(false) }
     var runningSparkId by remember { mutableStateOf<String?>(null) }
     var lastCalendarEventTimeMillis by remember { mutableStateOf<Long?>(null) }
     var isGmailConnected by remember { mutableStateOf(GmailAuthManager.isConnected(context)) }
@@ -1019,33 +1018,18 @@ fun HomeScreen(
         }
     }
 
-    fun startDelayedBackgroundAlarm(spark: SparkRoutineItem) {
-        IfxSparkScheduler.scheduleDelayedBackgroundRun(context, spark.id, delaySeconds = 10)
-        Toast.makeText(
-            context,
-            "Background alarm set! Minimize IFX or lock screen — fires in 10s.",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
     val runtimePermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val pendingId = pendingRunSparkId
-        val isDelayed = pendingDelayedDemo
         pendingRunSparkId = null
-        pendingDelayedDemo = false
         val target = pendingId?.let { id -> sparks.firstOrNull { it.id == id } }
         val allGranted = grants.values.all { it }
         if (allGranted) {
             platformDispatcher.warmUpAsync()
         }
         if (allGranted && target != null) {
-            if (isDelayed) {
-                startDelayedBackgroundAlarm(target)
-            } else {
-                executeSparkLive(target)
-            }
+            executeSparkLive(target)
         } else if (!allGranted) {
             Toast.makeText(
                 context,
@@ -1055,12 +1039,12 @@ fun HomeScreen(
         }
     }
 
-    fun requestAndExecuteSpark(spark: SparkRoutineItem, delayedBackgroundDemo: Boolean = false) {
+    fun requestAndExecuteSpark(spark: SparkRoutineItem) {
         val actions = IfxWorkflowEngine.parseActions(spark)
         val requiredPermissions = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !IfxPlatformActionDispatcher.hasNotificationPermission(context) &&
-                (delayedBackgroundDemo || actions.any { it.kind == SparkActionKind.SEND_NOTIFICATION })
+                actions.any { it.kind == SparkActionKind.SEND_NOTIFICATION }
             ) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -1074,10 +1058,7 @@ fun HomeScreen(
 
         if (requiredPermissions.isNotEmpty()) {
             pendingRunSparkId = spark.id
-            pendingDelayedDemo = delayedBackgroundDemo
             runtimePermissionsLauncher.launch(requiredPermissions.toTypedArray())
-        } else if (delayedBackgroundDemo) {
-            startDelayedBackgroundAlarm(spark)
         } else {
             executeSparkLive(spark)
         }
@@ -1244,10 +1225,7 @@ fun HomeScreen(
                             toggleSparkEnabled(activeDetailSpark.id, isEnabled)
                         },
                         onRunNowClick = {
-                            requestAndExecuteSpark(activeDetailSpark, delayedBackgroundDemo = false)
-                        },
-                        onScheduleDemoIn10sClick = {
-                            requestAndExecuteSpark(activeDetailSpark, delayedBackgroundDemo = true)
+                            requestAndExecuteSpark(activeDetailSpark)
                         },
                         onEditInBuilderClick = {
                             editingSparkId = activeDetailSpark.id

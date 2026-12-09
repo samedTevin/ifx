@@ -83,7 +83,6 @@ fun SparkDetailScreen(
     onBackClick: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onRunNowClick: () -> Unit = {},
-    onScheduleDemoIn10sClick: () -> Unit = {},
     onEditInBuilderClick: () -> Unit,
     isRunningNow: Boolean = false,
     calendarTargetTimeMillis: Long? = null,
@@ -322,30 +321,6 @@ fun SparkDetailScreen(
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Background AlarmManager 10-second live test trigger (ideal for offline / minimized app testing)
-        Surface(
-            onClick = onScheduleDemoIn10sClick,
-            shape = CircleShape,
-            color = DetailFlowCardBg,
-            border = BorderStroke(1.2.dp, DetailFlowCardBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .height(46.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = bStrings.fireIn10sDemo,
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = DetailBodyText
                 )
             }
         }

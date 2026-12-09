@@ -511,13 +511,28 @@ fun SparkBuilderEditor(
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "←",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = if (isDark) Color.White else IfxBlack
-                        )
+                        val arrowTint = if (isDark) Color.White else IfxBlack
+                        Canvas(modifier = Modifier.size(17.dp)) {
+                            val sw = 2.2.dp.toPx()
+                            val cy = size.height * 0.50f
+                            drawLine(
+                                color = arrowTint,
+                                start = Offset(size.width * 0.84f, cy),
+                                end = Offset(size.width * 0.16f, cy),
+                                strokeWidth = sw,
+                                cap = StrokeCap.Round
+                            )
+                            val head = Path().apply {
+                                moveTo(size.width * 0.46f, size.height * 0.20f)
+                                lineTo(size.width * 0.16f, cy)
+                                lineTo(size.width * 0.46f, size.height * 0.80f)
+                            }
+                            drawPath(
+                                path = head,
+                                color = arrowTint,
+                                style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
                     }
                 }
 

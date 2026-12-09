@@ -65,41 +65,442 @@ import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.ui.theme.Inter
 
+data class ConnectedAppsStrings(
+    val sectionHeaderCaps: String,
+    val manageLink: String,
+    val titlePrefix: String,
+    val titleHighlight: String,
+    val subtitle: String,
+    val availableNowCaps: String,
+    val comingSoonCaps: String,
+    val usedByEmailSparks: String,
+    val profileReadOnlySub: String,
+    val connectedPill: String,
+    val connectAction: String,
+    val onPill: String,
+    val offPill: String,
+    val readOnlyBullet: String,
+    val onlyTurnedOnBullet: String,
+    val manageAccessBtn: String,
+    val disconnectBtn: String,
+    val connectGmailBtn: String,
+    val moreTriggersTitle: String,
+    val moreTriggersSub: String,
+    val soonPill: String,
+    val notifTriggerSub: String,
+    val healthTriggerSub: String,
+    val andMoreTitle: String,
+    val andMoreSub: String,
+    val manageGmailTitle: String,
+    val connectedGoogleAccount: String,
+    val readOnlyHeading: String,
+    val readOnlyBody: String,
+    val openGooglePermissions: String,
+    val refreshConnection: String,
+    val comingSoonLine1: (String) -> String,
+    val comingSoonHighlight: String,
+    val comingSoonBodyNotif: (String) -> String,
+    val comingSoonBodyHealth: String,
+    val gotItBtn: String
+)
+
+fun connectedAppsStringsFor(language: AppLanguage): ConnectedAppsStrings = when (language) {
+    AppLanguage.ENGLISH -> ConnectedAppsStrings(
+        sectionHeaderCaps = "CONNECTED APPS",
+        manageLink = "Manage ›",
+        titlePrefix = "Connected",
+        titleHighlight = "apps",
+        subtitle = "Let Sparks start from the apps you use. You stay in control of every connection.",
+        availableNowCaps = "AVAILABLE NOW",
+        comingSoonCaps = "COMING SOON",
+        usedByEmailSparks = "Used by Email Sparks",
+        profileReadOnlySub = "Read-only access for Email Sparks",
+        connectedPill = "Connected ✓",
+        connectAction = "Connect",
+        onPill = "On ✓",
+        offPill = "Off",
+        readOnlyBullet = "Read-only access.",
+        onlyTurnedOnBullet = "Only used by Sparks you turn on.",
+        manageAccessBtn = "Manage access",
+        disconnectBtn = "Disconnect",
+        connectGmailBtn = "Connect Gmail",
+        moreTriggersTitle = "More triggers",
+        moreTriggersSub = "Messaging, health",
+        soonPill = "Soon",
+        notifTriggerSub = "Start Sparks from notifications",
+        healthTriggerSub = "Heart rate and other sensor triggers",
+        andMoreTitle = "And more",
+        andMoreSub = "New apps and triggers can be added over time.",
+        manageGmailTitle = "Manage Gmail access",
+        connectedGoogleAccount = "Connected Google account",
+        readOnlyHeading = "Read-only access",
+        readOnlyBody = "ifx only reads your inbox for Email Sparks you turn on. It never sends or deletes emails.",
+        openGooglePermissions = "Google Account Permissions ↗",
+        refreshConnection = "Refresh connection",
+        comingSoonLine1 = { "$it is coming" },
+        comingSoonHighlight = "soon",
+        comingSoonBodyNotif = { "Sparks will be able to start from $it notifications. It is planned for a later release and is not part of this version." },
+        comingSoonBodyHealth = "Sparks will be able to start from Health Connect heart rate and sensor triggers. It is planned for a later release and is not part of this version.",
+        gotItBtn = "Got it"
+    )
+    AppLanguage.TURKISH -> ConnectedAppsStrings(
+        sectionHeaderCaps = "BAĞLI UYGULAMALAR",
+        manageLink = "Yönet ›",
+        titlePrefix = "Bağlı",
+        titleHighlight = "uygulamalar",
+        subtitle = "Spark'ların kullandığın uygulamalardan başlamasını sağla. Her bağlantının kontrolü sende.",
+        availableNowCaps = "ŞİMDİ KULLANILABİLİR",
+        comingSoonCaps = "YAKINDA",
+        usedByEmailSparks = "E-posta Spark'ları kullanır",
+        profileReadOnlySub = "E-posta Spark'ları için salt okunur erişim",
+        connectedPill = "Bağlı ✓",
+        connectAction = "Bağla",
+        onPill = "Açık ✓",
+        offPill = "Kapalı",
+        readOnlyBullet = "Salt okunur erişim.",
+        onlyTurnedOnBullet = "Yalnızca açtığın Spark'lar kullanır.",
+        manageAccessBtn = "Erişimi yönet",
+        disconnectBtn = "Bağlantıyı kes",
+        connectGmailBtn = "Gmail'i Bağla",
+        moreTriggersTitle = "Daha fazla tetikleyici",
+        moreTriggersSub = "Mesajlaşma, sağlık",
+        soonPill = "Yakında",
+        notifTriggerSub = "Bildirimlerden Spark başlat",
+        healthTriggerSub = "Nabız ve diğer sensör tetikleyicileri",
+        andMoreTitle = "Ve daha fazlası",
+        andMoreSub = "Zamanla yeni uygulamalar ve tetikleyiciler eklenecek.",
+        manageGmailTitle = "Gmail Erişimini Yönet",
+        connectedGoogleAccount = "Bağlı Google hesabı",
+        readOnlyHeading = "Salt okunur erişim",
+        readOnlyBody = "ifx yalnızca açtığın E-posta Spark'ları için gelen kutusunu okur. Hiçbir zaman e-posta göndermez veya silmez.",
+        openGooglePermissions = "Google Hesap İzinlerini Aç ↗",
+        refreshConnection = "Bağlantıyı Yenile",
+        comingSoonLine1 = { "$it yakında" },
+        comingSoonHighlight = "geliyor",
+        comingSoonBodyNotif = { "Spark'lar $it bildirimleriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor." },
+        comingSoonBodyHealth = "Spark'lar Health Connect nabız ve sensör verileriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor.",
+        gotItBtn = "Anladım"
+    )
+    AppLanguage.GERMAN -> ConnectedAppsStrings(
+        sectionHeaderCaps = "VERBUNDENE APPS",
+        manageLink = "Verwalten ›",
+        titlePrefix = "Verbundene",
+        titleHighlight = "Apps",
+        subtitle = "Starte Sparks direkt aus deinen Apps. Du behältst jederzeit die Kontrolle über jede Verbindung.",
+        availableNowCaps = "JETZT VERFÜGBAR",
+        comingSoonCaps = "DEMNÄCHST",
+        usedByEmailSparks = "Genutzt von E-Mail-Sparks",
+        profileReadOnlySub = "Nur-Lesezugriff für E-Mail-Sparks",
+        connectedPill = "Verbunden ✓",
+        connectAction = "Verbinden",
+        onPill = "An ✓",
+        offPill = "Aus",
+        readOnlyBullet = "Nur-Lesezugriff.",
+        onlyTurnedOnBullet = "Nur für von dir aktivierte Sparks genutzt.",
+        manageAccessBtn = "Zugriff verwalten",
+        disconnectBtn = "Trennen",
+        connectGmailBtn = "Gmail verbinden",
+        moreTriggersTitle = "Weitere Auslöser",
+        moreTriggersSub = "Nachrichten, Gesundheit",
+        soonPill = "Bald",
+        notifTriggerSub = "Sparks über Benachrichtigungen starten",
+        healthTriggerSub = "Herzfrequenz- und andere Sensor-Auslöser",
+        andMoreTitle = "Und mehr",
+        andMoreSub = "Neue Apps und Auslöser können mit der Zeit folgen.",
+        manageGmailTitle = "Gmail-Zugriff verwalten",
+        connectedGoogleAccount = "Verbundenes Google-Konto",
+        readOnlyHeading = "Nur-Lesezugriff",
+        readOnlyBody = "ifx liest dein Postfach nur für aktivierte E-Mail-Sparks. Es sendet oder löscht niemals E-Mails.",
+        openGooglePermissions = "Google-Kontoberechtigungen ↗",
+        refreshConnection = "Verbindung aktualisieren",
+        comingSoonLine1 = { "$it kommt" },
+        comingSoonHighlight = "bald",
+        comingSoonBodyNotif = { "Sparks werden über $it-Benachrichtigungen starten können. Dies ist für eine spätere Version geplant." },
+        comingSoonBodyHealth = "Sparks werden über Herzfrequenz- und Sensordaten von Health Connect starten können. Geplant für eine spätere Version.",
+        gotItBtn = "Verstanden"
+    )
+    AppLanguage.SPANISH -> ConnectedAppsStrings(
+        sectionHeaderCaps = "APPS CONECTADAS",
+        manageLink = "Gestionar ›",
+        titlePrefix = "Apps",
+        titleHighlight = "conectadas",
+        subtitle = "Deja que tus Sparks empiecen desde tus apps. Tú mantienes el control de cada conexión.",
+        availableNowCaps = "DISPONIBLE AHORA",
+        comingSoonCaps = "PRÓXIMAMENTE",
+        usedByEmailSparks = "Usado por Sparks de correo",
+        profileReadOnlySub = "Acceso de solo lectura para Sparks de correo",
+        connectedPill = "Conectado ✓",
+        connectAction = "Conectar",
+        onPill = "Activo ✓",
+        offPill = "Inactivo",
+        readOnlyBullet = "Acceso de solo lectura.",
+        onlyTurnedOnBullet = "Solo usado por los Sparks que actives.",
+        manageAccessBtn = "Gestionar acceso",
+        disconnectBtn = "Desconectar",
+        connectGmailBtn = "Conectar Gmail",
+        moreTriggersTitle = "Más activadores",
+        moreTriggersSub = "Mensajería, salud",
+        soonPill = "Pronto",
+        notifTriggerSub = "Inicia Sparks desde notificaciones",
+        healthTriggerSub = "Ritmo cardíaco y otros sensores",
+        andMoreTitle = "Y más",
+        andMoreSub = "Se podrán añadir nuevas apps y activadores con el tiempo.",
+        manageGmailTitle = "Gestionar acceso a Gmail",
+        connectedGoogleAccount = "Cuenta de Google conectada",
+        readOnlyHeading = "Acceso de solo lectura",
+        readOnlyBody = "ifx solo lee tu bandeja para los Sparks de correo activos. Nunca envía ni borra correos.",
+        openGooglePermissions = "Permisos de cuenta Google ↗",
+        refreshConnection = "Actualizar conexión",
+        comingSoonLine1 = { "$it llegará" },
+        comingSoonHighlight = "pronto",
+        comingSoonBodyNotif = { "Los Sparks podrán iniciarse desde notificaciones de $it. Está planeado para una versión futura." },
+        comingSoonBodyHealth = "Los Sparks podrán iniciarse con datos de ritmo cardíaco y sensores de Health Connect en una futura versión.",
+        gotItBtn = "Entendido"
+    )
+    AppLanguage.FRENCH -> ConnectedAppsStrings(
+        sectionHeaderCaps = "APPS CONNECTÉES",
+        manageLink = "Gérer ›",
+        titlePrefix = "Apps",
+        titleHighlight = "connectées",
+        subtitle = "Laissez vos Sparks démarrer depuis vos apps. Vous gardez le contrôle de chaque connexion.",
+        availableNowCaps = "DISPONIBLE",
+        comingSoonCaps = "BIENTÔT",
+        usedByEmailSparks = "Utilisé par les Sparks e-mail",
+        profileReadOnlySub = "Accès lecture seule pour les Sparks e-mail",
+        connectedPill = "Connecté ✓",
+        connectAction = "Connecter",
+        onPill = "Actif ✓",
+        offPill = "Inactif",
+        readOnlyBullet = "Accès en lecture seule.",
+        onlyTurnedOnBullet = "Utilisé uniquement par vos Sparks actifs.",
+        manageAccessBtn = "Gérer l'accès",
+        disconnectBtn = "Déconnecter",
+        connectGmailBtn = "Connecter Gmail",
+        moreTriggersTitle = "Plus de déclencheurs",
+        moreTriggersSub = "Messagerie, santé",
+        soonPill = "Bientôt",
+        notifTriggerSub = "Démarrer des Sparks depuis les notifications",
+        healthTriggerSub = "Fréquence cardiaque et autres capteurs",
+        andMoreTitle = "Et plus encore",
+        andMoreSub = "De nouvelles apps et déclencheurs pourront être ajoutés.",
+        manageGmailTitle = "Gérer l'accès Gmail",
+        connectedGoogleAccount = "Compte Google connecté",
+        readOnlyHeading = "Accès en lecture seule",
+        readOnlyBody = "ifx lit votre boîte uniquement pour les Sparks e-mail activés. Il n'envoie et ne supprime jamais d'e-mails.",
+        openGooglePermissions = "Autorisations du compte Google ↗",
+        refreshConnection = "Actualiser la connexion",
+        comingSoonLine1 = { "$it arrive" },
+        comingSoonHighlight = "bientôt",
+        comingSoonBodyNotif = { "Les Sparks pourront démarrer depuis les notifications $it. Prévu pour une version ultérieure." },
+        comingSoonBodyHealth = "Les Sparks pourront démarrer depuis les capteurs Health Connect dans une version ultérieure.",
+        gotItBtn = "Compris"
+    )
+    AppLanguage.ITALIAN -> ConnectedAppsStrings(
+        sectionHeaderCaps = "APP CONNESSE",
+        manageLink = "Gestisci ›",
+        titlePrefix = "App",
+        titleHighlight = "connesse",
+        subtitle = "Avvia gli Spark dalle app che usi. Hai sempre il controllo su ogni connessione.",
+        availableNowCaps = "DISPONIBILE ORA",
+        comingSoonCaps = "IN ARRIVO",
+        usedByEmailSparks = "Usato dagli Spark email",
+        profileReadOnlySub = "Accesso in sola lettura per gli Spark email",
+        connectedPill = "Connesso ✓",
+        connectAction = "Connetti",
+        onPill = "Attivo ✓",
+        offPill = "Spento",
+        readOnlyBullet = "Accesso in sola lettura.",
+        onlyTurnedOnBullet = "Usato solo dagli Spark che attivi.",
+        manageAccessBtn = "Gestisci accesso",
+        disconnectBtn = "Disconnetti",
+        connectGmailBtn = "Connetti Gmail",
+        moreTriggersTitle = "Altri trigger",
+        moreTriggersSub = "Messaggistica, salute",
+        soonPill = "Presto",
+        notifTriggerSub = "Avvia Spark dalle notifiche",
+        healthTriggerSub = "Battito cardiaco e altri sensori",
+        andMoreTitle = "E altro ancora",
+        andMoreSub = "Nuove app e trigger possono essere aggiunti nel tempo.",
+        manageGmailTitle = "Gestisci accesso Gmail",
+        connectedGoogleAccount = "Account Google connesso",
+        readOnlyHeading = "Accesso in sola lettura",
+        readOnlyBody = "ifx legge la posta solo per gli Spark email attivi. Non invia né elimina mai email.",
+        openGooglePermissions = "Autorizzazioni account Google ↗",
+        refreshConnection = "Aggiorna connessione",
+        comingSoonLine1 = { "$it arriva" },
+        comingSoonHighlight = "presto",
+        comingSoonBodyNotif = { "Gli Spark potranno avviarsi dalle notifiche di $it. È previsto per una versione futura." },
+        comingSoonBodyHealth = "Gli Spark potranno avviarsi dai sensori Health Connect in una versione futura.",
+        gotItBtn = "Ho capito"
+    )
+    AppLanguage.PORTUGUESE -> ConnectedAppsStrings(
+        sectionHeaderCaps = "APPS CONECTADOS",
+        manageLink = "Gerenciar ›",
+        titlePrefix = "Apps",
+        titleHighlight = "conectados",
+        subtitle = "Deixe os Sparks começarem nos apps que você usa. Você controla cada conexão.",
+        availableNowCaps = "DISPONÍVEL AGORA",
+        comingSoonCaps = "EM BREVE",
+        usedByEmailSparks = "Usado por Sparks de e-mail",
+        profileReadOnlySub = "Acesso somente leitura para Sparks de e-mail",
+        connectedPill = "Conectado ✓",
+        connectAction = "Conectar",
+        onPill = "Ativo ✓",
+        offPill = "Inativo",
+        readOnlyBullet = "Acesso somente leitura.",
+        onlyTurnedOnBullet = "Usado apenas pelos Sparks que você ativar.",
+        manageAccessBtn = "Gerenciar acesso",
+        disconnectBtn = "Desconectar",
+        connectGmailBtn = "Conectar Gmail",
+        moreTriggersTitle = "Mais gatilhos",
+        moreTriggersSub = "Mensagens, saúde",
+        soonPill = "Em breve",
+        notifTriggerSub = "Iniciar Sparks por notificações",
+        healthTriggerSub = "Batimentos cardíacos e outros sensores",
+        andMoreTitle = "E mais",
+        andMoreSub = "Novos apps e gatilhos podem ser adicionados com o tempo.",
+        manageGmailTitle = "Gerenciar acesso ao Gmail",
+        connectedGoogleAccount = "Conta Google conectada",
+        readOnlyHeading = "Acesso somente leitura",
+        readOnlyBody = "O ifx lê sua caixa apenas para Sparks de e-mail ativados. Ele nunca envia nem apaga e-mails.",
+        openGooglePermissions = "Permissões da conta Google ↗",
+        refreshConnection = "Atualizar conexão",
+        comingSoonLine1 = { "$it chega" },
+        comingSoonHighlight = "em breve",
+        comingSoonBodyNotif = { "Os Sparks poderão iniciar pelas notificações do $it. Planejado para uma versão futura." },
+        comingSoonBodyHealth = "Os Sparks poderão iniciar por sensores do Health Connect em uma versão futura.",
+        gotItBtn = "Entendi"
+    )
+    AppLanguage.ARABIC -> ConnectedAppsStrings(
+        sectionHeaderCaps = "التطبيقات المتصلة",
+        manageLink = "إدارة ‹",
+        titlePrefix = "التطبيقات",
+        titleHighlight = "المتصلة",
+        subtitle = "دع Sparks تبدأ من التطبيقات التي تستخدمها. أنت تتحكم في كل اتصال.",
+        availableNowCaps = "متاح الآن",
+        comingSoonCaps = "قريباً",
+        usedByEmailSparks = "مستخدم لأتمتة البريد الإلكتروني",
+        profileReadOnlySub = "وصول للقراءة فقط لأتمتة البريد",
+        connectedPill = "متصل ✓",
+        connectAction = "اتصال",
+        onPill = "مفعّل ✓",
+        offPill = "متوقف",
+        readOnlyBullet = "وصول للقراءة فقط.",
+        onlyTurnedOnBullet = "يُستخدم فقط مع Sparks التي تفعّلها.",
+        manageAccessBtn = "إدارة الوصول",
+        disconnectBtn = "قطع الاتصال",
+        connectGmailBtn = "ربط Gmail",
+        moreTriggersTitle = "المزيد من المشغّلات",
+        moreTriggersSub = "الرسائل، الصحة",
+        soonPill = "قريباً",
+        notifTriggerSub = "بدء Sparks من الإشعارات",
+        healthTriggerSub = "نبض القلب ومستشعرات أخرى",
+        andMoreTitle = "والمزيد",
+        andMoreSub = "يمكن إضافة تطبيقات ومشغّلات جديدة لاحقاً.",
+        manageGmailTitle = "إدارة وصول Gmail",
+        connectedGoogleAccount = "حساب Google المتصل",
+        readOnlyHeading = "وصول للقراءة فقط",
+        readOnlyBody = "يقرأ ifx بريدك الوارد فقط لأتمتة البريد المفعّلة، ولا يرسل أو يحذف أي رسائل أبداً.",
+        openGooglePermissions = "أذونات حساب Google ↗",
+        refreshConnection = "تحديث الاتصال",
+        comingSoonLine1 = { "$it قادم" },
+        comingSoonHighlight = "قريباً",
+        comingSoonBodyNotif = { "ستتمكن Sparks من البدء من إشعارات $it في إصدار مستقبلي." },
+        comingSoonBodyHealth = "ستتمكن Sparks من البدء من بيانات نبض القلب ومستشعرات Health Connect في إصدار مستقبلي.",
+        gotItBtn = "حسناً"
+    )
+    AppLanguage.JAPANESE -> ConnectedAppsStrings(
+        sectionHeaderCaps = "連携アプリ",
+        manageLink = "管理 ›",
+        titlePrefix = "連携",
+        titleHighlight = "アプリ",
+        subtitle = "普段のアプリからSparkを開始できます。すべての連携は自分で管理できます。",
+        availableNowCaps = "利用可能",
+        comingSoonCaps = "近日公開",
+        usedByEmailSparks = "メールSparkで使用",
+        profileReadOnlySub = "メールSpark用の読み取り専用アクセス",
+        connectedPill = "連携済み ✓",
+        connectAction = "連携する",
+        onPill = "オン ✓",
+        offPill = "オフ",
+        readOnlyBullet = "読み取り専用アクセス。",
+        onlyTurnedOnBullet = "有効にしたSparkのみが使用します。",
+        manageAccessBtn = "アクセス管理",
+        disconnectBtn = "連携解除",
+        connectGmailBtn = "Gmailを連携",
+        moreTriggersTitle = "その他のトリガー",
+        moreTriggersSub = "メッセージ、ヘルスケア",
+        soonPill = "近日",
+        notifTriggerSub = "通知からSparkを開始",
+        healthTriggerSub = "心拍数やセンサーのトリガー",
+        andMoreTitle = "さらに追加予定",
+        andMoreSub = "新しいアプリやトリガーは順次追加されます。",
+        manageGmailTitle = "Gmailアクセスを管理",
+        connectedGoogleAccount = "連携済みGoogleアカウント",
+        readOnlyHeading = "読み取り専用アクセス",
+        readOnlyBody = "ifxは有効なメールSparkのために受信箱のみを読み取ります。メール送信や削除は行いません。",
+        openGooglePermissions = "Googleアカウントの権限を開く ↗",
+        refreshConnection = "連携を更新",
+        comingSoonLine1 = { "${it}は近日" },
+        comingSoonHighlight = "公開予定",
+        comingSoonBodyNotif = { "${it}の通知からSparkを開始できるようになります。今後のバージョンで対応予定です。" },
+        comingSoonBodyHealth = "Health Connectの心拍数やセンサーからSparkを開始できるようになります。今後のバージョンで対応予定です。",
+        gotItBtn = "了解"
+    )
+    AppLanguage.RUSSIAN -> ConnectedAppsStrings(
+        sectionHeaderCaps = "ПОДКЛЮЧЁННЫЕ ПРИЛОЖЕНИЯ",
+        manageLink = "Управлять ›",
+        titlePrefix = "Связанные",
+        titleHighlight = "приложения",
+        subtitle = "Запускайте Spark из ваших приложений. Вы полностью контролируете каждое подключение.",
+        availableNowCaps = "ДОСТУПНО СЕЙЧАС",
+        comingSoonCaps = "СКОРО",
+        usedByEmailSparks = "Для почтовых Spark",
+        profileReadOnlySub = "Доступ только для чтения для почтовых Spark",
+        connectedPill = "Подключено ✓",
+        connectAction = "Подключить",
+        onPill = "Вкл ✓",
+        offPill = "Выкл",
+        readOnlyBullet = "Доступ только для чтения.",
+        onlyTurnedOnBullet = "Используется только включёнными Spark.",
+        manageAccessBtn = "Доступ",
+        disconnectBtn = "Отключить",
+        connectGmailBtn = "Подключить Gmail",
+        moreTriggersTitle = "Другие триггеры",
+        moreTriggersSub = "Мессенджеры, здоровье",
+        soonPill = "Скоро",
+        notifTriggerSub = "Запуск Spark из уведомлений",
+        healthTriggerSub = "Пульс и другие датчики",
+        andMoreTitle = "И не только",
+        andMoreSub = "Новые приложения и триггеры будут добавляться позже.",
+        manageGmailTitle = "Доступ к Gmail",
+        connectedGoogleAccount = "Подключённый аккаунт Google",
+        readOnlyHeading = "Доступ только для чтения",
+        readOnlyBody = "ifx читает входящие только для включённых почтовых Spark и никогда не отправляет и не удаляет письма.",
+        openGooglePermissions = "Права аккаунта Google ↗",
+        refreshConnection = "Обновить подключение",
+        comingSoonLine1 = { "$it появится" },
+        comingSoonHighlight = "скоро",
+        comingSoonBodyNotif = { "Spark смогут запускаться по уведомлениям $it. Функция запланирована для будущей версии." },
+        comingSoonBodyHealth = "Spark смогут запускаться по данным пульса и датчиков Health Connect в будущей версии.",
+        gotItBtn = "Понятно"
+    )
+}
+
 enum class ComingSoonIntegration(
     val displayName: String,
-    val subtitleEn: String,
-    val subtitleTr: String,
-    val sheetBodyEn: String,
-    val sheetBodyTr: String
+    val isHealth: Boolean = false
 ) {
-    WHATSAPP(
-        displayName = "WhatsApp",
-        subtitleEn = "Start Sparks from notifications",
-        subtitleTr = "Bildirimlerden Spark başlat",
-        sheetBodyEn = "Sparks will be able to start from WhatsApp notifications. It is planned for a later release and is not part of this version.",
-        sheetBodyTr = "Spark'lar WhatsApp bildirimleriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor."
-    ),
-    TELEGRAM(
-        displayName = "Telegram",
-        subtitleEn = "Start Sparks from notifications",
-        subtitleTr = "Bildirimlerden Spark başlat",
-        sheetBodyEn = "Sparks will be able to start from Telegram notifications. It is planned for a later release and is not part of this version.",
-        sheetBodyTr = "Spark'lar Telegram bildirimleriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor."
-    ),
-    INSTAGRAM(
-        displayName = "Instagram",
-        subtitleEn = "Start Sparks from notifications",
-        subtitleTr = "Bildirimlerden Spark başlat",
-        sheetBodyEn = "Sparks will be able to start from Instagram notifications. It is planned for a later release and is not part of this version.",
-        sheetBodyTr = "Spark'lar Instagram bildirimleriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor."
-    ),
-    HEALTH_CONNECT(
-        displayName = "Health Connect",
-        subtitleEn = "Heart rate and other sensor triggers",
-        subtitleTr = "Nabız ve diğer sensör tetikleyicileri",
-        sheetBodyEn = "Sparks will be able to start from Health Connect heart rate and sensor triggers. It is planned for a later release and is not part of this version.",
-        sheetBodyTr = "Spark'lar Health Connect nabız ve sensör verileriyle başlayabilecek. Sonraki sürümler için planlandı ve bu sürümde yer almıyor."
-    )
+    WHATSAPP("WhatsApp"),
+    TELEGRAM("Telegram"),
+    INSTAGRAM("Instagram"),
+    HEALTH_CONNECT("Health Connect", isHealth = true);
+
+    fun subtitleFor(s: ConnectedAppsStrings): String =
+        if (isHealth) s.healthTriggerSub else s.notifTriggerSub
+
+    fun sheetBodyFor(s: ConnectedAppsStrings): String =
+        if (isHealth) s.comingSoonBodyHealth else s.comingSoonBodyNotif(displayName)
 }
 
 private val CaInk = Color(0xFF0B0B0C)
@@ -130,7 +531,7 @@ fun ConnectedAppsScreen(
     val isDark = LocalIfxIsDark.current
     val appLanguage = LocalIfxLanguage.current
     val layoutDir = if (appLanguage == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val isTr = appLanguage == AppLanguage.TURKISH
+    val ca = remember(appLanguage) { connectedAppsStringsFor(appLanguage) }
 
     val pageBg = if (isDark) Color(0xFF0C0E0D) else Color(0xFFFCFDF9)
     val cardBg = if (isDark) Color(0xFF151917) else Color.White
@@ -181,12 +582,12 @@ fun ConnectedAppsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (isTr) "Bağlı" else "Connected",
+                        text = ca.titlePrefix,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 34.sp,
-                        lineHeight = 38.sp,
-                        letterSpacing = (-1.1).sp,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        letterSpacing = (-1.0).sp,
                         color = fg,
                         maxLines = 1,
                         softWrap = false
@@ -198,12 +599,12 @@ fun ConnectedAppsScreen(
                             .padding(horizontal = 10.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (isTr) "uygulamalar" else "apps",
+                            text = ca.titleHighlight,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = if (isTr) 28.sp else 34.sp,
-                            lineHeight = 38.sp,
-                            letterSpacing = (-1.0).sp,
+                            fontSize = 28.sp,
+                            lineHeight = 36.sp,
+                            letterSpacing = (-0.9).sp,
                             color = CaInk,
                             maxLines = 1,
                             softWrap = false
@@ -211,11 +612,7 @@ fun ConnectedAppsScreen(
                     }
                 }
                 Text(
-                    text = if (isTr) {
-                        "Spark'ların kullandığın uygulamalardan başlamasını sağla. Her bağlantının kontrolü sende."
-                    } else {
-                        "Let Sparks start from the apps you use. You stay in control of every connection."
-                    },
+                    text = ca.subtitle,
                     fontFamily = Inter,
                     fontSize = 14.5.sp,
                     lineHeight = 20.sp,
@@ -226,7 +623,7 @@ fun ConnectedAppsScreen(
             // SECTION 1: AVAILABLE NOW
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isTr) "ŞİMDİ KULLANILABİLİR" else "AVAILABLE NOW",
+                    text = ca.availableNowCaps,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.5.sp,
@@ -278,7 +675,7 @@ fun ConnectedAppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (isTr) "E-posta Spark'ları kullanır" else "Used by Email Sparks",
+                                        text = ca.usedByEmailSparks,
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 13.sp,
@@ -296,11 +693,7 @@ fun ConnectedAppsScreen(
                                     .padding(horizontal = 13.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = if (isGmailConnected) {
-                                        if (isTr) "Açık ✓" else "On ✓"
-                                    } else {
-                                        if (isTr) "Kapalı" else "Off"
-                                    },
+                                    text = if (isGmailConnected) ca.onPill else ca.offPill,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.5.sp,
@@ -313,12 +706,8 @@ fun ConnectedAppsScreen(
 
                         // Two check items
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GmailCheckBullet(
-                                text = if (isTr) "Salt okunur erişim." else "Read-only access."
-                            )
-                            GmailCheckBullet(
-                                text = if (isTr) "Yalnızca açtığın Spark'lar kullanır." else "Only used by Sparks you turn on."
-                            )
+                            GmailCheckBullet(text = ca.readOnlyBullet)
+                            GmailCheckBullet(text = ca.onlyTurnedOnBullet)
                         }
 
                         // Action buttons (44dp+ height)
@@ -338,7 +727,7 @@ fun ConnectedAppsScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = if (isTr) "Erişimi yönet" else "Manage access",
+                                            text = ca.manageAccessBtn,
                                             fontFamily = Inter,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.5.sp,
@@ -359,7 +748,7 @@ fun ConnectedAppsScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = if (isTr) "Bağlantıyı kes" else "Disconnect",
+                                            text = ca.disconnectBtn,
                                             fontFamily = Inter,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.5.sp,
@@ -382,7 +771,7 @@ fun ConnectedAppsScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = if (isTr) "Gmail'i Bağla" else "Connect Gmail",
+                                        text = ca.connectGmailBtn,
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.5.sp,
@@ -400,7 +789,7 @@ fun ConnectedAppsScreen(
             // SECTION 2: COMING SOON
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (isTr) "YAKINDA" else "COMING SOON",
+                    text = ca.comingSoonCaps,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.5.sp,
@@ -424,7 +813,7 @@ fun ConnectedAppsScreen(
                         messagingApps.forEachIndexed { idx, app ->
                             ComingSoonAppRow(
                                 app = app,
-                                isTr = isTr,
+                                strings = ca,
                                 fg = fg,
                                 subFg = subFg,
                                 softChipBg = softChipBg,
@@ -447,7 +836,7 @@ fun ConnectedAppsScreen(
                 ) {
                     ComingSoonAppRow(
                         app = ComingSoonIntegration.HEALTH_CONNECT,
-                        isTr = isTr,
+                        strings = ca,
                         fg = fg,
                         subFg = subFg,
                         softChipBg = softChipBg,
@@ -496,18 +885,14 @@ fun ConnectedAppsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isTr) "Ve daha fazlası" else "And more",
+                                text = ca.andMoreTitle,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp,
                                 color = fg
                             )
                             Text(
-                                text = if (isTr) {
-                                    "Zamanla yeni uygulamalar ve tetikleyiciler eklenecek."
-                                } else {
-                                    "New apps and triggers can be added over time."
-                                },
+                                text = ca.andMoreSub,
                                 fontFamily = Inter,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
@@ -552,15 +937,14 @@ fun ConnectedAppsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isTr) "Gmail Erişimini Yönet" else "Manage Gmail access",
+                                text = ca.manageGmailTitle,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 19.sp,
                                 color = fg
                             )
                             Text(
-                                text = connectedEmail?.ifBlank { null }
-                                    ?: if (isTr) "Bağlı Google hesabı" else "Connected Google account",
+                                text = connectedEmail?.ifBlank { null } ?: ca.connectedGoogleAccount,
                                 fontFamily = Inter,
                                 fontSize = 13.sp,
                                 color = subFg,
@@ -580,18 +964,14 @@ fun ConnectedAppsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (isTr) "Salt okunur erişim" else "Read-only access",
+                                text = ca.readOnlyHeading,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = fg
                             )
                             Text(
-                                text = if (isTr) {
-                                    "IFX yalnızca açtığın E-posta Spark'ları için gelen kutusunu okur. Hiçbir zaman e-posta göndermez veya silmez."
-                                } else {
-                                    "IFX only reads your inbox for Email Sparks you turn on. It never sends or deletes emails."
-                                },
+                                text = ca.readOnlyBody,
                                 fontFamily = Inter,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp,
@@ -621,7 +1001,7 @@ fun ConnectedAppsScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = if (isTr) "Google Hesap İzinlerini Aç ↗" else "Google Account Permissions ↗",
+                                text = ca.openGooglePermissions,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 14.sp,
@@ -646,7 +1026,7 @@ fun ConnectedAppsScreen(
                             .height(48.dp)
                     ) {
                         Text(
-                            text = if (isTr) "Bağlantıyı Yenile" else "Refresh connection",
+                            text = ca.refreshConnection,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.5.sp,
@@ -691,7 +1071,7 @@ fun ConnectedAppsScreen(
                             )
                         }
                         SoonLockPill(
-                            label = if (isTr) "Yakında" else "Soon",
+                            label = ca.soonPill,
                             bg = softChipBg,
                             fg = subFg
                         )
@@ -699,7 +1079,7 @@ fun ConnectedAppsScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = if (isTr) "${targetApp.displayName} yakında" else "${targetApp.displayName} is coming",
+                            text = ca.comingSoonLine1(targetApp.displayName),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 26.sp,
@@ -714,7 +1094,7 @@ fun ConnectedAppsScreen(
                                 .padding(horizontal = 10.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = if (isTr) "geliyor" else "soon",
+                                text = ca.comingSoonHighlight,
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 24.sp,
@@ -726,7 +1106,7 @@ fun ConnectedAppsScreen(
                     }
 
                     Text(
-                        text = if (isTr) targetApp.sheetBodyTr else targetApp.sheetBodyEn,
+                        text = targetApp.sheetBodyFor(ca),
                         fontFamily = Inter,
                         fontSize = 14.5.sp,
                         lineHeight = 21.sp,
@@ -748,7 +1128,7 @@ fun ConnectedAppsScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (isTr) "Anladım" else "Got it",
+                            text = ca.gotItBtn,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.5.sp,
@@ -789,7 +1169,7 @@ private fun GmailCheckBullet(text: String) {
 @Composable
 private fun ComingSoonAppRow(
     app: ComingSoonIntegration,
-    isTr: Boolean,
+    strings: ConnectedAppsStrings,
     fg: Color,
     subFg: Color,
     softChipBg: Color,
@@ -828,7 +1208,7 @@ private fun ComingSoonAppRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (isTr) app.subtitleTr else app.subtitleEn,
+                text = app.subtitleFor(strings),
                 fontFamily = Inter,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
@@ -838,7 +1218,7 @@ private fun ComingSoonAppRow(
             )
         }
         SoonLockPill(
-            label = if (isTr) "Yakında" else "Soon",
+            label = strings.soonPill,
             bg = softChipBg,
             fg = subFg
         )

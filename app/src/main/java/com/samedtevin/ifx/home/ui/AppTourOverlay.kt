@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -99,6 +100,286 @@ object AppTourCatalog {
  * First-time newcomer invitation dialog: "Welcome, [Name]! Would you like a quick tour?"
  * Uses IFX's own `ic_ifx_squircle` brand mark, Electric Lime name highlight, and asymmetric stop pills.
  */
+private data class AppTourUiStrings(
+    val welcomePrefix: String,
+    val friendFallback: String,
+    val quickTourQuestion: String,
+    val stopsSummary: String,
+    val startTourBtn: String,
+    val maybeLaterBtn: String,
+    val replayHint: String,
+    val skipTour: String,
+    val backBtn: String,
+    val nextBtn: String,
+    val finishTourBtn: String,
+    val stepTitles: List<String>,
+    val stepDescriptions: List<String>,
+    val stepCategories: List<String>
+)
+
+private fun appTourStringsFor(language: AppLanguage): AppTourUiStrings = when (language) {
+    AppLanguage.TURKISH -> AppTourUiStrings(
+        welcomePrefix = "Hoş geldin,",
+        friendFallback = "Dostum",
+        quickTourQuestion = "Hızlı bir tura ne dersin?",
+        stopsSummary = "4 DURAK · YAKLAŞIK 30 SANİYE",
+        startTourBtn = "Turu başlat",
+        maybeLaterBtn = "Belki sonra",
+        replayHint = "İstediğin zaman Profilden tekrar izleyebilirsin.",
+        skipTour = "Turu geç",
+        backBtn = "Geri",
+        nextBtn = "İleri",
+        finishTourBtn = "Turu bitir",
+        stepCategories = listOf("ANA SAYFA", "OLUŞTURUCU", "NOT DEFTERİ", "PROFİL VE GEÇMİŞ"),
+        stepTitles = listOf(
+            "Spark'ların bir bakışta",
+            "Görsel düzenle ve test et",
+            "Otomatik akıllı notlar",
+            "Çalışma geçmişi ve profil"
+        ),
+        stepDescriptions = listOf(
+            "Herhangi bir Spark'ı tek dokunuşla açıp kapat, kategorilere göz at veya ifx AI ile yeni bir rutin tasarla.",
+            "Tetikleyici, Koşul ve Eylemleri görsel tuvalde düzenle ve canlıya almadan önce Dry-Run ile güvenle test et.",
+            "Spark'larının kaydettiği tüm son tarih özetleri, sabah brifingleri ve haftalık özetler burada çevrimdışı toplanır.",
+            "Tüm Spark çalışmalarını Çalışma Geçmişinde incele, avatarını özelleştir veya bu turu dilediğinde tekrar aç."
+        )
+    )
+    AppLanguage.GERMAN -> AppTourUiStrings(
+        welcomePrefix = "Willkommen,",
+        friendFallback = "Freund",
+        quickTourQuestion = "Möchtest du eine kurze Tour?",
+        stopsSummary = "4 STATIONEN · CA. 30 SEKUNDEN",
+        startTourBtn = "Tour starten",
+        maybeLaterBtn = "Später",
+        replayHint = "Jederzeit im Profil wiederholbar.",
+        skipTour = "Überspringen",
+        backBtn = "Zurück",
+        nextBtn = "Weiter",
+        finishTourBtn = "Tour beenden",
+        stepCategories = listOf("START", "BUILDER", "NOTIZBUCH", "PROFIL & VERLAUF"),
+        stepTitles = listOf(
+            "Deine Sparks auf einen Blick",
+            "Visuell bearbeiten & testen",
+            "Automatische Notizen",
+            "Verlauf & Profil"
+        ),
+        stepDescriptions = listOf(
+            "Schalte jeden Spark mit einem Tipp ein oder aus, durchstöbere Kategorien oder erstelle neue Routinen mit ifx AI.",
+            "Passe Auslöser, Bedingungen und Aktionen visuell an und teste alles sicher per Dry-Run.",
+            "Alle Fristen, Briefings und Zusammenfassungen deiner Sparks landen automatisch offline hier.",
+            "Prüfe jeden Spark-Lauf im Verlauf, passe dein Profil an oder starte diese Tour jederzeit neu."
+        )
+    )
+    AppLanguage.SPANISH -> AppTourUiStrings(
+        welcomePrefix = "Bienvenido,",
+        friendFallback = "Amigo",
+        quickTourQuestion = "¿Quieres un recorrido rápido?",
+        stopsSummary = "4 PARADAS · UNOS 30 SEGUNDOS",
+        startTourBtn = "Iniciar recorrido",
+        maybeLaterBtn = "Quizás luego",
+        replayHint = "Puedes repetirlo cuando quieras desde Perfil.",
+        skipTour = "Omitir",
+        backBtn = "Atrás",
+        nextBtn = "Siguiente",
+        finishTourBtn = "Finalizar",
+        stepCategories = listOf("INICIO", "CONSTRUCTOR", "CUADERNO", "PERFIL E HISTORIAL"),
+        stepTitles = listOf(
+            "Tus Sparks de un vistazo",
+            "Edita y prueba sin riesgos",
+            "Notas inteligentes automáticas",
+            "Historial y perfil"
+        ),
+        stepDescriptions = listOf(
+            "Activa o pausa cualquier Spark con un toque, explora categorías o crea una rutina con ifx AI.",
+            "Ajusta disparadores, condiciones y acciones visualmente y pruébalos con Dry-Run antes de activarlos.",
+            "Todos los resúmenes y notas guardadas por tus Sparks llegan aquí automáticamente sin conexión.",
+            "Revisa cada ejecución en el Historial, personaliza tu perfil o repite este recorrido cuando quieras."
+        )
+    )
+    AppLanguage.FRENCH -> AppTourUiStrings(
+        welcomePrefix = "Bienvenue,",
+        friendFallback = "Ami",
+        quickTourQuestion = "Voulez-vous une visite rapide ?",
+        stopsSummary = "4 ÉTAPES · ENVIRON 30 SECONDES",
+        startTourBtn = "Démarrer la visite",
+        maybeLaterBtn = "Plus tard",
+        replayHint = "Rejouable à tout moment depuis le Profil.",
+        skipTour = "Passer",
+        backBtn = "Retour",
+        nextBtn = "Suivant",
+        finishTourBtn = "Terminer",
+        stepCategories = listOf("ACCUEIL", "ÉDITEUR", "CARNET", "PROFIL & HISTORIQUE"),
+        stepTitles = listOf(
+            "Vos Sparks en un coup d'œil",
+            "Éditer et tester à blanc",
+            "Notes automatiques hors ligne",
+            "Historique et profil"
+        ),
+        stepDescriptions = listOf(
+            "Activez un Spark en un geste, parcourez les catégories ou créez une routine avec ifx AI.",
+            "Ajustez déclencheurs, conditions et actions visuellement puis testez en toute sécurité avec Dry-Run.",
+            "Tous les résumés et notes enregistrés par vos Sparks arrivent ici automatiquement hors ligne.",
+            "Consultez chaque exécution dans l'Historique, personnalisez votre profil ou relancez cette visite."
+        )
+    )
+    AppLanguage.ITALIAN -> AppTourUiStrings(
+        welcomePrefix = "Benvenuto,",
+        friendFallback = "Amico",
+        quickTourQuestion = "Vuoi fare un breve tour?",
+        stopsSummary = "4 TAPPE · CIRCA 30 SECONDI",
+        startTourBtn = "Inizia il tour",
+        maybeLaterBtn = "Magari dopo",
+        replayHint = "Puoi ripeterlo quando vuoi dal Profilo.",
+        skipTour = "Salta",
+        backBtn = "Indietro",
+        nextBtn = "Avanti",
+        finishTourBtn = "Fine tour",
+        stepCategories = listOf("HOME", "BUILDER", "TACCUINO", "PROFILO E CRONOLOGIA"),
+        stepTitles = listOf(
+            "I tuoi Spark a colpo d'occhio",
+            "Modifica visiva e Dry-Run",
+            "Note intelligenti automatiche",
+            "Cronologia e profilo"
+        ),
+        stepDescriptions = listOf(
+            "Attiva o disattiva ogni Spark con un tocco, esplora le categorie o crea una routine con ifx AI.",
+            "Personalizza trigger, condizioni e azioni sul canvas e testali in sicurezza con Dry-Run.",
+            "Tutti i riepiloghi e le note salvate dai tuoi Spark arrivano qui automaticamente offline.",
+            "Controlla ogni esecuzione nella Cronologia, personalizza il profilo o ripeti questo tour."
+        )
+    )
+    AppLanguage.PORTUGUESE -> AppTourUiStrings(
+        welcomePrefix = "Bem-vindo,",
+        friendFallback = "Amigo",
+        quickTourQuestion = "Quer fazer um tour rápido?",
+        stopsSummary = "4 PARADAS · CERCA DE 30 SEGUNDOS",
+        startTourBtn = "Iniciar tour",
+        maybeLaterBtn = "Talvez depois",
+        replayHint = "Repita quando quiser pelo Perfil.",
+        skipTour = "Pular",
+        backBtn = "Voltar",
+        nextBtn = "Próximo",
+        finishTourBtn = "Concluir",
+        stepCategories = listOf("INÍCIO", "CONSTRUTOR", "CADERNO", "PERFIL E HISTÓRICO"),
+        stepTitles = listOf(
+            "Seus Sparks de relance",
+            "Edite visualmente e teste",
+            "Notas automáticas offline",
+            "Histórico e perfil"
+        ),
+        stepDescriptions = listOf(
+            "Ative qualquer Spark com um toque, navegue pelas categorias ou crie rotinas com o ifx AI.",
+            "Ajuste gatilhos, condições e ações visualmente e teste com segurança usando Dry-Run.",
+            "Todos os resumos e notas salvos pelos seus Sparks chegam aqui automaticamente offline.",
+            "Acompanhe cada execução no Histórico, personalize seu perfil ou repita este tour quando quiser."
+        )
+    )
+    AppLanguage.ARABIC -> AppTourUiStrings(
+        welcomePrefix = "مرحباً،",
+        friendFallback = "صديقي",
+        quickTourQuestion = "هل ترغب في جولة سريعة؟",
+        stopsSummary = "4 محطات · حوالي 30 ثانية",
+        startTourBtn = "ابدأ الجولة",
+        maybeLaterBtn = "لاحقاً",
+        replayHint = "يمكنك إعادتها في أي وقت من الملف الشخصي.",
+        skipTour = "تخطي",
+        backBtn = "رجوع",
+        nextBtn = "التالي",
+        finishTourBtn = "إنهاء الجولة",
+        stepCategories = listOf("الرئيسية", "المنشئ", "الدفتر", "الملف والسجل"),
+        stepTitles = listOf(
+            "تدفقات Spark بنظرة واحدة",
+            "تعديل مرئي واختبار آمن",
+            "ملاحظات ذكية محفوظة تلقائياً",
+            "سجل التشغيل والملف الشخصي"
+        ),
+        stepDescriptions = listOf(
+            "فعّل أي Spark بلمسة واحدة، وتصفح الفئات، أو أنشئ روتيناً جديداً باستخدام ifx AI.",
+            "خصّص المشغّلات والشروط والإجراءات بصرياً واختبرها بأمان قبل التفعيل.",
+            "كل الملخصات والملاحظات التي تحفظها تدفقات Spark تصل هنا تلقائياً دون إنترنت.",
+            "تابع كل عملية تشغيل في السجل، خصّص ملفك الشخصي، أو أعد الجولة في أي وقت."
+        )
+    )
+    AppLanguage.JAPANESE -> AppTourUiStrings(
+        welcomePrefix = "ようこそ、",
+        friendFallback = "さん",
+        quickTourQuestion = "簡単なツアーを見ますか？",
+        stopsSummary = "4ステップ · 約30秒",
+        startTourBtn = "ツアーを開始",
+        maybeLaterBtn = "あとで",
+        replayHint = "プロフィールからいつでも再生できます。",
+        skipTour = "スキップ",
+        backBtn = "戻る",
+        nextBtn = "次へ",
+        finishTourBtn = "完了",
+        stepCategories = listOf("ホーム", "ビルダー", "ノートブック", "プロフィール＆履歴"),
+        stepTitles = listOf(
+            "Sparkをひと目で管理",
+            "視覚的に編集＆テスト",
+            "自動でたまるスマートメモ",
+            "実行履歴とプロフィール"
+        ),
+        stepDescriptions = listOf(
+            "ワンタップでSparkのオン・オフを切り替えたり、ifx AIで新しい自動化を作成できます。",
+            "トリガー・条件・アクションを視覚的に編集し、ドライランで安全に事前テストできます。",
+            "Sparkが保存した締切メモや要約はすべてここにオフラインで自動保存されます。",
+            "実行履歴を確認したり、プロフィール設定やツアーの再再生ができます。"
+        )
+    )
+    AppLanguage.RUSSIAN -> AppTourUiStrings(
+        welcomePrefix = "Добро пожаловать,",
+        friendFallback = "Друг",
+        quickTourQuestion = "Пройти быстрый тур по приложению?",
+        stopsSummary = "4 ШАГА · ОКОЛО 30 СЕКУНД",
+        startTourBtn = "Начать тур",
+        maybeLaterBtn = "Позже",
+        replayHint = "Можно повторить в любое время в Профиле.",
+        skipTour = "Пропустить",
+        backBtn = "Назад",
+        nextBtn = "Далее",
+        finishTourBtn = "Завершить",
+        stepCategories = listOf("ГЛАВНАЯ", "КОНСТРУКТОР", "БЛОКНОТ", "ПРОФИЛЬ И ИСТОРИЯ"),
+        stepTitles = listOf(
+            "Все ваши Spark под рукой",
+            "Визуальный редактор и тест",
+            "Автосохранение умных заметок",
+            "История запусков и профиль"
+        ),
+        stepDescriptions = listOf(
+            "Включайте Spark одним касанием, просматривайте категории или создавайте сценарии с ifx AI.",
+            "Настраивайте триггеры, условия и действия на холсте и безопасно проверяйте их через Dry-Run.",
+            "Все сводки и заметки, сохранённые вашими Spark, автоматически попадают сюда офлайн.",
+            "Просматривайте историю запусков, настраивайте профиль или повторите этот тур в любой момент."
+        )
+    )
+    AppLanguage.ENGLISH -> AppTourUiStrings(
+        welcomePrefix = "Welcome,",
+        friendFallback = "Friend",
+        quickTourQuestion = "Would you like a quick tour?",
+        stopsSummary = "4 STOPS · ABOUT 30 SECONDS",
+        startTourBtn = "Start the tour",
+        maybeLaterBtn = "Maybe later",
+        replayHint = "Replay it anytime from Profile.",
+        skipTour = "Skip tour",
+        backBtn = "Back",
+        nextBtn = "Next",
+        finishTourBtn = "Finish tour",
+        stepCategories = listOf("HOME", "BUILDER", "NOTEBOOK", "PROFILE & HISTORY"),
+        stepTitles = listOf(
+            "Your Sparks at a glance",
+            "Edit visually & dry-run",
+            "Auto-saved smart notes",
+            "Run history & profile"
+        ),
+        stepDescriptions = listOf(
+            "Switch any Spark on or off with one tap, browse curated categories, or tap + New Spark to draft a routine with ifx AI.",
+            "Fine-tune Triggers, Conditions, and Actions on the interactive canvas and dry-run with sample inputs before going live.",
+            "Every deadline summary, morning brief, and weekly digest saved by your Sparks lands here automatically.",
+            "Inspect every Spark execution in your integrated Run History, customize your avatar, or replay this tour anytime from Profile."
+        )
+    )
+}
+
 @Composable
 fun AppTourInviteDialog(
     userName: String,
@@ -106,6 +387,9 @@ fun AppTourInviteDialog(
     onSkip: () -> Unit
 ) {
     val isDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
+    val navStrings = stringsForLanguage(appLanguage)
+    val tourStrings = appTourStringsFor(appLanguage)
     val fg = if (isDark) Color.White else IfxBlack
     val subFg = if (isDark) Color(0xFFB4BBC5) else Color(0xFF4B525E)
 
@@ -174,7 +458,7 @@ fun AppTourInviteDialog(
 
                 // Stacked Headline: "Welcome," + "[Name]!" with Electric Lime highlight
                 Text(
-                    text = "Welcome,",
+                    text = tourStrings.welcomePrefix,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 34.sp,
@@ -196,7 +480,7 @@ fun AppTourInviteDialog(
                             .padding(horizontal = 12.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = userName.ifBlank { "Friend" },
+                            text = userName.ifBlank { tourStrings.friendFallback },
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 34.sp,
@@ -222,7 +506,7 @@ fun AppTourInviteDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Would you like a quick tour?",
+                    text = tourStrings.quickTourQuestion,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Medium,
                     fontSize = 18.5.sp,
@@ -234,7 +518,7 @@ fun AppTourInviteDialog(
                 Spacer(modifier = Modifier.height(22.dp))
 
                 Text(
-                    text = "4 STOPS · ABOUT 30 SECONDS",
+                    text = tourStrings.stopsSummary,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
@@ -252,15 +536,15 @@ fun AppTourInviteDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TourStopPill(number = "1", label = "Home", isLime = true)
-                        TourStopPill(number = "2", label = "Builder", isLime = false)
+                        TourStopPill(number = "1", label = navStrings.navHome, isLime = true)
+                        TourStopPill(number = "2", label = navStrings.navBuilder, isLime = false)
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TourStopPill(number = "3", label = "Notebook", isLime = true)
-                        TourStopPill(number = "4", label = "Profile", isLime = false)
+                        TourStopPill(number = "3", label = navStrings.navNotebook, isLime = true)
+                        TourStopPill(number = "4", label = navStrings.navProfile, isLime = false)
                     }
                 }
 
@@ -282,7 +566,7 @@ fun AppTourInviteDialog(
                         .height(56.dp)
                 ) {
                     Text(
-                        text = "Start the tour",
+                        text = tourStrings.startTourBtn,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp,
@@ -320,7 +604,7 @@ fun AppTourInviteDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Maybe later",
+                    text = tourStrings.maybeLaterBtn,
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp,
@@ -336,7 +620,7 @@ fun AppTourInviteDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Replay it anytime from Profile.",
+                    text = tourStrings.replayHint,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.5.sp,
@@ -465,8 +749,9 @@ fun AppTourCoachmarkCard(
                             color = IfxBlack
                         )
                     }
+                    val tourStrings = appTourStringsFor(LocalIfxLanguage.current)
                     Text(
-                        text = step.category,
+                        text = tourStrings.stepCategories.getOrElse(step.index) { step.category },
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.5.sp,
@@ -475,8 +760,9 @@ fun AppTourCoachmarkCard(
                     )
                 }
 
+                val coachTourStrings = appTourStringsFor(LocalIfxLanguage.current)
                 Text(
-                    text = "Skip tour",
+                    text = coachTourStrings.skipTour,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -492,6 +778,7 @@ fun AppTourCoachmarkCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Animated step title & description
+            val stepStrings = appTourStringsFor(LocalIfxLanguage.current)
             AnimatedContent(
                 targetState = step,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -499,7 +786,7 @@ fun AppTourCoachmarkCard(
             ) { current ->
                 Column {
                     Text(
-                        text = current.title,
+                        text = stepStrings.stepTitles.getOrElse(current.index) { current.title },
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 19.sp,
@@ -508,7 +795,7 @@ fun AppTourCoachmarkCard(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = current.description,
+                        text = stepStrings.stepDescriptions.getOrElse(current.index) { current.description },
                         fontFamily = Inter,
                         fontWeight = FontWeight.Normal,
                         fontSize = 13.5.sp,
@@ -560,7 +847,7 @@ fun AppTourCoachmarkCard(
                             .height(46.dp)
                     ) {
                         Text(
-                            text = "Back",
+                            text = stepStrings.backBtn,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -581,7 +868,7 @@ fun AppTourCoachmarkCard(
                         .height(46.dp)
                 ) {
                     Text(
-                        text = if (isLast) "Finish tour" else "Next",
+                        text = if (isLast) stepStrings.finishTourBtn else stepStrings.nextBtn,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.5.sp,

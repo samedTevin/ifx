@@ -1545,12 +1545,13 @@ fun HomeScreen(
                                                     toggleSparkEnabled(toggledSpark.id, isEnabled)
                                                 },
                                                 onSparkFavoriteToggle = { target ->
+                                                    val swipeStrings = swipeStringsFor(appLanguage)
                                                     val updated = target.copy(isFavorite = !target.isFavorite)
                                                     coroutineScope.launch {
                                                         localRepo.upsertSpark(updated)
                                                     }
                                                     undoBanner = IfxUndoBannerState(
-                                                        message = if (updated.isFavorite) "Added to Favorites" else "Removed from Favorites",
+                                                        message = if (updated.isFavorite) swipeStrings.addedToFavorites else swipeStrings.removedFromFavorites,
                                                         onUndo = {
                                                             coroutineScope.launch {
                                                                 localRepo.upsertSpark(target)
@@ -1589,8 +1590,9 @@ fun HomeScreen(
                                                     if (remaining.isEmpty()) {
                                                         updateEmptyState(true)
                                                     }
+                                                    val swipeStrings = swipeStringsFor(appLanguage)
                                                     undoBanner = IfxUndoBannerState(
-                                                        message = "${target.localizedTitle(appLanguage)} deleted",
+                                                        message = swipeStrings.itemDeleted(target.localizedTitle(appLanguage)),
                                                         onUndo = {
                                                             coroutineScope.launch {
                                                                 localRepo.upsertSpark(target)
@@ -1681,13 +1683,14 @@ fun HomeScreen(
                                         inAppNotice = entry.title to "Saved to Notebook"
                                     },
                                     onTogglePin = { noteId ->
+                                        val swipeStrings = swipeStringsFor(appLanguage)
                                         val existing = persistedNotes.firstOrNull { it.id == noteId }
                                         val willPin = existing?.isPinned != true
                                         coroutineScope.launch {
                                             localRepo.togglePinNote(noteId)
                                         }
                                         undoBanner = IfxUndoBannerState(
-                                            message = if (willPin) "Pinned to top" else "Unpinned",
+                                            message = if (willPin) swipeStrings.pinnedToTopToast else swipeStrings.unpinnedToast,
                                             onUndo = {
                                                 coroutineScope.launch {
                                                     localRepo.togglePinNote(noteId)
@@ -1696,13 +1699,14 @@ fun HomeScreen(
                                         )
                                     },
                                     onDeleteNote = { noteId ->
+                                        val swipeStrings = swipeStringsFor(appLanguage)
                                         val snapshot = persistedNotes.firstOrNull { it.id == noteId }
                                         coroutineScope.launch {
                                             localRepo.deleteNote(noteId)
                                         }
                                         if (snapshot != null) {
                                             undoBanner = IfxUndoBannerState(
-                                                message = "${snapshot.title} deleted",
+                                                message = swipeStrings.itemDeleted(snapshot.title),
                                                 onUndo = {
                                                     coroutineScope.launch {
                                                         localRepo.saveNote(snapshot)
@@ -2859,15 +2863,16 @@ private fun HomeSpecializedSparksSection(
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val swipeStrings = remember(appLanguage) { swipeStringsFor(appLanguage) }
                 sparks.forEach { spark ->
                     key(spark.id) {
                         val isSelected = spark.id == selectedSparkId
                         IfxSwipeActionCard(
                             cornerRadius = 28.dp,
-                            swipeRightLabel = if (spark.isFavorite) "UNFAVORITE" else "FAVORITE",
+                            swipeRightLabel = if (spark.isFavorite) swipeStrings.unfavoriteStamp else swipeStrings.favoriteStamp,
                             swipeRightGlyph = IfxSwipeGlyph.STAR_FILLED,
                             onSwipeRight = { onSparkFavoriteToggle(spark) },
-                            swipeLeftLabel = "DELETE",
+                            swipeLeftLabel = swipeStrings.deleteStamp,
                             swipeLeftGlyph = IfxSwipeGlyph.TRASH,
                             onSwipeLeft = { onSparkDelete(spark) },
                             enableTilt = true,
@@ -4017,6 +4022,59 @@ private fun ProfileAndPreferencesSheet(
                 .padding(bottom = 26.dp)
                 .navigationBarsPadding()
         ) {
+            val appLanguage = LocalIfxLanguage.current
+            val accountStrings = remember(appLanguage) { stringsForLanguage(appLanguage) }
+            val sheetText = remember(appLanguage) {
+                when (appLanguage) {
+                    AppLanguage.TURKISH -> listOf("Hesap", "Fotoğrafı kaldır", "Görünen ad", "Uygulama turunu tekrar izle", "Giriş yap", "Misafirden çık", "Geçersiz ad", "Ad yalnızca harf, rakam ve boşluk içerebilir.", "Tamam")
+                    AppLanguage.GERMAN -> listOf("Konto", "Foto entfernen", "Anzeigename", "App-Tour wiederholen", "Anmelden", "Gastmodus beenden", "Ungültiger Name", "Der Name darf nur Buchstaben, Zahlen und Leerzeichen enthalten.", "Verstanden")
+                    AppLanguage.SPANISH -> listOf("Cuenta", "Quitar foto", "Nombre visible", "Repetir recorrido", "Iniciar sesión", "Salir de invitado", "Nombre inválido", "El nombre solo puede incluir letras, números y espacios.", "Entendido")
+                    AppLanguage.FRENCH -> listOf("Compte", "Retirer la photo", "Nom affiché", "Revoir la visite", "Se connecter", "Quitter invité", "Nom invalide", "Le nom ne peut contenir que des lettres, chiffres et espaces.", "Compris")
+                    AppLanguage.ITALIAN -> listOf("Account", "Rimuovi foto", "Nome visualizzato", "Ripeti tour app", "Accedi", "Esci da ospite", "Nome non valido", "Il nome può contenere solo lettere, numeri e spazi.", "Ho capito")
+                    AppLanguage.PORTUGUESE -> listOf("Conta", "Remover foto", "Nome de exibição", "Rever tour do app", "Entrar", "Sair de convidado", "Nome inválido", "O nome só pode conter letras, números e espaços.", "Entendi")
+                    AppLanguage.ARABIC -> listOf("الحساب", "إزالة الصورة", "الاسم الظاهر", "إعادة جولة التطبيق", "تسجيل الدخول", "الخروج من الضيف", "اسم غير صالح", "يمكن أن يحتوي الاسم على أحرف وأرقام ومسافات فقط.", "حسناً")
+                    AppLanguage.JAPANESE -> listOf("アカウント", "写真を削除", "表示名", "アプリツアーを再再生", "ログイン", "ゲストを終了", "無効な名前", "名前には文字・数字・スペースのみ使用できます。", "OK")
+                    AppLanguage.RUSSIAN -> listOf("Аккаунт", "Удалить фото", "Отображаемое имя", "Повторить тур", "Войти", "Выйти из гостя", "Некорректное имя", "Имя может содержать только буквы, цифры и пробелы.", "Понятно")
+                    AppLanguage.ENGLISH -> listOf("Account", "Remove photo", "Display name", "Replay app tour", "Sign in", "Exit guest", "Invalid name", "Display name can only use letters, numbers, and spaces.", "Got it")
+                }
+            }
+            var invalidNameError by remember { mutableStateOf(false) }
+
+            if (invalidNameError) {
+                AlertDialog(
+                    onDismissRequest = { invalidNameError = false },
+                    containerColor = sheetBg,
+                    shape = RoundedCornerShape(26.dp),
+                    title = {
+                        Text(
+                            text = sheetText[6],
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            color = fg
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = sheetText[7],
+                            fontFamily = Inter,
+                            fontSize = 14.sp,
+                            color = subFg
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { invalidNameError = false }) {
+                            Text(
+                                text = sheetText[8],
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isDark) IfxLime else IfxBlack
+                            )
+                        }
+                    }
+                )
+            }
+
             // Top bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -4024,7 +4082,7 @@ private fun ProfileAndPreferencesSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Account",
+                    text = sheetText[0],
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 23.sp,
@@ -4142,7 +4200,7 @@ private fun ProfileAndPreferencesSheet(
                     if (!photoUri.isNullOrBlank()) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Remove photo",
+                            text = sheetText[1],
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
@@ -4173,11 +4231,16 @@ private fun ProfileAndPreferencesSheet(
                 ) {
                     OutlinedTextField(
                         value = editedName,
-                        onValueChange = {
-                            editedName = it
-                            onUpdateDisplayName(it)
+                        onValueChange = { incoming ->
+                            val cleanAllowed = incoming.all { it.isLetterOrDigit() || it.isWhitespace() || it == '-' || it == '_' || it == '.' }
+                            if (!cleanAllowed) {
+                                invalidNameError = true
+                            } else {
+                                editedName = incoming.take(40)
+                                onUpdateDisplayName(editedName)
+                            }
                         },
-                        label = { Text("Display name", fontFamily = Inter, fontSize = 12.5.sp) },
+                        label = { Text(sheetText[2], fontFamily = Inter, fontSize = 12.5.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(13.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -4206,7 +4269,7 @@ private fun ProfileAndPreferencesSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Replay app tour",
+                            text = sheetText[3],
                             fontFamily = Inter,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -4241,7 +4304,7 @@ private fun ProfileAndPreferencesSheet(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = if (isGuest) "Sign in" else "Switch account",
+                        text = if (isGuest) sheetText[4] else accountStrings.changeAccount,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
@@ -4261,7 +4324,7 @@ private fun ProfileAndPreferencesSheet(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = if (isGuest) "Exit guest" else "Log out",
+                        text = if (isGuest) sheetText[5] else accountStrings.logOut,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp

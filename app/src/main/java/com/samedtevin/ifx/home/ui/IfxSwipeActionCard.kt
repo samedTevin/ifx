@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.NotebookEntry
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -467,12 +468,369 @@ data class IfxUndoBannerState(
 /**
  * Sleek Ink Black 5-second Undo Bar with an animated Electric Lime countdown ring and lime Undo pill.
  */
+data class IfxSwipeStrings(
+    val favoriteStamp: String,
+    val unfavoriteStamp: String,
+    val pinStamp: String,
+    val unpinStamp: String,
+    val deleteStamp: String,
+    val undoButton: String,
+    val addedToFavorites: String,
+    val removedFromFavorites: String,
+    val pinnedToTopToast: String,
+    val unpinnedToast: String,
+    val itemDeleted: (String) -> String,
+    val activeBadge: String,
+    val pausedBadge: String,
+    val stepsAndRuns: (Int, Int) -> String,
+    val addToFavorites: String,
+    val removeFromFavorites: String,
+    val swipeRightHint: String,
+    val openInBuilder: String,
+    val duplicate: String,
+    val pause: String,
+    val activate: String,
+    val delete: String,
+    val swipeLeftUndoHint: String,
+    val autoSavedNote: String,
+    val manualNote: String,
+    val pinnedBadge: String,
+    val pinToTop: String,
+    val unpinNote: String,
+    val editNote: String,
+    val share: String
+)
+
+fun swipeStringsFor(language: AppLanguage): IfxSwipeStrings = when (language) {
+    AppLanguage.ENGLISH -> IfxSwipeStrings(
+        favoriteStamp = "FAVORITE",
+        unfavoriteStamp = "UNFAVORITE",
+        pinStamp = "PIN",
+        unpinStamp = "UNPIN",
+        deleteStamp = "DELETE",
+        undoButton = "Undo",
+        addedToFavorites = "Added to Favorites",
+        removedFromFavorites = "Removed from Favorites",
+        pinnedToTopToast = "Pinned to top",
+        unpinnedToast = "Unpinned",
+        itemDeleted = { "$it deleted" },
+        activeBadge = "ACTIVE",
+        pausedBadge = "PAUSED",
+        stepsAndRuns = { s, r -> "$s steps · $r runs" },
+        addToFavorites = "Add to Favorites",
+        removeFromFavorites = "Remove from Favorites",
+        swipeRightHint = "Swipe right",
+        openInBuilder = "Open in Builder",
+        duplicate = "Duplicate",
+        pause = "Pause",
+        activate = "Activate",
+        delete = "Delete",
+        swipeLeftUndoHint = "Swipe left. You can undo for 5 seconds.",
+        autoSavedNote = "Auto-saved note",
+        manualNote = "Manual note",
+        pinnedBadge = "PINNED",
+        pinToTop = "Pin to top",
+        unpinNote = "Unpin note",
+        editNote = "Edit note",
+        share = "Share"
+    )
+    AppLanguage.TURKISH -> IfxSwipeStrings(
+        favoriteStamp = "FAVORİ",
+        unfavoriteStamp = "ÇIKAR",
+        pinStamp = "SABİTLE",
+        unpinStamp = "KALDIR",
+        deleteStamp = "SİL",
+        undoButton = "Geri al",
+        addedToFavorites = "Favorilere eklendi",
+        removedFromFavorites = "Favorilerden çıkarıldı",
+        pinnedToTopToast = "En üste sabitlendi",
+        unpinnedToast = "Sabitleme kaldırıldı",
+        itemDeleted = { "$it silindi" },
+        activeBadge = "AKTİF",
+        pausedBadge = "DURAKLATILDI",
+        stepsAndRuns = { s, r -> "$s adım · $r çalışma" },
+        addToFavorites = "Favorilere ekle",
+        removeFromFavorites = "Favorilerden çıkar",
+        swipeRightHint = "Sağa kaydır",
+        openInBuilder = "Oluşturucuda aç",
+        duplicate = "Çoğalt",
+        pause = "Duraklat",
+        activate = "Etkinleştir",
+        delete = "Sil",
+        swipeLeftUndoHint = "Sola kaydır. 5 saniye içinde geri alabilirsin.",
+        autoSavedNote = "Otomatik not",
+        manualNote = "Manuel not",
+        pinnedBadge = "SABİTLENDİ",
+        pinToTop = "En üste sabitle",
+        unpinNote = "Sabitlemeyi kaldır",
+        editNote = "Notu düzenle",
+        share = "Paylaş"
+    )
+    AppLanguage.GERMAN -> IfxSwipeStrings(
+        favoriteStamp = "FAVORIT",
+        unfavoriteStamp = "ENTFERNEN",
+        pinStamp = "ANHEFTEN",
+        unpinStamp = "LÖSEN",
+        deleteStamp = "LÖSCHEN",
+        undoButton = "Rückgängig",
+        addedToFavorites = "Zu Favoriten hinzugefügt",
+        removedFromFavorites = "Aus Favoriten entfernt",
+        pinnedToTopToast = "Oben angeheftet",
+        unpinnedToast = "Losgelöst",
+        itemDeleted = { "$it gelöscht" },
+        activeBadge = "AKTIV",
+        pausedBadge = "PAUSIERT",
+        stepsAndRuns = { s, r -> "$s Schritte · $r Läufe" },
+        addToFavorites = "Zu Favoriten hinzufügen",
+        removeFromFavorites = "Aus Favoriten entfernen",
+        swipeRightHint = "Nach rechts wischen",
+        openInBuilder = "Im Builder öffnen",
+        duplicate = "Duplizieren",
+        pause = "Pausieren",
+        activate = "Aktivieren",
+        delete = "Löschen",
+        swipeLeftUndoHint = "Nach links wischen. 5 Sekunden lang rückgängig.",
+        autoSavedNote = "Automatisch gespeichert",
+        manualNote = "Manuelle Notiz",
+        pinnedBadge = "ANGEHEFTET",
+        pinToTop = "Oben anheften",
+        unpinNote = "Lösen",
+        editNote = "Notiz bearbeiten",
+        share = "Teilen"
+    )
+    AppLanguage.SPANISH -> IfxSwipeStrings(
+        favoriteStamp = "FAVORITO",
+        unfavoriteStamp = "QUITAR",
+        pinStamp = "FIJAR",
+        unpinStamp = "DESFIJAR",
+        deleteStamp = "ELIMINAR",
+        undoButton = "Deshacer",
+        addedToFavorites = "Añadido a Favoritos",
+        removedFromFavorites = "Quitado de Favoritos",
+        pinnedToTopToast = "Fijado arriba",
+        unpinnedToast = "Desfijado",
+        itemDeleted = { "$it eliminado" },
+        activeBadge = "ACTIVO",
+        pausedBadge = "PAUSADO",
+        stepsAndRuns = { s, r -> "$s pasos · $r ejecuciones" },
+        addToFavorites = "Añadir a Favoritos",
+        removeFromFavorites = "Quitar de Favoritos",
+        swipeRightHint = "Desliza a la derecha",
+        openInBuilder = "Abrir en Constructor",
+        duplicate = "Duplicar",
+        pause = "Pausar",
+        activate = "Activar",
+        delete = "Eliminar",
+        swipeLeftUndoHint = "Desliza a la izquierda. Puedes deshacer 5 s.",
+        autoSavedNote = "Nota automática",
+        manualNote = "Nota manual",
+        pinnedBadge = "FIJADA",
+        pinToTop = "Fijar arriba",
+        unpinNote = "Desfijar nota",
+        editNote = "Editar nota",
+        share = "Compartir"
+    )
+    AppLanguage.FRENCH -> IfxSwipeStrings(
+        favoriteStamp = "FAVORI",
+        unfavoriteStamp = "RETIRER",
+        pinStamp = "ÉPINGLER",
+        unpinStamp = "DÉTACH.",
+        deleteStamp = "SUPPR.",
+        undoButton = "Annuler",
+        addedToFavorites = "Ajouté aux Favoris",
+        removedFromFavorites = "Retiré des Favoris",
+        pinnedToTopToast = "Épinglée en haut",
+        unpinnedToast = "Détachée",
+        itemDeleted = { "$it supprimé" },
+        activeBadge = "ACTIF",
+        pausedBadge = "EN PAUSE",
+        stepsAndRuns = { s, r -> "$s étapes · $r exécutions" },
+        addToFavorites = "Ajouter aux Favoris",
+        removeFromFavorites = "Retirer des Favoris",
+        swipeRightHint = "Glisser à droite",
+        openInBuilder = "Ouvrir dans l'Éditeur",
+        duplicate = "Dupliquer",
+        pause = "Mettre en pause",
+        activate = "Activer",
+        delete = "Supprimer",
+        swipeLeftUndoHint = "Glisser à gauche. Annulable pendant 5 s.",
+        autoSavedNote = "Note automatique",
+        manualNote = "Note manuelle",
+        pinnedBadge = "ÉPINGLÉE",
+        pinToTop = "Épingler en haut",
+        unpinNote = "Détacher la note",
+        editNote = "Modifier la note",
+        share = "Partager"
+    )
+    AppLanguage.ITALIAN -> IfxSwipeStrings(
+        favoriteStamp = "PREFERITO",
+        unfavoriteStamp = "RIMUOVI",
+        pinStamp = "FISSA",
+        unpinStamp = "SBLOCCA",
+        deleteStamp = "ELIMINA",
+        undoButton = "Annulla",
+        addedToFavorites = "Aggiunto ai Preferiti",
+        removedFromFavorites = "Rimosso dai Preferiti",
+        pinnedToTopToast = "Fissata in cima",
+        unpinnedToast = "Rimossa dalla cima",
+        itemDeleted = { "$it eliminato" },
+        activeBadge = "ATTIVO",
+        pausedBadge = "IN PAUSA",
+        stepsAndRuns = { s, r -> "$s passaggi · $r esecuzioni" },
+        addToFavorites = "Aggiungi ai Preferiti",
+        removeFromFavorites = "Rimuovi dai Preferiti",
+        swipeRightHint = "Scorri a destra",
+        openInBuilder = "Apri nel Builder",
+        duplicate = "Duplica",
+        pause = "Metti in pausa",
+        activate = "Attiva",
+        delete = "Elimina",
+        swipeLeftUndoHint = "Scorri a sinistra. Annullabile per 5 s.",
+        autoSavedNote = "Nota automatica",
+        manualNote = "Nota manuale",
+        pinnedBadge = "FISSATA",
+        pinToTop = "Fissa in cima",
+        unpinNote = "Rimuovi fissaggio",
+        editNote = "Modifica nota",
+        share = "Condividi"
+    )
+    AppLanguage.PORTUGUESE -> IfxSwipeStrings(
+        favoriteStamp = "FAVORITO",
+        unfavoriteStamp = "REMOVER",
+        pinStamp = "FIXAR",
+        unpinStamp = "DESFIXAR",
+        deleteStamp = "EXCLUIR",
+        undoButton = "Desfazer",
+        addedToFavorites = "Adicionado aos Favoritos",
+        removedFromFavorites = "Removido dos Favoritos",
+        pinnedToTopToast = "Fixada no topo",
+        unpinnedToast = "Desfixada",
+        itemDeleted = { "$it excluído" },
+        activeBadge = "ATIVO",
+        pausedBadge = "PAUSADO",
+        stepsAndRuns = { s, r -> "$s passos · $r execuções" },
+        addToFavorites = "Adicionar aos Favoritos",
+        removeFromFavorites = "Remover dos Favoritos",
+        swipeRightHint = "Deslize para a direita",
+        openInBuilder = "Abrir no Construtor",
+        duplicate = "Duplicar",
+        pause = "Pausar",
+        activate = "Ativar",
+        delete = "Excluir",
+        swipeLeftUndoHint = "Deslize para a esquerda. Desfaça em 5 s.",
+        autoSavedNote = "Nota automática",
+        manualNote = "Nota manual",
+        pinnedBadge = "FIXADA",
+        pinToTop = "Fixar no topo",
+        unpinNote = "Desfixar nota",
+        editNote = "Editar nota",
+        share = "Compartilhar"
+    )
+    AppLanguage.ARABIC -> IfxSwipeStrings(
+        favoriteStamp = "مفضل",
+        unfavoriteStamp = "إزالة",
+        pinStamp = "تثبيت",
+        unpinStamp = "إلغاء",
+        deleteStamp = "حذف",
+        undoButton = "تراجع",
+        addedToFavorites = "أضيف إلى المفضلة",
+        removedFromFavorites = "أزيل من المفضلة",
+        pinnedToTopToast = "تم التثبيت في الأعلى",
+        unpinnedToast = "تم إلغاء التثبيت",
+        itemDeleted = { "تم حذف $it" },
+        activeBadge = "نشط",
+        pausedBadge = "متوقف",
+        stepsAndRuns = { s, r -> "$s خطوات · $r تشغيلات" },
+        addToFavorites = "إضافة للمفضلة",
+        removeFromFavorites = "إزالة من المفضلة",
+        swipeRightHint = "اسحب يميناً",
+        openInBuilder = "فتح في المنشئ",
+        duplicate = "تكرار",
+        pause = "إيقاف مؤقت",
+        activate = "تفعيل",
+        delete = "حذف",
+        swipeLeftUndoHint = "اسحب يساراً. يمكنك التراجع خلال 5 ثوانٍ.",
+        autoSavedNote = "ملاحظة تلقائية",
+        manualNote = "ملاحظة يدوية",
+        pinnedBadge = "مثبتة",
+        pinToTop = "تثبيت في الأعلى",
+        unpinNote = "إلغاء التثبيت",
+        editNote = "تعديل الملاحظة",
+        share = "مشاركة"
+    )
+    AppLanguage.JAPANESE -> IfxSwipeStrings(
+        favoriteStamp = "お気に入り",
+        unfavoriteStamp = "解除",
+        pinStamp = "固定",
+        unpinStamp = "解除",
+        deleteStamp = "削除",
+        undoButton = "元に戻す",
+        addedToFavorites = "お気に入りに追加しました",
+        removedFromFavorites = "お気に入りから削除しました",
+        pinnedToTopToast = "先頭に固定しました",
+        unpinnedToast = "固定を解除しました",
+        itemDeleted = { "${it}を削除しました" },
+        activeBadge = "有効",
+        pausedBadge = "一時停止",
+        stepsAndRuns = { s, r -> "${s}ステップ · ${r}回実行" },
+        addToFavorites = "お気に入りに追加",
+        removeFromFavorites = "お気に入りから削除",
+        swipeRightHint = "右へスワイプ",
+        openInBuilder = "ビルダーで開く",
+        duplicate = "複製",
+        pause = "一時停止",
+        activate = "有効化",
+        delete = "削除",
+        swipeLeftUndoHint = "左へスワイプ。5秒間元に戻せます。",
+        autoSavedNote = "自動保存メモ",
+        manualNote = "手動メモ",
+        pinnedBadge = "固定済み",
+        pinToTop = "先頭に固定",
+        unpinNote = "固定を解除",
+        editNote = "メモを編集",
+        share = "共有"
+    )
+    AppLanguage.RUSSIAN -> IfxSwipeStrings(
+        favoriteStamp = "ИЗБРАННОЕ",
+        unfavoriteStamp = "УБРАТЬ",
+        pinStamp = "ЗАКРЕПИТЬ",
+        unpinStamp = "ОТКРЕПИТЬ",
+        deleteStamp = "УДАЛИТЬ",
+        undoButton = "Отменить",
+        addedToFavorites = "Добавлено в Избранное",
+        removedFromFavorites = "Удалено из Избранного",
+        pinnedToTopToast = "Закреплено наверху",
+        unpinnedToast = "Откреплено",
+        itemDeleted = { "$it удалено" },
+        activeBadge = "АКТИВЕН",
+        pausedBadge = "ПАУЗА",
+        stepsAndRuns = { s, r -> "$s шагов · $r запусков" },
+        addToFavorites = "Добавить в Избранное",
+        removeFromFavorites = "Убрать из Избранного",
+        swipeRightHint = "Свайп вправо",
+        openInBuilder = "Открыть в Конструкторе",
+        duplicate = "Дублировать",
+        pause = "Пауза",
+        activate = "Активировать",
+        delete = "Удалить",
+        swipeLeftUndoHint = "Свайп влево. Можно отменить в течение 5 с.",
+        autoSavedNote = "Автозаметка",
+        manualNote = "Обычная заметка",
+        pinnedBadge = "ЗАКРЕПЛЕНО",
+        pinToTop = "Закрепить наверху",
+        unpinNote = "Открепить заметку",
+        editNote = "Редактировать заметку",
+        share = "Поделиться"
+    )
+}
+
 @Composable
 fun IfxUndoBar(
     state: IfxUndoBannerState?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val swipeStrings = swipeStringsFor(LocalIfxLanguage.current)
     AnimatedVisibility(
         visible = state != null,
         enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
@@ -549,7 +907,7 @@ fun IfxUndoBar(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Undo",
+                            text = swipeStrings.undoButton,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
@@ -578,6 +936,7 @@ fun SparkLongPressSheet(
     onToggleEnabled: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val swipeStrings = swipeStringsFor(LocalIfxLanguage.current)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetBg = if (isDarkTheme) Color(0xFF151917) else Color.White
     val primaryText = if (isDarkTheme) Color.White else IfxBlack
@@ -633,7 +992,7 @@ fun SparkLongPressSheet(
                     )
                     val stepCount = (1 + spark.resolvedActions().size).coerceAtLeast(2)
                     Text(
-                        text = "$stepCount steps · ${spark.totalRunsCount} runs",
+                        text = swipeStrings.stepsAndRuns(stepCount, spark.totalRunsCount),
                         fontFamily = Inter,
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp,
@@ -646,7 +1005,7 @@ fun SparkLongPressSheet(
                     color = if (spark.enabled) IfxLime else iconCircleBg
                 ) {
                     Text(
-                        text = if (spark.enabled) "ACTIVE" else "PAUSED",
+                        text = if (spark.enabled) swipeStrings.activeBadge else swipeStrings.pausedBadge,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.5.sp,
@@ -659,8 +1018,8 @@ fun SparkLongPressSheet(
 
             LongPressActionRow(
                 glyph = if (spark.isFavorite) IfxSwipeGlyph.STAR_FILLED else IfxSwipeGlyph.STAR,
-                title = if (spark.isFavorite) "Remove from Favorites" else "Add to Favorites",
-                subtitle = "Swipe right",
+                title = if (spark.isFavorite) swipeStrings.removeFromFavorites else swipeStrings.addToFavorites,
+                subtitle = swipeStrings.swipeRightHint,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
                 titleColor = primaryText,
@@ -674,7 +1033,7 @@ fun SparkLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.BUILDER,
-                title = "Open in Builder",
+                title = swipeStrings.openInBuilder,
                 subtitle = null,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
@@ -689,7 +1048,7 @@ fun SparkLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.DUPLICATE,
-                title = "Duplicate",
+                title = swipeStrings.duplicate,
                 subtitle = null,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
@@ -704,7 +1063,7 @@ fun SparkLongPressSheet(
 
             LongPressActionRow(
                 glyph = if (spark.enabled) IfxSwipeGlyph.PAUSE else IfxSwipeGlyph.PLAY,
-                title = if (spark.enabled) "Pause" else "Activate",
+                title = if (spark.enabled) swipeStrings.pause else swipeStrings.activate,
                 subtitle = null,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
@@ -719,8 +1078,8 @@ fun SparkLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.TRASH,
-                title = "Delete",
-                subtitle = "Swipe left. You can undo for 5 seconds.",
+                title = swipeStrings.delete,
+                subtitle = swipeStrings.swipeLeftUndoHint,
                 circleBg = IfxBlack,
                 iconTint = Color.White,
                 titleColor = primaryText,
@@ -748,6 +1107,7 @@ fun NotebookLongPressSheet(
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val swipeStrings = swipeStringsFor(LocalIfxLanguage.current)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetBg = if (isDarkTheme) Color(0xFF151917) else Color.White
     val primaryText = if (isDarkTheme) Color.White else IfxBlack
@@ -787,7 +1147,7 @@ fun NotebookLongPressSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (note.isAutoGenerated) "Auto-saved note" else "Manual note",
+                        text = if (note.isAutoGenerated) swipeStrings.autoSavedNote else swipeStrings.manualNote,
                         fontFamily = Inter,
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp,
@@ -801,7 +1161,7 @@ fun NotebookLongPressSheet(
                         color = IfxBlack
                     ) {
                         Text(
-                            text = "PINNED",
+                            text = swipeStrings.pinnedBadge,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.sp,
@@ -815,8 +1175,8 @@ fun NotebookLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.PIN,
-                title = if (note.isPinned) "Unpin note" else "Pin to top",
-                subtitle = "Swipe right",
+                title = if (note.isPinned) swipeStrings.unpinNote else swipeStrings.pinToTop,
+                subtitle = swipeStrings.swipeRightHint,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
                 titleColor = primaryText,
@@ -830,7 +1190,7 @@ fun NotebookLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.EDIT,
-                title = "Edit note",
+                title = swipeStrings.editNote,
                 subtitle = null,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
@@ -845,7 +1205,7 @@ fun NotebookLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.SHARE,
-                title = "Share",
+                title = swipeStrings.share,
                 subtitle = null,
                 circleBg = iconCircleBg,
                 iconTint = primaryText,
@@ -860,8 +1220,8 @@ fun NotebookLongPressSheet(
 
             LongPressActionRow(
                 glyph = IfxSwipeGlyph.TRASH,
-                title = "Delete",
-                subtitle = "Swipe left. You can undo for 5 seconds.",
+                title = swipeStrings.delete,
+                subtitle = swipeStrings.swipeLeftUndoHint,
                 circleBg = IfxBlack,
                 iconTint = Color.White,
                 titleColor = primaryText,

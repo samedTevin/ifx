@@ -524,6 +524,7 @@ fun ProfileTabSection(
                         }
 
                         // CONNECTED APPS Section (Screen 1: Gmail Inbox + More triggers -> Manage >)
+                        val caStrings = remember(appLanguage) { connectedAppsStringsFor(appLanguage) }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -536,11 +537,7 @@ fun ProfileTabSection(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = when (appLanguage) {
-                                        AppLanguage.TURKISH -> "BAĞLI UYGULAMALAR"
-                                        AppLanguage.ARABIC -> "التطبيقات المتصلة"
-                                        else -> "CONNECTED APPS"
-                                    },
+                                    text = caStrings.sectionHeaderCaps,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 11.5.sp,
@@ -548,11 +545,7 @@ fun ProfileTabSection(
                                     color = sectionHeaderColor
                                 )
                                 Text(
-                                    text = when (appLanguage) {
-                                        AppLanguage.TURKISH -> "Yönet ›"
-                                        AppLanguage.ARABIC -> "إدارة ‹"
-                                        else -> "Manage ›"
-                                    },
+                                    text = caStrings.manageLink,
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.sp,
@@ -603,11 +596,7 @@ fun ProfileTabSection(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = when (appLanguage) {
-                                                    AppLanguage.TURKISH -> "E-posta Spark'ları için salt okunur erişim"
-                                                    AppLanguage.ARABIC -> "وصول للقراءة فقط لأتمتة البريد"
-                                                    else -> "Read-only access for Email Sparks"
-                                                },
+                                                text = caStrings.profileReadOnlySub,
                                                 fontFamily = Inter,
                                                 fontSize = 12.sp,
                                                 lineHeight = 16.sp,
@@ -623,11 +612,7 @@ fun ProfileTabSection(
                                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                                         ) {
                                             Text(
-                                                text = if (isGmailConnected) {
-                                                    if (appLanguage == AppLanguage.TURKISH) "Bağlı ✓" else "Connected ✓"
-                                                } else {
-                                                    if (appLanguage == AppLanguage.TURKISH) "Bağla" else "Connect"
-                                                },
+                                                text = if (isGmailConnected) caStrings.connectedPill else caStrings.connectAction,
                                                 fontFamily = Inter,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 12.sp,
@@ -673,7 +658,7 @@ fun ProfileTabSection(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = if (appLanguage == AppLanguage.TURKISH) "Daha fazla tetikleyici" else "More triggers",
+                                                text = caStrings.moreTriggersTitle,
                                                 fontFamily = Inter,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 15.sp,
@@ -682,7 +667,7 @@ fun ProfileTabSection(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = if (appLanguage == AppLanguage.TURKISH) "Mesajlaşma, sağlık" else "Messaging, health",
+                                                text = caStrings.moreTriggersSub,
                                                 fontFamily = Inter,
                                                 fontSize = 12.sp,
                                                 color = secondaryTextColor,
@@ -691,7 +676,7 @@ fun ProfileTabSection(
                                             )
                                         }
                                         SoonLockPill(
-                                            label = if (appLanguage == AppLanguage.TURKISH) "Yakında" else "Soon",
+                                            label = caStrings.soonPill,
                                             bg = softGreyCircle,
                                             fg = secondaryTextColor
                                         )

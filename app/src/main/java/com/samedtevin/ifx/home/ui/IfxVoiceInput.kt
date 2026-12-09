@@ -96,8 +96,10 @@ import com.samedtevin.ifx.data.IfxAiVoicePreset
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1418,7 +1420,7 @@ fun IfxVoiceMicButton(
     val bgColor = when {
         isListening -> IfxLime
         isDark -> Color(0xFF222824)
-        else -> Color(0xFFEEF1E8)
+        else -> Color(0xFFF3F5EE)
     }
     val iconColor = when {
         isListening -> IfxBlack
@@ -1432,10 +1434,12 @@ fun IfxVoiceMicButton(
             .scale(if (isListening) pulseScale else 1f)
             .clip(CircleShape)
             .background(bgColor)
-            .border(
-                width = if (isListening) 2.dp else 1.dp,
-                color = if (isListening) IfxBlack else if (isDark) Color(0xFF313934) else Color(0xFFD5DBC8),
-                shape = CircleShape
+            .then(
+                if (isListening) {
+                    Modifier.border(2.dp, IfxBlack, CircleShape)
+                } else {
+                    Modifier
+                }
             )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -1583,8 +1587,116 @@ fun IfxVoiceStatusStrip(
     }
 }
 
+/**
+ * Plays a crisp one-shot voice sample of [voicePreset] in [appLanguage] via Firebase AI Logic (Gemini Live API)
+ * and cleans up the session & AudioTrack immediately once the short sample completes or is cancelled.
+ */
+@OptIn(PublicPreviewAPI::class)
+suspend fun playIfxVoicePreview(
+    voicePreset: IfxAiVoicePreset,
+    appLanguage: AppLanguage
+) = withContext(Dispatchers.IO) {
+    val langName = appLanguage.liveLanguageName()
+    val sampleLine = when (appLanguage) {
+        AppLanguage.TURKISH -> "Merhaba, ben ${voicePreset.geminiVoiceName}. ifx otomasyonların için hazırım."
+        AppLanguage.GERMAN -> "Hallo, ich bin ${voicePreset.geminiVoiceName}. Bereit für deine ifx-Automationen."
+        AppLanguage.SPANISH -> "Hola, soy ${voicePreset.geminiVoiceName}. Listo para ayudarte con ifx."
+        AppLanguage.FRENCH -> "Bonjour, je suis ${voicePreset.geminiVoiceName}. Prêt à vous aider sur ifx."
+        AppLanguage.ITALIAN -> "Ciao, sono ${voicePreset.geminiVoiceName}. Pronto ad aiutarti con ifx."
+        AppLanguage.PORTUGUESE -> "Olá, sou ${voicePreset.geminiVoiceName}. Pronto para ajudar no ifx."
+        AppLanguage.ARABIC -> "مرحباً، أنا ${voicePreset.geminiVoiceName}. جاهز لمساعدتك في ifx."
+        AppLanguage.JAPANESE -> "こんにちは、${voicePreset.geminiVoiceName}です。ifxの自動化をお手伝いします。"
+        AppLanguage.RUSSIAN -> "Привет, я ${voicePreset.geminiVoiceName}. Готов помочь с автоматизациями ifx."
+        AppLanguage.ENGLISH -> "Hi, I'm ${voicePreset.geminiVoiceName}, ready to help with your ifx automations."
+    }
+
+    var session: LiveSession? = null
+    var player: AudioTrack? = null
+    try {
+        for (modelName in GEMINI_LIVE_AUDIO_MODELS) {
+            val attempt = runCatching {
+                withTimeout(8_000L) {
+                    val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                        modelName = modelName,
+                        generationConfig = liveGenerationConfig {
+                            responseModality = ResponseModality.AUDIO
+                            temperature = 0.2f
+                            speechConfig = SpeechConfig(voice = Voice(voicePreset.geminiVoiceName))
+                        },
+                        systemInstruction = content {
+                            text("Read the user's exact sentence aloud warmly and naturally in $langName. Say nothing else.")
+                        }
+                    )
+                    val s = liveModel.connect()
+                    delay(300L)
+                    if (s.isClosed()) {
+                        runCatching { s.close() }
+                        error("Preview session closed immediately for $modelName")
+                    }
+                    s
+                }
+            }
+            if (attempt.isSuccess) {
+                session = attempt.getOrNull()
+                break
+            }
+        }
+
+        val active = session ?: return@withContext
+        val track = createLiveAudioTrack() ?: return@withContext
+        player = track
+        track.play()
+
+        var playedFirst = false
+        val collectJob = launch {
+            active.receive().collect { msg ->
+                if (msg is LiveServerContent) {
+                    val parts = msg.content?.parts?.filterIsInstance<InlineDataPart>().orEmpty()
+                    for (part in parts) {
+                        if (part.inlineData.isNotEmpty()) {
+                            val bytes = if (!playedFirst) {
+                                playedFirst = true
+                                applySoftFadeIn(part.inlineData)
+                            } else {
+                                part.inlineData
+                            }
+                            track.write(bytes, 0, bytes.size, AudioTrack.WRITE_BLOCKING)
+                        }
+                    }
+                    if (msg.turnComplete) {
+                        active.stopReceiving()
+                    }
+                }
+            }
+        }
+
+        try {
+            active.send("Say aloud: $sampleLine")
+            withTimeout(9_000L) {
+                collectJob.join()
+            }
+            delay(220L)
+        } finally {
+            collectJob.cancel()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.d(LIVE_VOICE_TAG, "Voice preview ended: ${e.message}")
+    } finally {
+        runCatching { player?.pause() }
+        runCatching { player?.flush() }
+        runCatching { player?.stop() }
+        runCatching { player?.release() }
+        withContext(NonCancellable) {
+            runCatching { session?.stopReceiving() }
+            runCatching { session?.close() }
+        }
+    }
+}
+
 @Composable
-private fun IfxMicVectorGlyph(
+internal fun IfxMicVectorGlyph(
     tint: Color,
     modifier: Modifier = Modifier
 ) {

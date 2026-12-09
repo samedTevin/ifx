@@ -801,15 +801,6 @@ fun SparkAssistantScreen(
                         }
                     }
 
-                    // 3b. Compact Mode & Voice Picker Pill (Auto / ifx Pulse / ifx Flow / Voice)
-                    IfxAiModePillButton(
-                        selectedMode = selectedAiMode,
-                        appLanguage = appLanguage,
-                        isDark = isDark,
-                        enabled = !isThinking,
-                        onClick = { modePickerOpen = true }
-                    )
-
                     // 4. Right Action Button: 44dp circle changing by state
                     when {
                         isBusy -> {
@@ -1229,67 +1220,105 @@ fun SparkAssistantScreen(
                     item { Spacer(modifier = Modifier.height(6.dp)) }
                 }
 
-                // Quick action chips above composer
+                // Quick action chips above composer (44dp minimum tap targets)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
                         onClick = onOpenNewSparkCreator,
                         shape = CircleShape,
                         color = IfxBlack,
-                        border = if (isDark) BorderStroke(1.dp, Color(0xFF2E3631)) else null
+                        border = if (isDark) BorderStroke(1.dp, Color(0xFF2E3631)) else null,
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text(
-                            text = "✦ ${aStrings.newSparkChip}",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = IfxLime,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = "✦ ${aStrings.newSparkChip}",
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = IfxLime,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Surface(
                         onClick = { onNavigateTab(HomeNavTab.BUILDER) },
                         shape = CircleShape,
                         color = surfaceBg,
-                        border = BorderStroke(1.dp, borderCol)
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text(
-                            text = aStrings.tileBuilderTitle,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = fg,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = aStrings.tileBuilderTitle,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Surface(
                         onClick = { onNavigateTab(HomeNavTab.NOTEBOOK) },
                         shape = CircleShape,
                         color = surfaceBg,
-                        border = BorderStroke(1.dp, borderCol)
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text(
-                            text = aStrings.tileNotebookTitle,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = fg,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = aStrings.tileNotebookTitle,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onNavigateTab(HomeNavTab.PROFILE) },
+                        shape = CircleShape,
+                        color = surfaceBg,
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = stringsForLanguage(appLanguage).navProfile,
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1305,38 +1334,25 @@ fun SparkAssistantScreen(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
             )
 
-            // 3. Bottom Composer Capsule: Voice Mic + Input + Send Arrow
+            // 3. Two-Row Message Composer Box: Text field on top (48dp), [Model] [Mic] ... [Send] below
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(28.dp),
                 color = surfaceBg,
+                shadowElevation = 4.dp,
                 border = BorderStroke(
-                    width = if (isListening) 1.8.dp else 1.3.dp,
+                    width = 2.dp,
                     color = if (isListening) IfxLime else if (isDark) Color(0xFF343B36) else IfxBlack
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .height(58.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    IfxVoiceMicButton(
-                        isListening = isListening,
-                        isDark = isDark,
-                        size = 42.dp,
-                        enabled = !isThinking,
-                        onClick = { liveVoice.toggleLiveVoice() }
-                    )
-
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Top row: 48dp text input field
                     BasicTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        singleLine = true,
+                        maxLines = 3,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
                             onSend = {
@@ -1348,18 +1364,25 @@ fun SparkAssistantScreen(
                         textStyle = TextStyle(
                             fontFamily = Inter,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
+                            fontSize = 15.5.sp,
                             color = fg
                         ),
                         cursorBrush = SolidColor(if (isDark) IfxLime else IfxBlack),
                         decorationBox = { inner ->
-                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
                                 if (inputText.isEmpty()) {
                                     Text(
                                         text = aStrings.inputPlaceholder,
                                         fontFamily = Inter,
-                                        fontSize = 15.sp,
-                                        color = subFg,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 15.5.sp,
+                                        color = if (isDark) Color(0xFF9CA8A0) else Color(0xFF4B5543),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1368,7 +1391,7 @@ fun SparkAssistantScreen(
                             }
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .onPreviewKeyEvent { keyEvent ->
                                 val isEnter = keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter
                                 if (isEnter && keyEvent.type == KeyEventType.KeyUp) {
@@ -1382,23 +1405,50 @@ fun SparkAssistantScreen(
                             }
                     )
 
-                    Box(
+                    // Second row: [Model button] [Mic] ....... [Send]
+                    Row(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(if (isDark) IfxLime else IfxBlack)
-                            .clickable(enabled = inputText.isNotBlank() && !isThinking) {
-                                sendPrompt(inputText)
-                            },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "↑",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            color = if (isDark) IfxBlack else IfxLime
+                        IfxComposerModelButton(
+                            selectedMode = selectedAiMode,
+                            appLanguage = appLanguage,
+                            isDark = isDark,
+                            enabled = !isThinking,
+                            onClick = { modePickerOpen = true }
                         )
+
+                        IfxVoiceMicButton(
+                            isListening = isListening,
+                            isDark = isDark,
+                            size = 44.dp,
+                            enabled = !isThinking,
+                            onClick = { liveVoice.toggleLiveVoice() }
+                        )
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) IfxLime else IfxBlack)
+                                .clickable(enabled = inputText.isNotBlank() && !isThinking) {
+                                    sendPrompt(inputText)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "↑",
+                                fontFamily = Inter,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 19.sp,
+                                color = if (isDark) IfxBlack else IfxLime
+                            )
+                        }
                     }
                 }
             }

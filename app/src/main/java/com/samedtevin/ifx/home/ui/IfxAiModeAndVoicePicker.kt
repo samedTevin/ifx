@@ -16,22 +16,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +46,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,17 +63,26 @@ import com.samedtevin.ifx.data.IfxAiVoicePreset
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private val PickerRowBgLight = Color(0xFFF3F5EE)
+private val PickerRowSelectedBgLight = Color(0xFFEEFFC2)
+private val PickerMutedLight = Color(0xFF4B5543)
+private val PickerRadioUnselectedLight = Color(0xFFB5BEAC)
 
 data class IfxAiPickerStrings(
+    val chooseModelTitle: String,
+    val chooseModelSubtitle: String,
     val autoTitle: String,
     val autoSubtitle: String,
-    val quickTitle: String,
-    val deepTitle: String,
-    val proTitle: String,
+    val quickSubtitle: String,
+    val deepSubtitle: String,
+    val proSubtitle: String,
     val soonBadge: String,
-    val proLockedNotice: String,
     val voiceRowTitle: String,
-    val voicePickerTitle: String,
+    val voiceSheetTitle: String,
+    val voiceSheetSubtitle: String,
     val femaleLabel: String,
     val maleLabel: String,
     val aoedeDesc: String,
@@ -78,184 +94,204 @@ data class IfxAiPickerStrings(
 
 fun aiPickerStringsFor(language: AppLanguage): IfxAiPickerStrings = when (language) {
     AppLanguage.ENGLISH -> IfxAiPickerStrings(
+        chooseModelTitle = "Choose model",
+        chooseModelSubtitle = "Pick how ifx AI thinks.",
         autoTitle = "Auto",
-        autoSubtitle = "Adapts to your Spark needs",
-        quickTitle = "Everyday Spark help",
-        deepTitle = "Detailed workflow analysis",
-        proTitle = "Multi-app & sensor logic",
+        autoSubtitle = "Adapts to your Sparks",
+        quickSubtitle = "Quick everyday help",
+        deepSubtitle = "Detailed workflow analysis",
+        proSubtitle = "Multi-app and sensor logic",
         soonBadge = "Soon",
-        proLockedNotice = "ifx Core is planned for a future release.",
         voiceRowTitle = "Assistant voice",
-        voicePickerTitle = "Choose voice",
+        voiceSheetTitle = "Voice",
+        voiceSheetSubtitle = "Tap play to preview.",
         femaleLabel = "Female",
         maleLabel = "Male",
-        aoedeDesc = "Warm & natural",
-        koreDesc = "Bright & crisp",
-        puckDesc = "Friendly & upbeat",
-        charonDesc = "Calm & deep",
-        fenrirDesc = "Confident & bold"
+        aoedeDesc = "Warm and natural",
+        koreDesc = "Clear and lively",
+        puckDesc = "Friendly and active",
+        charonDesc = "Calm and deep",
+        fenrirDesc = "Strong and direct"
     )
     AppLanguage.TURKISH -> IfxAiPickerStrings(
+        chooseModelTitle = "Model seç",
+        chooseModelSubtitle = "ifx AI'nin nasıl düşüneceğini seç.",
         autoTitle = "Otomatik",
-        autoSubtitle = "İhtiyaçlarınıza uyum sağlar",
-        quickTitle = "Günlük Spark yardımı",
-        deepTitle = "Daha ayrıntılı analiz",
-        proTitle = "Çoklu uygulama ve sensör akışları",
+        autoSubtitle = "Spark'larına uyum sağlar",
+        quickSubtitle = "Hızlı günlük yardım",
+        deepSubtitle = "Detaylı akış analizi",
+        proSubtitle = "Çoklu uygulama ve sensör mantığı",
         soonBadge = "Yakında",
-        proLockedNotice = "ifx Core gelecek bir sürümde eklenecek.",
         voiceRowTitle = "Asistan sesi",
-        voicePickerTitle = "Ses seçin",
+        voiceSheetTitle = "Ses",
+        voiceSheetSubtitle = "Önizlemek için oynata dokun.",
         femaleLabel = "Kadın",
         maleLabel = "Erkek",
         aoedeDesc = "Sıcak ve doğal",
-        koreDesc = "Canlı ve net",
+        koreDesc = "Net ve canlı",
         puckDesc = "Samimi ve enerjik",
         charonDesc = "Sakin ve tok",
-        fenrirDesc = "Güçlü ve kararlı"
+        fenrirDesc = "Güçlü ve doğrudan"
     )
     AppLanguage.GERMAN -> IfxAiPickerStrings(
-        autoTitle = "Automatisch",
+        chooseModelTitle = "Modell wählen",
+        chooseModelSubtitle = "Wähle, wie ifx AI denkt.",
+        autoTitle = "Auto",
         autoSubtitle = "Passt sich deinen Sparks an",
-        quickTitle = "Alltagshilfe für Sparks",
-        deepTitle = "Detaillierte Workflow-Analyse",
-        proTitle = "Multi-App- & Sensor-Logik",
+        quickSubtitle = "Schnelle Alltagshilfe",
+        deepSubtitle = "Detaillierte Workflow-Analyse",
+        proSubtitle = "Multi-App- und Sensor-Logik",
         soonBadge = "Bald",
-        proLockedNotice = "ifx Core ist für ein späteres Update geplant.",
         voiceRowTitle = "Assistentenstimme",
-        voicePickerTitle = "Stimme wählen",
+        voiceSheetTitle = "Stimme",
+        voiceSheetSubtitle = "Zum Anhören auf Play tippen.",
         femaleLabel = "Weiblich",
         maleLabel = "Männlich",
-        aoedeDesc = "Warm & natürlich",
-        koreDesc = "Klar & lebendig",
-        puckDesc = "Freundlich & aktiv",
-        charonDesc = "Ruhig & tief",
-        fenrirDesc = "Kraftvoll & direkt"
+        aoedeDesc = "Warm und natürlich",
+        koreDesc = "Klar und lebendig",
+        puckDesc = "Freundlich und aktiv",
+        charonDesc = "Ruhig und tief",
+        fenrirDesc = "Kraftvoll und direkt"
     )
     AppLanguage.SPANISH -> IfxAiPickerStrings(
-        autoTitle = "Automático",
+        chooseModelTitle = "Elegir modelo",
+        chooseModelSubtitle = "Elige cómo piensa ifx AI.",
+        autoTitle = "Auto",
         autoSubtitle = "Se adapta a tus Sparks",
-        quickTitle = "Ayuda diaria con Sparks",
-        deepTitle = "Análisis detallado de flujos",
-        proTitle = "Lógica multi-app y sensores",
+        quickSubtitle = "Ayuda rápida diaria",
+        deepSubtitle = "Análisis detallado de flujos",
+        proSubtitle = "Lógica multi-app y sensores",
         soonBadge = "Pronto",
-        proLockedNotice = "ifx Core llegará en una futura versión.",
         voiceRowTitle = "Voz del asistente",
-        voicePickerTitle = "Elegir voz",
+        voiceSheetTitle = "Voz",
+        voiceSheetSubtitle = "Toca reproducir para escuchar.",
         femaleLabel = "Femenina",
         maleLabel = "Masculina",
         aoedeDesc = "Cálida y natural",
         koreDesc = "Clara y expresiva",
-        puckDesc = "Cercana y ágil",
+        puckDesc = "Cercana y activa",
         charonDesc = "Serena y grave",
         fenrirDesc = "Firme y directa"
     )
     AppLanguage.FRENCH -> IfxAiPickerStrings(
-        autoTitle = "Automatique",
-        autoSubtitle = "S'adapte à vos besoins Spark",
-        quickTitle = "Aide Spark au quotidien",
-        deepTitle = "Analyse détaillée des flux",
-        proTitle = "Logique multi-app et capteurs",
+        chooseModelTitle = "Choisir le modèle",
+        chooseModelSubtitle = "Choisissez comment ifx AI réfléchit.",
+        autoTitle = "Auto",
+        autoSubtitle = "S'adapte à vos Sparks",
+        quickSubtitle = "Aide rapide au quotidien",
+        deepSubtitle = "Analyse détaillée des flux",
+        proSubtitle = "Logique multi-app et capteurs",
         soonBadge = "Bientôt",
-        proLockedNotice = "ifx Core est prévu pour une prochaine version.",
         voiceRowTitle = "Voix de l'assistant",
-        voicePickerTitle = "Choisir une voix",
+        voiceSheetTitle = "Voix",
+        voiceSheetSubtitle = "Touchez lecture pour écouter.",
         femaleLabel = "Féminine",
         maleLabel = "Masculine",
         aoedeDesc = "Chaleureuse et naturelle",
         koreDesc = "Claire et vive",
         puckDesc = "Amicale et dynamique",
         charonDesc = "Calme et posée",
-        fenrirDesc = "Assurée et expressive"
+        fenrirDesc = "Forte et directe"
     )
     AppLanguage.ITALIAN -> IfxAiPickerStrings(
-        autoTitle = "Automatico",
+        chooseModelTitle = "Scegli modello",
+        chooseModelSubtitle = "Scegli come ragiona ifx AI.",
+        autoTitle = "Auto",
         autoSubtitle = "Si adatta ai tuoi Spark",
-        quickTitle = "Aiuto Spark quotidiano",
-        deepTitle = "Analisi dettagliata dei flussi",
-        proTitle = "Logica multi-app e sensori",
+        quickSubtitle = "Aiuto rapido quotidiano",
+        deepSubtitle = "Analisi dettagliata dei flussi",
+        proSubtitle = "Logica multi-app e sensori",
         soonBadge = "Presto",
-        proLockedNotice = "ifx Core è previsto per una versione futura.",
         voiceRowTitle = "Voce assistente",
-        voicePickerTitle = "Scegli voce",
+        voiceSheetTitle = "Voce",
+        voiceSheetSubtitle = "Tocca play per l'anteprima.",
         femaleLabel = "Femminile",
         maleLabel = "Maschile",
         aoedeDesc = "Calda e naturale",
-        koreDesc = "Chiara e brillante",
-        puckDesc = "Amichevole e vivace",
+        koreDesc = "Chiara e vivace",
+        puckDesc = "Amichevole e attiva",
         charonDesc = "Calma e profonda",
-        fenrirDesc = "Decisa e sicura"
+        fenrirDesc = "Decisa e diretta"
     )
     AppLanguage.PORTUGUESE -> IfxAiPickerStrings(
-        autoTitle = "Automático",
+        chooseModelTitle = "Escolher modelo",
+        chooseModelSubtitle = "Escolha como o ifx AI pensa.",
+        autoTitle = "Auto",
         autoSubtitle = "Adapta-se aos seus Sparks",
-        quickTitle = "Ajuda diária com Sparks",
-        deepTitle = "Análise detalhada de fluxos",
-        proTitle = "Lógica multi-app e sensores",
+        quickSubtitle = "Ajuda rápida no dia a dia",
+        deepSubtitle = "Análise detalhada de fluxos",
+        proSubtitle = "Lógica multi-app e sensores",
         soonBadge = "Em breve",
-        proLockedNotice = "ifx Core está planejado para uma versão futura.",
         voiceRowTitle = "Voz do assistente",
-        voicePickerTitle = "Escolher voz",
+        voiceSheetTitle = "Voz",
+        voiceSheetSubtitle = "Toque em play para ouvir.",
         femaleLabel = "Feminina",
         maleLabel = "Masculina",
         aoedeDesc = "Acolhedora e natural",
-        koreDesc = "Clara e nítida",
-        puckDesc = "Amigável e animada",
+        koreDesc = "Clara e viva",
+        puckDesc = "Amigável e ativa",
         charonDesc = "Calma e grave",
-        fenrirDesc = "Firme e confiante"
+        fenrirDesc = "Forte e direta"
     )
     AppLanguage.ARABIC -> IfxAiPickerStrings(
+        chooseModelTitle = "اختر النموذج",
+        chooseModelSubtitle = "اختر طريقة تفكير ifx AI.",
         autoTitle = "تلقائي",
-        autoSubtitle = "يتكيف مع احتياجات Sparks لديك",
-        quickTitle = "مساعدة يومية لـ Sparks",
-        deepTitle = "تحليل مفصّل لسير العمل",
-        proTitle = "منطق متعدد التطبيقات والمستشعرات",
+        autoSubtitle = "يتكيف مع Sparks لديك",
+        quickSubtitle = "مساعدة يومية سريعة",
+        deepSubtitle = "تحليل مفصّل لسير العمل",
+        proSubtitle = "منطق متعدد التطبيقات والمستشعرات",
         soonBadge = "قريباً",
-        proLockedNotice = "ifx Core مخطط له في إصدار مستقبلي.",
         voiceRowTitle = "صوت المساعد",
-        voicePickerTitle = "اختر الصوت",
+        voiceSheetTitle = "الصوت",
+        voiceSheetSubtitle = "اضغط تشغيل للمعاينة.",
         femaleLabel = "أنثى",
         maleLabel = "ذكر",
         aoedeDesc = "دافئ وطبيعي",
-        koreDesc = "واضح ومشرق",
-        puckDesc = "ودود وحيوي",
+        koreDesc = "واضح وحيوي",
+        puckDesc = "ودود ونشيط",
         charonDesc = "هادئ وعميق",
-        fenrirDesc = "واثق وقوي"
+        fenrirDesc = "قوي ومباشر"
     )
     AppLanguage.JAPANESE -> IfxAiPickerStrings(
+        chooseModelTitle = "モデルを選択",
+        chooseModelSubtitle = "ifx AIの思考スタイルを選択。",
         autoTitle = "自動",
-        autoSubtitle = "Sparkのニーズに合わせて調整",
-        quickTitle = "毎日のSparkサポート",
-        deepTitle = "詳細なワークフロー分析",
-        proTitle = "マルチアプリ・センサー連携",
+        autoSubtitle = "Sparkに合わせて最適化",
+        quickSubtitle = "毎日の素早いサポート",
+        deepSubtitle = "詳細なワークフロー分析",
+        proSubtitle = "マルチアプリ・センサー連携",
         soonBadge = "近日公開",
-        proLockedNotice = "ifx Coreは今後のアップデートで登場予定です。",
         voiceRowTitle = "アシスタント音声",
-        voicePickerTitle = "音声を選択",
+        voiceSheetTitle = "音声",
+        voiceSheetSubtitle = "再生をタップして試聴。",
         femaleLabel = "女性",
         maleLabel = "男性",
         aoedeDesc = "温かく自然",
-        koreDesc = "明るくクリア",
-        puckDesc = "親しみやすく軽快",
+        koreDesc = "クリアで軽快",
+        puckDesc = "親しみやすく活発",
         charonDesc = "落ち着いた低音",
-        fenrirDesc = "力強くはっきり"
+        fenrirDesc = "力強く明快"
     )
     AppLanguage.RUSSIAN -> IfxAiPickerStrings(
+        chooseModelTitle = "Выберите модель",
+        chooseModelSubtitle = "Выберите, как думает ifx AI.",
         autoTitle = "Авто",
         autoSubtitle = "Подстраивается под ваши Spark",
-        quickTitle = "Повседневная помощь со Spark",
-        deepTitle = "Подробный анализ сценариев",
-        proTitle = "Мульти-приложения и сенсоры",
+        quickSubtitle = "Быстрая помощь на каждый день",
+        deepSubtitle = "Подробный анализ сценариев",
+        proSubtitle = "Мульти-приложения и сенсоры",
         soonBadge = "Скоро",
-        proLockedNotice = "ifx Core запланирован для будущего обновления.",
         voiceRowTitle = "Голос ассистента",
-        voicePickerTitle = "Выберите голос",
+        voiceSheetTitle = "Голос",
+        voiceSheetSubtitle = "Нажмите play для прослушивания.",
         femaleLabel = "Женский",
         maleLabel = "Мужской",
         aoedeDesc = "Тёплый и естественный",
-        koreDesc = "Яркий и чёткий",
-        puckDesc = "Дружелюбный и живой",
+        koreDesc = "Чёткий и живой",
+        puckDesc = "Дружелюбный и активный",
         charonDesc = "Спокойный и глубокий",
-        fenrirDesc = "Уверенный и выразительный"
+        fenrirDesc = "Сильный и прямой"
     )
 }
 
@@ -338,10 +374,12 @@ private fun IfxAiVoicePreset.descriptionFor(s: IfxAiPickerStrings): String = whe
 }
 
 /**
- * Compact pill button shown in the `ifx AI` header to open the Mode & Voice picker.
+ * Model selector button placed on the bottom row of the chat composer box:
+ * - 40dp visual pill (44dp accessible touch target), fill #F3F5EE, no border.
+ * - 28dp ink circle with lime spark icon + 14sp bold model name + small chevron-down.
  */
 @Composable
-fun IfxAiModePillButton(
+fun IfxComposerModelButton(
     selectedMode: IfxAiMode,
     appLanguage: AppLanguage,
     isDark: Boolean,
@@ -349,52 +387,64 @@ fun IfxAiModePillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (isDark) Color(0xFF191F1B) else Color(0xFFEEF1E8)
-    val borderCol = if (isDark) Color(0xFF2F3832) else Color(0xFFD5DBC8)
+    val label = selectedMode.shortChipLabel(appLanguage)
+    val pillFill = if (isDark) Color(0xFF222824) else PickerRowBgLight
     val textCol = if (isDark) Color.White else IfxBlack
+    val iconCircleBg = if (isDark) IfxBlack else IfxBlack
 
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = bg,
-        border = BorderStroke(1.2.dp, borderCol),
-        modifier = modifier.height(36.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .semantics { contentDescription = "Model: $label. Change model" }
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier
+                .height(40.dp)
+                .clip(CircleShape)
+                .background(pillFill)
+                .padding(start = 6.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .background(IfxLime)
-            )
+                    .background(iconCircleBg),
+                contentAlignment = Alignment.Center
+            ) {
+                ModelModeIconGlyph(
+                    mode = selectedMode,
+                    tint = IfxLime,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
             Text(
-                text = selectedMode.shortChipLabel(appLanguage),
+                text = label,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 color = textCol,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = "▾",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isDark) Color(0xFF9CA8A0) else Color(0xFF4B5543)
+
+            SmallChevronGlyph(
+                direction = ChevronDirection.DOWN,
+                tint = textCol,
+                modifier = Modifier.size(12.dp)
             )
         }
     }
 }
 
 /**
- * Sleek bottom sheet for choosing `ifx AI` Mode (`Auto`, `ifx Pulse`, `ifx Flow`, locked `ifx Core`)
- * AND switching the neural Voice Persona (`Female` / `Male` voices) in all 10 languages.
+ * Clean, high-contrast bottom sheet for Choose Model & Choose Voice (36dp top radius, no black top border).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -408,276 +458,406 @@ fun IfxAiModeAndVoiceSheet(
     onDismiss: () -> Unit
 ) {
     val strings = remember(appLanguage) { aiPickerStringsFor(appLanguage) }
+    val coroutineScope = rememberCoroutineScope()
     var showVoiceSubpage by remember { mutableStateOf(false) }
-    var lockedNotice by remember { mutableStateOf<String?>(null) }
+    var previewingVoice by remember { mutableStateOf<IfxAiVoicePreset?>(null) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+
+    fun stopPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        previewingVoice = null
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopPreview() }
+    }
 
     val sheetBg = if (isDark) Color(0xFF151917) else Color.White
     val primaryText = if (isDark) Color.White else IfxBlack
-    val mutedText = if (isDark) Color(0xFF9EA8A1) else Color(0xFF4B5543)
-    val dividerColor = if (isDark) Color(0xFF262D28) else Color(0xFFE5EAE0)
-    val activeBoxFill = if (isDark) Color(0xFF1D231F) else Color(0xFFF5F8F0)
-    val activeBoxBorder = if (isDark) Color.White else IfxBlack
-    val lockedPillBg = if (isDark) Color(0xFF232925) else Color(0xFFEEF1E8)
+    val mutedText = if (isDark) Color(0xFFB5BEB8) else PickerMutedLight
+    val rowBg = if (isDark) Color(0xFF1E2420) else PickerRowBgLight
+    val selectedRowBg = if (isDark) Color(0xFF233018) else PickerRowSelectedBgLight
+    val selectedBorderCol = if (isDark) IfxLime else IfxBlack
+    val iconCircleUnselectedBg = if (isDark) Color(0xFF29312B) else Color.White
+    val radioUnselectedBorder = if (isDark) Color(0xFF566059) else PickerRadioUnselectedLight
+    val headerCircleBg = if (isDark) Color(0xFF222824) else PickerRowBgLight
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            stopPreview()
+            onDismiss()
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = sheetBg,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 44.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(if (isDark) Color(0xFF39423B) else Color(0xFFD5DBC8))
+            )
+        }
     ) {
         AnimatedContent(
             targetState = showVoiceSubpage,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "aiModeVsVoicePage"
+            label = "ifxModelVsVoiceSheet"
         ) { inVoicePicker ->
             if (!inVoicePicker) {
+                // SCREEN 2: CHOOSE MODEL
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 24.dp)
                 ) {
-                    // 1. Auto (highlighted outline when selected, matching screenshot)
-                    AiModeOptionRow(
-                        title = strings.autoTitle,
-                        subtitle = strings.autoSubtitle,
-                        isSelected = selectedMode == IfxAiMode.AUTO,
-                        isLocked = false,
-                        soonLabel = strings.soonBadge,
-                        isDark = isDark,
-                        primaryText = primaryText,
-                        mutedText = mutedText,
-                        activeBoxFill = activeBoxFill,
-                        activeBoxBorder = activeBoxBorder,
-                        lockedPillBg = lockedPillBg,
-                        onClick = {
-                            lockedNotice = null
-                            onSelectMode(IfxAiMode.AUTO)
-                            onDismiss()
-                        }
-                    )
-
-                    // 2. Quick — Everyday Spark help (ifx Pulse)
-                    AiModeOptionRow(
-                        title = strings.quickTitle,
-                        subtitle = IfxAiMode.QUICK.engineLabel,
-                        isSelected = selectedMode == IfxAiMode.QUICK,
-                        isLocked = false,
-                        soonLabel = strings.soonBadge,
-                        isDark = isDark,
-                        primaryText = primaryText,
-                        mutedText = mutedText,
-                        activeBoxFill = activeBoxFill,
-                        activeBoxBorder = activeBoxBorder,
-                        lockedPillBg = lockedPillBg,
-                        onClick = {
-                            lockedNotice = null
-                            onSelectMode(IfxAiMode.QUICK)
-                            onDismiss()
-                        }
-                    )
-
-                    // 3. Deep — Detailed workflow analysis (ifx Flow)
-                    AiModeOptionRow(
-                        title = strings.deepTitle,
-                        subtitle = IfxAiMode.DEEP.engineLabel,
-                        isSelected = selectedMode == IfxAiMode.DEEP,
-                        isLocked = false,
-                        soonLabel = strings.soonBadge,
-                        isDark = isDark,
-                        primaryText = primaryText,
-                        mutedText = mutedText,
-                        activeBoxFill = activeBoxFill,
-                        activeBoxBorder = activeBoxBorder,
-                        lockedPillBg = lockedPillBg,
-                        onClick = {
-                            lockedNotice = null
-                            onSelectMode(IfxAiMode.DEEP)
-                            onDismiss()
-                        }
-                    )
-
-                    // 4. Locked Pro — Multi-app & sensor logic (ifx Core · Soon)
-                    AiModeOptionRow(
-                        title = strings.proTitle,
-                        subtitle = IfxAiMode.PRO.engineLabel,
-                        isSelected = false,
-                        isLocked = true,
-                        soonLabel = strings.soonBadge,
-                        isDark = isDark,
-                        primaryText = primaryText,
-                        mutedText = mutedText,
-                        activeBoxFill = activeBoxFill,
-                        activeBoxBorder = activeBoxBorder,
-                        lockedPillBg = lockedPillBg,
-                        onClick = {
-                            lockedNotice = strings.proLockedNotice
-                        }
-                    )
-
-                    if (!lockedNotice.isNullOrBlank()) {
-                        Text(
-                            text = lockedNotice!!,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.5.sp,
-                            color = mutedText,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    HorizontalDivider(color = dividerColor, thickness = 1.dp)
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // 5. Bottom row: Voice selection -> opens Female / Male voice picker sub-view
+                    // Header: Title + Subtitle + 44dp Close button
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { showVoiceSubpage = true }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.voiceRowTitle,
+                                text = strings.chooseModelTitle,
                                 fontFamily = Inter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
+                                letterSpacing = (-0.6).sp,
                                 color = primaryText
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val gender = if (selectedVoice.isFemale) strings.femaleLabel else strings.maleLabel
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${selectedVoice.geminiVoiceName} · $gender",
+                                text = strings.chooseModelSubtitle,
                                 fontFamily = Inter,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
                                 color = mutedText
                             )
                         }
 
-                        Text(
-                            text = "▸",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = mutedText
-                        )
-                    }
-                }
-            } else {
-                // Subpage: Woman / Man neural voice persona picker
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
+                                .semantics { contentDescription = "Close" }
                                 .clip(CircleShape)
-                                .background(lockedPillBg)
-                                .clickable { showVoiceSubpage = false },
+                                .background(headerCircleBg)
+                                .clickable(role = Role.Button) {
+                                    stopPreview()
+                                    onDismiss()
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "←",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryText
-                            )
+                            CloseCrossGlyph(tint = primaryText, modifier = Modifier.size(16.dp))
                         }
-                        Text(
-                            text = strings.voicePickerTitle,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            letterSpacing = (-0.4).sp,
-                            color = primaryText
-                        )
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                    IfxAiVoicePreset.entries.forEach { preset ->
-                        val isChosen = preset == selectedVoice
-                        val genderLabel = if (preset.isFemale) strings.femaleLabel else strings.maleLabel
+                    // 4 Model Rows + Assistant voice row (8dp apart, >=68dp high, 22dp radius)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ModelChoiceRow(
+                            mode = IfxAiMode.AUTO,
+                            title = strings.autoTitle,
+                            subtitle = strings.autoSubtitle,
+                            isSelected = selectedMode == IfxAiMode.AUTO,
+                            isLocked = false,
+                            soonBadge = strings.soonBadge,
+                            primaryText = primaryText,
+                            mutedText = mutedText,
+                            rowBg = rowBg,
+                            selectedRowBg = selectedRowBg,
+                            selectedBorderCol = selectedBorderCol,
+                            iconCircleUnselectedBg = iconCircleUnselectedBg,
+                            radioUnselectedBorder = radioUnselectedBorder,
+                            onClick = {
+                                onSelectMode(IfxAiMode.AUTO)
+                                onDismiss()
+                            }
+                        )
+
+                        ModelChoiceRow(
+                            mode = IfxAiMode.QUICK,
+                            title = IfxAiMode.QUICK.engineLabel,
+                            subtitle = strings.quickSubtitle,
+                            isSelected = selectedMode == IfxAiMode.QUICK,
+                            isLocked = false,
+                            soonBadge = strings.soonBadge,
+                            primaryText = primaryText,
+                            mutedText = mutedText,
+                            rowBg = rowBg,
+                            selectedRowBg = selectedRowBg,
+                            selectedBorderCol = selectedBorderCol,
+                            iconCircleUnselectedBg = iconCircleUnselectedBg,
+                            radioUnselectedBorder = radioUnselectedBorder,
+                            onClick = {
+                                onSelectMode(IfxAiMode.QUICK)
+                                onDismiss()
+                            }
+                        )
+
+                        ModelChoiceRow(
+                            mode = IfxAiMode.DEEP,
+                            title = IfxAiMode.DEEP.engineLabel,
+                            subtitle = strings.deepSubtitle,
+                            isSelected = selectedMode == IfxAiMode.DEEP,
+                            isLocked = false,
+                            soonBadge = strings.soonBadge,
+                            primaryText = primaryText,
+                            mutedText = mutedText,
+                            rowBg = rowBg,
+                            selectedRowBg = selectedRowBg,
+                            selectedBorderCol = selectedBorderCol,
+                            iconCircleUnselectedBg = iconCircleUnselectedBg,
+                            radioUnselectedBorder = radioUnselectedBorder,
+                            onClick = {
+                                onSelectMode(IfxAiMode.DEEP)
+                                onDismiss()
+                            }
+                        )
+
+                        ModelChoiceRow(
+                            mode = IfxAiMode.PRO,
+                            title = IfxAiMode.PRO.engineLabel,
+                            subtitle = strings.proSubtitle,
+                            isSelected = false,
+                            isLocked = true,
+                            soonBadge = strings.soonBadge,
+                            primaryText = primaryText,
+                            mutedText = mutedText,
+                            rowBg = rowBg,
+                            selectedRowBg = selectedRowBg,
+                            selectedBorderCol = selectedBorderCol,
+                            iconCircleUnselectedBg = iconCircleUnselectedBg,
+                            radioUnselectedBorder = radioUnselectedBorder,
+                            onClick = {}
+                        )
+
+                        // Assistant voice navigation row
+                        val genderLabel = if (selectedVoice.isFemale) strings.femaleLabel else strings.maleLabel
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (isChosen) activeBoxFill else Color.Transparent)
-                                .border(
-                                    width = if (isChosen) 1.5.dp else 1.dp,
-                                    color = if (isChosen) activeBoxBorder else dividerColor,
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                .clickable {
-                                    onSelectVoice(preset)
-                                    onDismiss()
-                                }
+                                .heightIn(min = 68.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(rowBg)
+                                .clickable { showVoiceSubpage = true }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // Selection check indicator
                             Box(
-                                modifier = Modifier.width(22.dp),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(iconCircleUnselectedBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isChosen) {
-                                    Text(
-                                        text = "✓",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp,
-                                        color = if (isDark) IfxLime else IfxBlack
-                                    )
-                                }
+                                IfxMicVectorGlyph(tint = primaryText, modifier = Modifier.size(20.dp))
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = preset.geminiVoiceName,
+                                    text = strings.voiceRowTitle,
                                     fontFamily = Inter,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp,
                                     color = primaryText
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = preset.descriptionFor(strings),
+                                    text = "${selectedVoice.geminiVoiceName} · $genderLabel",
                                     fontFamily = Inter,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
                                     color = mutedText
                                 )
                             }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isChosen) IfxLime else lockedPillBg
+                            Box(
+                                modifier = Modifier.size(28.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = genderLabel,
-                                    fontFamily = Inter,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp,
-                                    color = if (isChosen) IfxBlack else mutedText,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                SmallChevronGlyph(
+                                    direction = ChevronDirection.RIGHT,
+                                    tint = primaryText,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // SCREEN 3: CHOOSE VOICE
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 24.dp)
+                ) {
+                    // Header: 44dp Back + Title "Voice" + 44dp Close
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .semantics { contentDescription = "Back" }
+                                .clip(CircleShape)
+                                .background(headerCircleBg)
+                                .clickable(role = Role.Button) {
+                                    stopPreview()
+                                    showVoiceSubpage = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BackArrowSimpleGlyph(tint = primaryText, modifier = Modifier.size(18.dp))
+                        }
+
+                        Text(
+                            text = strings.voiceSheetTitle,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 26.sp,
+                            lineHeight = 30.sp,
+                            letterSpacing = (-0.6).sp,
+                            color = primaryText,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .semantics { contentDescription = "Close" }
+                                .clip(CircleShape)
+                                .background(headerCircleBg)
+                                .clickable(role = Role.Button) {
+                                    stopPreview()
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CloseCrossGlyph(tint = primaryText, modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    Text(
+                        text = strings.voiceSheetSubtitle,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = mutedText,
+                        modifier = Modifier.padding(start = 56.dp, top = 4.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IfxAiVoicePreset.entries.forEach { preset ->
+                            val isSelected = preset == selectedVoice
+                            val isPlayingThis = previewingVoice == preset
+                            val genderLabel = if (preset.isFemale) strings.femaleLabel else strings.maleLabel
+                            val descLine = "${preset.descriptionFor(strings)} · $genderLabel"
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 68.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(if (isSelected) selectedRowBg else rowBg)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(2.dp, selectedBorderCol, RoundedCornerShape(22.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        onSelectVoice(preset)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // 44dp circular Play / Stop preview button
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .semantics {
+                                            contentDescription = if (isPlayingThis) {
+                                                "Stop ${preset.geminiVoiceName} preview"
+                                            } else {
+                                                "Preview ${preset.geminiVoiceName}"
+                                            }
+                                        }
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) IfxBlack else iconCircleUnselectedBg)
+                                        .clickable(role = Role.Button) {
+                                            if (isPlayingThis) {
+                                                stopPreview()
+                                            } else {
+                                                stopPreview()
+                                                previewingVoice = preset
+                                                previewJob = coroutineScope.launch {
+                                                    try {
+                                                        playIfxVoicePreview(preset, appLanguage)
+                                                    } finally {
+                                                        if (previewingVoice == preset) {
+                                                            previewingVoice = null
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isPlayingThis) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(if (isSelected) IfxLime else primaryText)
+                                        )
+                                    } else {
+                                        PlayTriangleGlyph(
+                                            tint = if (isSelected) IfxLime else primaryText,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = preset.geminiVoiceName,
+                                        fontFamily = Inter,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        color = primaryText
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = descLine,
+                                        fontFamily = Inter,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = mutedText
+                                    )
+                                }
+
+                                SelectionRadioMark(
+                                    isSelected = isSelected,
+                                    unselectedBorder = radioUnselectedBorder
                                 )
                             }
                         }
@@ -689,63 +869,72 @@ fun IfxAiModeAndVoiceSheet(
 }
 
 @Composable
-private fun AiModeOptionRow(
+private fun ModelChoiceRow(
+    mode: IfxAiMode,
     title: String,
     subtitle: String,
     isSelected: Boolean,
     isLocked: Boolean,
-    soonLabel: String,
-    isDark: Boolean,
+    soonBadge: String,
     primaryText: Color,
     mutedText: Color,
-    activeBoxFill: Color,
-    activeBoxBorder: Color,
-    lockedPillBg: Color,
+    rowBg: Color,
+    selectedRowBg: Color,
+    selectedBorderCol: Color,
+    iconCircleUnselectedBg: Color,
+    radioUnselectedBorder: Color,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (isSelected) activeBoxFill else Color.Transparent)
-            .border(
-                width = if (isSelected) 1.5.dp else 0.dp,
-                color = if (isSelected) activeBoxBorder else Color.Transparent,
-                shape = RoundedCornerShape(18.dp)
+            .heightIn(min = 68.dp)
+            .clip(shape)
+            .background(if (isSelected) selectedRowBg else rowBg)
+            .then(
+                if (isSelected) {
+                    Modifier.border(2.dp, selectedBorderCol, shape)
+                } else {
+                    Modifier
+                }
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = !isLocked, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
-            modifier = Modifier.width(22.dp),
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (isSelected) IfxBlack else iconCircleUnselectedBg),
             contentAlignment = Alignment.Center
         ) {
-            when {
-                isLocked -> PickerLockGlyph(tint = mutedText, modifier = Modifier.size(16.dp))
-                isSelected -> Text(
-                    text = "✓",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    color = if (isDark) IfxLime else IfxBlack
-                )
-            }
+            ModelModeIconGlyph(
+                mode = mode,
+                tint = when {
+                    isSelected -> IfxLime
+                    isLocked -> mutedText
+                    else -> primaryText
+                },
+                modifier = Modifier.size(20.dp)
+            )
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 fontFamily = Inter,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
                 color = if (isLocked) mutedText else primaryText
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 fontFamily = Inter,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 color = mutedText
             )
@@ -754,43 +943,215 @@ private fun AiModeOptionRow(
         if (isLocked) {
             Surface(
                 shape = CircleShape,
-                color = lockedPillBg
+                color = iconCircleUnselectedBg
             ) {
                 Text(
-                    text = soonLabel,
+                    text = soonBadge,
                     fontFamily = Inter,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = mutedText,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
+        } else {
+            SelectionRadioMark(
+                isSelected = isSelected,
+                unselectedBorder = radioUnselectedBorder
+            )
         }
     }
 }
 
 @Composable
-private fun PickerLockGlyph(
+private fun SelectionRadioMark(
+    isSelected: Boolean,
+    unselectedBorder: Color
+) {
+    if (isSelected) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(IfxBlack),
+            contentAlignment = Alignment.Center
+        ) {
+            CheckmarkGlyph(tint = IfxLime, modifier = Modifier.size(14.dp))
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .border(1.5.dp, unselectedBorder, CircleShape)
+        )
+    }
+}
+
+private enum class ChevronDirection { DOWN, RIGHT }
+
+@Composable
+private fun SmallChevronGlyph(
+    direction: ChevronDirection,
     tint: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.18f, h * 0.46f),
-            size = Size(w * 0.64f, h * 0.46f),
-            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-            style = stroke
-        )
-        val shackle = Path().apply {
-            moveTo(w * 0.30f, h * 0.46f)
-            lineTo(w * 0.30f, h * 0.30f)
-            cubicTo(w * 0.30f, h * 0.12f, w * 0.70f, h * 0.12f, w * 0.70f, h * 0.30f)
-            lineTo(w * 0.70f, h * 0.46f)
+        val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val path = Path()
+        when (direction) {
+            ChevronDirection.DOWN -> {
+                path.moveTo(w * 0.20f, h * 0.34f)
+                path.lineTo(w * 0.50f, h * 0.68f)
+                path.lineTo(w * 0.80f, h * 0.34f)
+            }
+            ChevronDirection.RIGHT -> {
+                path.moveTo(w * 0.34f, h * 0.20f)
+                path.lineTo(w * 0.68f, h * 0.50f)
+                path.lineTo(w * 0.34f, h * 0.80f)
+            }
         }
-        drawPath(shackle, tint, style = stroke)
+        drawPath(path, tint, style = stroke)
+    }
+}
+
+@Composable
+private fun CloseCrossGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = 2.dp.toPx()
+        drawLine(tint, Offset(w * 0.20f, h * 0.20f), Offset(w * 0.80f, h * 0.80f), sw, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.80f, h * 0.20f), Offset(w * 0.20f, h * 0.80f), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun BackArrowSimpleGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(tint, Offset(w * 0.82f, h * 0.50f), Offset(w * 0.22f, h * 0.50f), stroke.width, StrokeCap.Round)
+        val head = Path().apply {
+            moveTo(w * 0.48f, h * 0.22f)
+            lineTo(w * 0.20f, h * 0.50f)
+            lineTo(w * 0.48f, h * 0.78f)
+        }
+        drawPath(head, tint, style = stroke)
+    }
+}
+
+@Composable
+private fun CheckmarkGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.18f, h * 0.52f)
+            lineTo(w * 0.42f, h * 0.76f)
+            lineTo(w * 0.84f, h * 0.26f)
+        }
+        drawPath(
+            path = path,
+            color = tint,
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun PlayTriangleGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.24f, h * 0.14f)
+            lineTo(w * 0.88f, h * 0.50f)
+            lineTo(w * 0.24f, h * 0.86f)
+            close()
+        }
+        drawPath(path = path, color = tint, style = Fill)
+    }
+}
+
+@Composable
+private fun ModelModeIconGlyph(
+    mode: IfxAiMode,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (mode) {
+            IfxAiMode.AUTO -> {
+                // 4-point spark star
+                val star = Path().apply {
+                    moveTo(w * 0.50f, h * 0.08f)
+                    quadraticTo(w * 0.54f, h * 0.46f, w * 0.92f, h * 0.50f)
+                    quadraticTo(w * 0.54f, h * 0.54f, w * 0.50f, h * 0.92f)
+                    quadraticTo(w * 0.46f, h * 0.54f, w * 0.08f, h * 0.50f)
+                    quadraticTo(w * 0.46f, h * 0.46f, w * 0.50f, h * 0.08f)
+                    close()
+                }
+                drawPath(star, tint, style = stroke)
+            }
+            IfxAiMode.QUICK -> {
+                // Lightning bolt
+                val bolt = Path().apply {
+                    moveTo(w * 0.56f, h * 0.10f)
+                    lineTo(w * 0.22f, h * 0.54f)
+                    lineTo(w * 0.50f, h * 0.54f)
+                    lineTo(w * 0.42f, h * 0.90f)
+                    lineTo(w * 0.78f, h * 0.44f)
+                    lineTo(w * 0.50f, h * 0.44f)
+                    close()
+                }
+                drawPath(bolt, tint, style = stroke)
+            }
+            IfxAiMode.DEEP -> {
+                // Branching flow nodes
+                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.26f, h * 0.26f), style = stroke)
+                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.74f, h * 0.74f), style = stroke)
+                val wire = Path().apply {
+                    moveTo(w * 0.37f, h * 0.26f)
+                    cubicTo(w * 0.68f, h * 0.26f, w * 0.68f, h * 0.50f, w * 0.74f, h * 0.63f)
+                }
+                drawPath(wire, tint, style = stroke)
+            }
+            IfxAiMode.PRO -> {
+                // Crisp padlock
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.18f, h * 0.46f),
+                    size = Size(w * 0.64f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                    style = stroke
+                )
+                val shackle = Path().apply {
+                    moveTo(w * 0.31f, h * 0.46f)
+                    lineTo(w * 0.31f, h * 0.30f)
+                    cubicTo(w * 0.31f, h * 0.12f, w * 0.69f, h * 0.12f, w * 0.69f, h * 0.30f)
+                    lineTo(w * 0.69f, h * 0.46f)
+                }
+                drawPath(shackle, tint, style = stroke)
+            }
+        }
     }
 }

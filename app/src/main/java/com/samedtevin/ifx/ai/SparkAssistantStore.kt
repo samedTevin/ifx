@@ -233,6 +233,36 @@ object SparkAssistantStore {
                 actionSparkId = action.spark.id,
                 actionIsNewlyCreated = action.isNewlyCreated
             )
+            IfxAssistantAction.ClearConversation -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "CLEAR_CONVERSATION"
+            )
+            IfxAssistantAction.StartNewChat -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "NEW_CHAT"
+            )
+            IfxAssistantAction.CloseAssistant -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "CLOSE_ASSISTANT"
+            )
+            IfxAssistantAction.CloseApp -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "CLOSE_APP"
+            )
+            IfxAssistantAction.StopVoiceSession -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "STOP_VOICE"
+            )
             IfxAssistantAction.None -> PersistedAssistantMessage(id = "", isUser = false, text = "")
         }
     }
@@ -265,6 +295,11 @@ object SparkAssistantStore {
                 IfxAssistantAction.None
             }
         }
+        "CLEAR_CONVERSATION" -> IfxAssistantAction.ClearConversation
+        "NEW_CHAT" -> IfxAssistantAction.StartNewChat
+        "CLOSE_ASSISTANT" -> IfxAssistantAction.CloseAssistant
+        "CLOSE_APP" -> IfxAssistantAction.CloseApp
+        "STOP_VOICE" -> IfxAssistantAction.StopVoiceSession
         else -> IfxAssistantAction.None
     }
 }

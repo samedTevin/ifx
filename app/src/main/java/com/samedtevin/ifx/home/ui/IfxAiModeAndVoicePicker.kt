@@ -362,6 +362,66 @@ fun localizedAssistantActionLabel(
         }
     }
     is IfxAssistantAction.ShowSparkCard -> action.spark.localizedTitle(language)
+    IfxAssistantAction.ClearConversation -> when (language) {
+        AppLanguage.ENGLISH -> "Conversation cleared"
+        AppLanguage.TURKISH -> "Konuşma temizlendi"
+        AppLanguage.GERMAN -> "Unterhaltung gelöscht"
+        AppLanguage.SPANISH -> "Conversación borrada"
+        AppLanguage.FRENCH -> "Conversation effacée"
+        AppLanguage.ITALIAN -> "Conversazione eliminata"
+        AppLanguage.PORTUGUESE -> "Conversa limpa"
+        AppLanguage.ARABIC -> "تم مسح المحادثة"
+        AppLanguage.JAPANESE -> "会話を削除しました"
+        AppLanguage.RUSSIAN -> "Чат очищен"
+    }
+    IfxAssistantAction.StartNewChat -> when (language) {
+        AppLanguage.ENGLISH -> "New chat started"
+        AppLanguage.TURKISH -> "Yeni sohbet başlatıldı"
+        AppLanguage.GERMAN -> "Neuer Chat gestartet"
+        AppLanguage.SPANISH -> "Nuevo chat iniciado"
+        AppLanguage.FRENCH -> "Nouveau chat démarré"
+        AppLanguage.ITALIAN -> "Nuova chat avviata"
+        AppLanguage.PORTUGUESE -> "Novo chat iniciado"
+        AppLanguage.ARABIC -> "بدأت محادثة جديدة"
+        AppLanguage.JAPANESE -> "新しいチャットを開始"
+        AppLanguage.RUSSIAN -> "Новый чат начат"
+    }
+    IfxAssistantAction.CloseAssistant -> when (language) {
+        AppLanguage.ENGLISH -> "Closing ifx AI"
+        AppLanguage.TURKISH -> "ifx AI kapatılıyor"
+        AppLanguage.GERMAN -> "ifx AI wird geschlossen"
+        AppLanguage.SPANISH -> "Cerrando ifx AI"
+        AppLanguage.FRENCH -> "Fermeture d'ifx AI"
+        AppLanguage.ITALIAN -> "Chiusura di ifx AI"
+        AppLanguage.PORTUGUESE -> "Fechando ifx AI"
+        AppLanguage.ARABIC -> "جاري إغلاق ifx AI"
+        AppLanguage.JAPANESE -> "ifx AIを終了中"
+        AppLanguage.RUSSIAN -> "Закрытие ifx AI"
+    }
+    IfxAssistantAction.CloseApp -> when (language) {
+        AppLanguage.ENGLISH -> "Closing ifx"
+        AppLanguage.TURKISH -> "ifx kapatılıyor"
+        AppLanguage.GERMAN -> "ifx wird geschlossen"
+        AppLanguage.SPANISH -> "Cerrando ifx"
+        AppLanguage.FRENCH -> "Fermeture d'ifx"
+        AppLanguage.ITALIAN -> "Chiusura di ifx"
+        AppLanguage.PORTUGUESE -> "Fechando ifx"
+        AppLanguage.ARABIC -> "جاري إغلاق ifx"
+        AppLanguage.JAPANESE -> "ifxを終了中"
+        AppLanguage.RUSSIAN -> "Закрытие ifx"
+    }
+    IfxAssistantAction.StopVoiceSession -> when (language) {
+        AppLanguage.ENGLISH -> "Voice session ended"
+        AppLanguage.TURKISH -> "Sesli konuşma kapatıldı"
+        AppLanguage.GERMAN -> "Sprachsitzung beendet"
+        AppLanguage.SPANISH -> "Sesión de voz cerrada"
+        AppLanguage.FRENCH -> "Session vocale fermée"
+        AppLanguage.ITALIAN -> "Sessione vocale chiusa"
+        AppLanguage.PORTUGUESE -> "Sessão de voz encerrada"
+        AppLanguage.ARABIC -> "تم إنهاء الجلسة الصوتية"
+        AppLanguage.JAPANESE -> "音声セッションを終了"
+        AppLanguage.RUSSIAN -> "Голосовой сеанс завершён"
+    }
     IfxAssistantAction.None -> ""
 }
 

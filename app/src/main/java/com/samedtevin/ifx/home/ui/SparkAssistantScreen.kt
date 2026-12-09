@@ -250,17 +250,22 @@ fun SparkAssistantScreen(
         SparkAssistantStore.save(context, ownerKey, nextList, convId)
     }
 
-    fun startNewConversation() {
-        if (isThinking) return
+    fun startNewConversation(force: Boolean = false) {
+        if (isThinking && !force) return
         activeConversationId = null
+        activeLiveUserMsgId = null
+        activeLiveAssistantMsgId = null
         messages.clear()
         SparkAssistantStore.save(context, ownerKey, conversations, null)
     }
 
-    fun deleteConversationById(targetId: String?) {
-        if (isThinking) return
+    fun deleteConversationById(targetId: String?, force: Boolean = false) {
+        if (isThinking && !force) return
+        activeLiveUserMsgId = null
+        activeLiveAssistantMsgId = null
         if (targetId == null) {
             messages.clear()
+            SparkAssistantStore.save(context, ownerKey, conversations, null)
             return
         }
         val remaining = conversations.filterNot { it.id == targetId }
@@ -364,6 +369,10 @@ fun SparkAssistantScreen(
         onToggleSparkEnabled = onToggleSparkEnabled,
         onSetLanguage = onSetLanguage,
         onTranslateConversation = { targetLang -> translateCurrentConversationTo(targetLang) },
+        onClearConversation = { deleteConversationById(activeConversationId, force = true) },
+        onStartNewChat = { startNewConversation(force = true) },
+        onCloseAssistant = { onBack() },
+        onCloseApp = { (context as? Activity)?.finishAffinity() },
         onSessionEnded = {
             activeLiveUserMsgId = null
             activeLiveAssistantMsgId = null
@@ -455,7 +464,7 @@ fun SparkAssistantScreen(
             when (val act = reply.action) {
                 is IfxAssistantAction.SwitchTheme -> {
                     onSetThemeMode(act.mode)
-                    statusActionNote = act.label
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
                 }
                 is IfxAssistantAction.SwitchLanguage -> {
                     onSetLanguage(act.language)
@@ -463,19 +472,47 @@ fun SparkAssistantScreen(
                     statusActionNote = act.language.nativeName
                 }
                 is IfxAssistantAction.OpenPage -> {
-                    statusActionNote = "${aStrings.openingPrefix} ${act.label}"
+                    statusActionNote = "${aStrings.openingPrefix} ${localizedAssistantActionLabel(act, appLanguage)}"
+                }
+                IfxAssistantAction.ClearConversation -> {
+                    deleteConversationById(activeConversationId, force = true)
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
+                }
+                IfxAssistantAction.StartNewChat -> {
+                    startNewConversation(force = true)
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
+                }
+                IfxAssistantAction.CloseAssistant -> {
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
+                    coroutineScope.launch {
+                        delay(500L)
+                        onBack()
+                    }
+                }
+                IfxAssistantAction.CloseApp -> {
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
+                    coroutineScope.launch {
+                        delay(650L)
+                        (context as? Activity)?.finishAffinity()
+                    }
+                }
+                IfxAssistantAction.StopVoiceSession -> {
+                    liveVoice.stopLiveVoice()
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
                 }
                 else -> Unit
             }
-            messages.add(
-                AssistantChatMessage(
-                    id = "a_${System.currentTimeMillis()}",
-                    isUser = false,
-                    text = reply.text,
-                    action = reply.action
+            if (reply.action !is IfxAssistantAction.ClearConversation && reply.action !is IfxAssistantAction.StartNewChat) {
+                messages.add(
+                    AssistantChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = reply.text,
+                        action = reply.action
+                    )
                 )
-            )
-            persistCurrentMessages(firstUserPrompt = clean)
+                persistCurrentMessages(firstUserPrompt = clean)
+            }
         }
     }
 
@@ -1198,6 +1235,20 @@ fun SparkAssistantScreen(
                                         goLabel = "✓",
                                         isDarkApp = isDark,
                                         onGoClick = { onSetLanguage(act.language) }
+                                    )
+                                }
+
+                                IfxAssistantAction.ClearConversation,
+                                IfxAssistantAction.StartNewChat,
+                                IfxAssistantAction.CloseAssistant,
+                                IfxAssistantAction.CloseApp,
+                                IfxAssistantAction.StopVoiceSession -> {
+                                    AssistantNavigationPillCard(
+                                        openingLabel = aStrings.doneStatus.uppercase(),
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
+                                        goLabel = "✓",
+                                        isDarkApp = isDark,
+                                        onGoClick = {}
                                     )
                                 }
 

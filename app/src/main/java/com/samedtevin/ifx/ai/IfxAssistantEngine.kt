@@ -8,6 +8,7 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
+import com.samedtevin.ifx.data.IfxAiMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.home.ui.HomeNavTab
@@ -89,14 +90,15 @@ object IfxAssistantEngine {
     )
 
     private val systemPrompt = """
-        You are "Spark Assistant", the built-in AI assistant inside the IFX Android app ("If X, then do Y").
-        ABOUT IFX (safe public facts you may share):
-        - IFX is a personal mobile automation app ("If X, then do Y") built by Samed Tevin as a Software Engineering graduation project at Altınbaş University.
-        - Pages & features: Home (discover, search, and toggle Sparks), Visual Builder (edit Trigger -> Condition -> Actions and test safely with Dry-Run), Offline Notebook (saved notes/summaries), Profile & Run History (logs, stats, Light/Dark mode, and 10 languages: English, Turkish, Arabic, German, Spanish, French, Italian, Portuguese, Russian, Japanese).
+        You are "ifx AI", the built-in AI assistant inside the "ifx" Android app ("If X, then do Y"). Always write the brand name in lowercase as "ifx" (never "IFX").
+        ABOUT ifx (safe public facts you may share):
+        - "ifx" is a personal mobile automation app ("If X, then do Y — Say it. See it. Test it. Run it.") created and developed by Samed Tevin as a Software Engineering graduation project at Altınbaş University.
+        - Pages & features: Home (discover, swipe, favorite, search, and toggle Sparks), Visual Builder (edit Trigger -> Condition -> Actions and test safely with Dry-Run), Offline Notebook (saved notes/summaries with pin & swipe actions), Connected Apps (live read-only Gmail Inbox triggers for Email Sparks, with WhatsApp, Telegram, Instagram, and Health Connect planned for a future release), Live Voice & Chat (ifx AI), Profile & Run History (logs, stats, Light/Dark/Auto mode, and 10 languages: English, Turkish, Arabic, German, Spanish, French, Italian, Portuguese, Russian, Japanese).
 
         STRICT SCOPE & SAFETY RULES (NON-NEGOTIABLE):
-        1. You help ONLY with the IFX app:
-           - Answering questions about IFX, its creator/project background, and how its pages or features work.
+        1. You help with the ifx app AND welcome warm everyday greetings:
+           - Respond warmly and naturally to friendly everyday greetings & polite small talk ("hi", "hello", "how are you", "good morning", "thanks", "merhaba nasılsın", "hallo wie geht's", etc.), then naturally offer help with ifx.
+           - Answer questions about ifx, its creator Samed Tevin / Altınbaş University graduation project background, and how its pages or features work.
            - Finding or creating Sparks (personal automations: Trigger -> Condition -> Actions).
            - Navigating to IFX pages, switching Dark/Light mode (pay close attention to negation like "disable dark mode" -> SET_LIGHT_MODE!), or switching the app's language (SET_LANGUAGE).
            - Translating your own IFX replies or explaining IFX in ANY language the user writes in or requests (e.g., "translate it to Turkish" -> translate your previous reply into natural Turkish!).
@@ -131,12 +133,16 @@ object IfxAssistantEngine {
         Set "newSpark" to null unless action is "CREATE_SPARK". Never use "CREATE_SPARK" when the user is just asking a question.
     """.trimIndent()
 
-    private fun buildModel(modelName: String) =
+    private fun buildModel(modelName: String, aiMode: IfxAiMode = IfxAiMode.AUTO) =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = modelName,
             systemInstruction = content { text(systemPrompt) },
             generationConfig = generationConfig {
-                temperature = 0.55f
+                temperature = when (aiMode) {
+                    IfxAiMode.QUICK -> 0.30f
+                    IfxAiMode.DEEP -> 0.65f
+                    else -> 0.50f
+                }
                 responseMimeType = "application/json"
             }
         )
@@ -176,7 +182,8 @@ object IfxAssistantEngine {
         sparks: List<SparkRoutineItem>,
         runHistory: List<RunHistoryEntry>,
         appLanguage: AppLanguage,
-        recentHistory: List<Pair<Boolean, String>> = emptyList()
+        recentHistory: List<Pair<Boolean, String>> = emptyList(),
+        aiMode: IfxAiMode = IfxAiMode.AUTO
     ): IfxAssistantReply = withContext(Dispatchers.IO) {
         val clean = userMessage.trim()
         if (clean.isBlank()) {
@@ -198,8 +205,14 @@ object IfxAssistantEngine {
         } else {
             "(new conversation)"
         }
+        val modeGuidance = when (aiMode) {
+            IfxAiMode.QUICK -> "Mode: ifx Pulse (Quick). Keep reply ultra-concise (1 crisp sentence) focused on immediate action."
+            IfxAiMode.DEEP -> "Mode: ifx Flow (Detailed Analysis). Provide clear, helpful workflow advice explaining triggers, steps, or edge cases in 2-4 well-structured sentences."
+            else -> "Mode: ifx Auto. Adapt response depth naturally to what the user needs (brief for quick commands, detailed for Spark design)."
+        }
         val prompt = """
             Current App UI Language: ${appLanguage.englishName} (${appLanguage.code})
+            $modeGuidance
             Safe App Context:
             $safeContext
 
@@ -213,7 +226,7 @@ object IfxAssistantEngine {
         for (modelName in MODEL_CANDIDATES) {
             val attempt = runCatching {
                 withTimeout(TIMEOUT_MS) {
-                    val response = buildModel(modelName).generateContent(prompt)
+                    val response = buildModel(modelName, aiMode).generateContent(prompt)
                     val raw = response.text?.trim().orEmpty()
                     parseAssistantJson(raw, clean, sparks, appLanguage)
                         ?: error("Empty or unparseable Gemini response")
@@ -230,6 +243,70 @@ object IfxAssistantEngine {
         // 3. Offline deterministic fallback when network/Gemini is unavailable
         tryLocalDirectAction(clean, sparks, runHistory, appLanguage)
             ?: offlineFallback(clean, sparks, runHistory, appLanguage)
+    }
+
+    /**
+     * Batch-translates all non-blank messages in the active `ifx AI` conversation into [targetLanguage]
+     * using Gemini 3.5 Flash-Lite, returning a list of the exact same length (or null on failure).
+     */
+    suspend fun translateConversationMessages(
+        texts: List<String>,
+        targetLanguage: AppLanguage
+    ): List<String>? = withContext(Dispatchers.IO) {
+        if (texts.isEmpty()) return@withContext emptyList()
+        val indexed = texts.mapIndexedNotNull { idx, t -> t.trim().takeIf { it.isNotBlank() }?.let { idx to it } }
+        if (indexed.isEmpty()) return@withContext texts
+
+        val jsonItems = org.json.JSONArray().apply {
+            indexed.forEach { (_, text) -> put(text) }
+        }
+        val prompt = """
+            Translate every string in the JSON array below naturally into ${targetLanguage.englishName} (${targetLanguage.nativeName}).
+            Rules:
+            - Keep the brand name "ifx" in lowercase and preserve proper names like "Samed Tevin" and "Spark".
+            - Return ONLY valid JSON with the exact same number of strings in the same order:
+              {"translations": ["...", "..."]}
+
+            INPUT ARRAY:
+            $jsonItems
+        """.trimIndent()
+
+        for (modelName in MODEL_CANDIDATES) {
+            val attempt = runCatching {
+                withTimeout(TIMEOUT_MS) {
+                    val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                        modelName = modelName,
+                        generationConfig = generationConfig {
+                            temperature = 0.2f
+                            responseMimeType = "application/json"
+                        }
+                    )
+                    val raw = model.generateContent(prompt).text?.trim().orEmpty()
+                    val cleaned = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                    val start = cleaned.indexOf('{')
+                    val end = cleaned.lastIndexOf('}')
+                    if (start == -1 || end <= start) error("Invalid translation JSON")
+                    val arr = JSONObject(cleaned.substring(start, end + 1)).optJSONArray("translations")
+                        ?: error("Missing translations array")
+                    if (arr.length() != indexed.size) error("Translation length mismatch")
+                    val result = texts.toMutableList()
+                    for (i in indexed.indices) {
+                        val originalIdx = indexed[i].first
+                        val translated = arr.optString(i, "").trim()
+                        if (translated.isNotBlank()) {
+                            result[originalIdx] = translated
+                        }
+                    }
+                    result.toList()
+                }
+            }
+            if (attempt.isSuccess) {
+                return@withContext attempt.getOrNull()
+            } else {
+                Log.w("IfxAssistantEngine", "translateConversationMessages failed on $modelName", attempt.exceptionOrNull())
+            }
+        }
+        null
     }
 
     private fun buildSafeAppContext(

@@ -96,9 +96,25 @@ fun AiSparkCreatorSheet(
     var selectedColorHex by rememberSaveable(currentSpark?.id) {
         mutableStateOf(currentSpark?.customColorHex ?: SPARK_CARD_COLOR_PRESETS.first().hex)
     }
+    val voiceInput = rememberIfxLivePromptDictation(
+        appLanguage = appLanguage,
+        onTranscriptChunk = { chunk ->
+            prompt = if (prompt.isEmpty() || prompt.endsWith(" ") || chunk.startsWith(" ")) {
+                prompt + chunk
+            } else {
+                "$prompt$chunk"
+            }
+        }
+    )
+    val isVoiceActive = voiceInput.isListening || voiceInput.isConnecting
 
     ModalBottomSheet(
-        onDismissRequest = { if (!isGenerating) onDismiss() },
+        onDismissRequest = {
+            if (!isGenerating) {
+                voiceInput.stopLiveVoice()
+                onDismiss()
+            }
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -124,7 +140,7 @@ fun AiSparkCreatorSheet(
                 ) {
                     IfxAiLogoBadge(
                         size = 34.dp,
-                        state = if (isGenerating) IfxAiLogoState.THINKING else IfxAiLogoState.IDLE,
+                        state = if (isGenerating || isVoiceActive) IfxAiLogoState.THINKING else IfxAiLogoState.IDLE,
                         compactBadge = true,
                         isDark = isDark,
                         cutoutColor = sheetBg
@@ -177,31 +193,52 @@ fun AiSparkCreatorSheet(
                     )
                 )
             } else {
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    placeholder = {
-                        Text(
-                            text = if (currentSpark != null) aiStrings.editingPlaceholder else aiStrings.placeholder,
-                            fontFamily = Inter,
-                            fontSize = 14.sp,
-                            color = Color(0xFF98A2B3)
-                        )
-                    },
-                    minLines = 3,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = if (isDark) IfxLime else IfxBlack,
-                        unfocusedBorderColor = if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
-                        focusedTextColor = fg,
-                        unfocusedTextColor = fg,
-                        cursorColor = if (isDark) IfxLime else IfxBlack,
-                        focusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White,
-                        unfocusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                IfxVoiceStatusStrip(
+                    isListening = isVoiceActive,
+                    statusHint = voiceInput.statusHint,
+                    isDark = isDark,
+                    micLevel = voiceInput.micLevel,
+                    onStop = { voiceInput.stopLiveVoice() }
                 )
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        placeholder = {
+                            Text(
+                                text = if (currentSpark != null) aiStrings.editingPlaceholder else aiStrings.placeholder,
+                                fontFamily = Inter,
+                                fontSize = 14.sp,
+                                color = Color(0xFF98A2B3),
+                                modifier = Modifier.padding(end = 48.dp)
+                            )
+                        },
+                        minLines = 3,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = if (isVoiceActive) IfxLime else if (isDark) IfxLime else IfxBlack,
+                            unfocusedBorderColor = if (isVoiceActive) IfxLime else if (isDark) Color(0xFF2F3632) else Color(0xFFD0D5DD),
+                            focusedTextColor = fg,
+                            unfocusedTextColor = fg,
+                            cursorColor = if (isDark) IfxLime else IfxBlack,
+                            focusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White,
+                            unfocusedContainerColor = if (isDark) Color(0xFF181D1A) else Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    IfxVoiceMicButton(
+                        isListening = isVoiceActive,
+                        isDark = isDark,
+                        size = 44.dp,
+                        onClick = { voiceInput.toggleLiveVoice() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 10.dp, bottom = 10.dp)
+                    )
+                }
 
                 // Card Color Picker for the Spark
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,6 +292,7 @@ fun AiSparkCreatorSheet(
 
                 Button(
                     onClick = {
+                        voiceInput.stopLiveVoice()
                         val clean = prompt.trim()
                         if (clean.isBlank()) return@Button
                         isGenerating = true

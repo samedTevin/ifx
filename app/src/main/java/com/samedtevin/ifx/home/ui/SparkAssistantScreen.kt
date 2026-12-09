@@ -101,6 +101,10 @@ import com.samedtevin.ifx.ai.PersistedAssistantMessage
 import com.samedtevin.ifx.ai.SparkAssistantStore
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
+import com.samedtevin.ifx.data.IfxAiMode
+import com.samedtevin.ifx.data.IfxAiVoicePreset
+import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.data.UserSessionPreferences
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -166,8 +170,16 @@ fun SparkAssistantScreen(
             }
         }
     }
+    val sessionPrefs by remember(context) {
+        UserPreferencesDataStore.observePreferences(context)
+    }.collectAsState(initial = UserSessionPreferences())
+    val selectedAiMode = sessionPrefs.aiMode
+    val selectedVoicePreset = sessionPrefs.aiVoicePreset
+    var modePickerOpen by remember { mutableStateOf(false) }
+
     var inputText by remember { mutableStateOf("") }
-    var isListening by remember { mutableStateOf(false) }
+    var activeLiveUserMsgId by remember { mutableStateOf<String?>(null) }
+    var activeLiveAssistantMsgId by remember { mutableStateOf<String?>(null) }
     var isThinking by remember { mutableStateOf(false) }
     var isBuildingSpark by remember { mutableStateOf(false) }
     var buildingStep by remember { mutableStateOf(1) }
@@ -179,12 +191,6 @@ fun SparkAssistantScreen(
     var chatsSheetOpen by remember { mutableStateOf(false) }
     var pendingDeleteConversationId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val headerLogoState = when {
-        isThinking || isBuildingSpark -> IfxAiLogoState.THINKING
-        isOfflineFallback -> IfxAiLogoState.OFFLINE
-        recentlyCompleted -> IfxAiLogoState.DONE
-        else -> IfxAiLogoState.IDLE
-    }
 
     LaunchedEffect(recentlyCompleted) {
         if (recentlyCompleted) {
@@ -266,22 +272,117 @@ fun SparkAssistantScreen(
         SparkAssistantStore.save(context, ownerKey, remaining, activeConversationId)
     }
 
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        isListening = false
-        if (res.resultCode == Activity.RESULT_OK) {
-            val spoken = res.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-                ?.trim()
-            if (!spoken.isNullOrBlank()) {
-                inputText = spoken
+    fun joinLiveTranscript(existing: String, chunk: String): String {
+        if (existing.isEmpty()) {
+            return chunk.trimStart().replace(Regex("^[.,;:\\s]+"), "")
+        }
+        if (chunk.isEmpty()) return existing
+        val prevLast = existing.last()
+        val nextFirst = chunk.first()
+        val needsSpace = !prevLast.isWhitespace() && !nextFirst.isWhitespace() && (
+            prevLast in charArrayOf('.', '!', '?', ',', ':', ';') ||
+                (prevLast.isLetterOrDigit() && nextFirst.isUpperCase())
+            )
+        return if (needsSpace) "$existing $chunk" else "$existing$chunk"
+    }
+
+    fun translateCurrentConversationTo(targetLang: AppLanguage) {
+        val snapshot = messages.toList()
+        if (snapshot.isEmpty()) return
+        coroutineScope.launch {
+            val translated = IfxAssistantEngine.translateConversationMessages(
+                texts = snapshot.map { it.text },
+                targetLanguage = targetLang
+            ) ?: return@launch
+            snapshot.forEachIndexed { idx, oldMsg ->
+                val liveIdx = messages.indexOfFirst { it.id == oldMsg.id }
+                val newText = translated.getOrNull(idx)
+                if (liveIdx >= 0 && !newText.isNullOrBlank()) {
+                    messages[liveIdx] = messages[liveIdx].copy(text = newText)
+                }
             }
+            persistCurrentMessages()
         }
     }
 
+    val liveVoice = rememberIfxLiveAssistantController(
+        userName = userName,
+        appLanguage = appLanguage,
+        sparks = sparks,
+        aiMode = selectedAiMode,
+        voicePreset = selectedVoicePreset,
+        shouldGreetOnConnect = messages.isEmpty(),
+        onUserTranscriptChunk = { chunk ->
+            activeLiveAssistantMsgId = null
+            val existingIdx = activeLiveUserMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
+            if (existingIdx >= 0) {
+                val prev = messages[existingIdx]
+                messages[existingIdx] = prev.copy(text = joinLiveTranscript(prev.text, chunk))
+            } else {
+                val newId = "live_u_${System.currentTimeMillis()}"
+                activeLiveUserMsgId = newId
+                messages.add(AssistantChatMessage(id = newId, isUser = true, text = chunk.trimStart()))
+            }
+        },
+        onAssistantTranscriptChunk = { chunk ->
+            activeLiveUserMsgId = null
+            val existingIdx = activeLiveAssistantMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
+            if (existingIdx >= 0) {
+                val prev = messages[existingIdx]
+                messages[existingIdx] = prev.copy(text = joinLiveTranscript(prev.text, chunk))
+            } else {
+                val newId = "live_a_${System.currentTimeMillis()}"
+                activeLiveAssistantMsgId = newId
+                messages.add(AssistantChatMessage(id = newId, isUser = false, text = chunk.trimStart()))
+            }
+        },
+        onActionExecuted = { action, label ->
+            activeLiveUserMsgId = null
+            val existingIdx = activeLiveAssistantMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
+            if (existingIdx >= 0) {
+                val prev = messages[existingIdx]
+                messages[existingIdx] = prev.copy(action = action)
+            } else {
+                val newId = "live_act_${System.currentTimeMillis()}"
+                activeLiveAssistantMsgId = newId
+                messages.add(
+                    AssistantChatMessage(
+                        id = newId,
+                        isUser = false,
+                        text = "",
+                        action = action
+                    )
+                )
+            }
+            statusActionNote = label
+            recentlyCompleted = true
+            persistCurrentMessages()
+        },
+        onSetThemeMode = onSetThemeMode,
+        onNavigateTab = onNavigateTab,
+        onOpenNewSparkCreator = onOpenNewSparkCreator,
+        onToggleSparkEnabled = onToggleSparkEnabled,
+        onSetLanguage = onSetLanguage,
+        onTranslateConversation = { targetLang -> translateCurrentConversationTo(targetLang) },
+        onSessionEnded = {
+            activeLiveUserMsgId = null
+            activeLiveAssistantMsgId = null
+            if (messages.isNotEmpty()) {
+                val firstUser = messages.firstOrNull { it.isUser }?.text
+                persistCurrentMessages(firstUserPrompt = firstUser)
+            }
+        }
+    )
+    val isListening = liveVoice.isListening || liveVoice.isConnecting
+    val headerLogoState = when {
+        isListening || isThinking || isBuildingSpark -> IfxAiLogoState.THINKING
+        isOfflineFallback -> IfxAiLogoState.OFFLINE
+        recentlyCompleted -> IfxAiLogoState.DONE
+        else -> IfxAiLogoState.IDLE
+    }
+
     fun sendPrompt(raw: String, minThinkingMs: Long = 1250L) {
+        liveVoice.stopLiveVoice()
         val clean = raw.trim()
         if (clean.isBlank() || isThinking) return
         if (isGuest) {
@@ -338,7 +439,8 @@ fun SparkAssistantScreen(
                 sparks = sparks,
                 runHistory = runHistory,
                 appLanguage = appLanguage,
-                recentHistory = historySnapshot
+                recentHistory = historySnapshot,
+                aiMode = selectedAiMode
             )
             val elapsed = System.currentTimeMillis() - started
             if (elapsed < minThinkingMs) {
@@ -357,7 +459,8 @@ fun SparkAssistantScreen(
                 }
                 is IfxAssistantAction.SwitchLanguage -> {
                     onSetLanguage(act.language)
-                    statusActionNote = act.label
+                    translateCurrentConversationTo(act.language)
+                    statusActionNote = act.language.nativeName
                 }
                 is IfxAssistantAction.OpenPage -> {
                     statusActionNote = "${aStrings.openingPrefix} ${act.label}"
@@ -396,6 +499,11 @@ fun SparkAssistantScreen(
         if (messages.isNotEmpty()) {
             val targetIdx = if (isThinking) messages.size else messages.lastIndex
             listState.animateScrollToItem(targetIdx.coerceAtLeast(0))
+        }
+    }
+    LaunchedEffect(messages.lastOrNull()?.text?.length) {
+        if (messages.isNotEmpty() && isListening) {
+            listState.scrollToItem(messages.lastIndex)
         }
     }
 
@@ -693,6 +801,15 @@ fun SparkAssistantScreen(
                         }
                     }
 
+                    // 3b. Compact Mode & Voice Picker Pill (Auto / ifx Pulse / ifx Flow / Voice)
+                    IfxAiModePillButton(
+                        selectedMode = selectedAiMode,
+                        appLanguage = appLanguage,
+                        isDark = isDark,
+                        enabled = !isThinking,
+                        onClick = { modePickerOpen = true }
+                    )
+
                     // 4. Right Action Button: 44dp circle changing by state
                     when {
                         isBusy -> {
@@ -702,7 +819,7 @@ fun SparkAssistantScreen(
                                     activeJob = null
                                     isThinking = false
                                     isBuildingSpark = false
-                                    isListening = false
+                                    liveVoice.stopLiveVoice()
                                 },
                                 shape = CircleShape,
                                 color = specInk,
@@ -1007,33 +1124,35 @@ fun SparkAssistantScreen(
                             horizontalAlignment = if (msg.isUser) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp,
-                                    bottomStart = if (msg.isUser) 20.dp else 5.dp,
-                                    bottomEnd = if (msg.isUser) 5.dp else 20.dp
-                                ),
-                                color = if (msg.isUser) IfxBlack else surfaceBg,
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (msg.isUser) {
-                                        if (isDark) Color(0xFF2E3631) else IfxBlack
-                                    } else {
-                                        borderCol
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth(0.84f)
-                            ) {
-                                Text(
-                                    text = msg.text,
-                                    fontFamily = Inter,
-                                    fontWeight = if (msg.isUser) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 15.sp,
-                                    lineHeight = 21.sp,
-                                    color = if (msg.isUser) Color.White else fg,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                                )
+                            if (msg.text.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 20.dp,
+                                        topEnd = 20.dp,
+                                        bottomStart = if (msg.isUser) 20.dp else 5.dp,
+                                        bottomEnd = if (msg.isUser) 5.dp else 20.dp
+                                    ),
+                                    color = if (msg.isUser) IfxBlack else surfaceBg,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (msg.isUser) {
+                                            if (isDark) Color(0xFF2E3631) else IfxBlack
+                                        } else {
+                                            borderCol
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(0.84f)
+                                ) {
+                                    Text(
+                                        text = msg.text,
+                                        fontFamily = Inter,
+                                        fontWeight = if (msg.isUser) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 15.sp,
+                                        lineHeight = 21.sp,
+                                        color = if (msg.isUser) Color.White else fg,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
                             }
 
                             when (val act = msg.action) {
@@ -1064,7 +1183,7 @@ fun SparkAssistantScreen(
                                 is IfxAssistantAction.OpenPage -> {
                                     AssistantNavigationPillCard(
                                         openingLabel = aStrings.openingPageHeader,
-                                        pageTitle = act.label,
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
                                         goLabel = aStrings.goButton,
                                         isDarkApp = isDark,
                                         onGoClick = { onNavigateTab(act.tab) }
@@ -1074,7 +1193,7 @@ fun SparkAssistantScreen(
                                 is IfxAssistantAction.SwitchTheme -> {
                                     AssistantNavigationPillCard(
                                         openingLabel = aStrings.themeUpdatedHeader,
-                                        pageTitle = act.label,
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
                                         goLabel = "✓",
                                         isDarkApp = isDark,
                                         onGoClick = { onSetThemeMode(act.mode) }
@@ -1084,7 +1203,7 @@ fun SparkAssistantScreen(
                                 is IfxAssistantAction.SwitchLanguage -> {
                                     AssistantNavigationPillCard(
                                         openingLabel = aStrings.languageUpdatedHeader,
-                                        pageTitle = act.label,
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
                                         goLabel = "✓",
                                         isDarkApp = isDark,
                                         onGoClick = { onSetLanguage(act.language) }
@@ -1175,11 +1294,25 @@ fun SparkAssistantScreen(
                 }
             }
 
+            // 2b. Live Gemini voice listening / status strip
+            IfxVoiceStatusStrip(
+                isListening = isListening,
+                statusHint = liveVoice.statusHint,
+                isDark = isDark,
+                micLevel = liveVoice.micLevel,
+                isSpeaking = liveVoice.isModelSpeaking,
+                onStop = { liveVoice.stopLiveVoice() },
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+            )
+
             // 3. Bottom Composer Capsule: Voice Mic + Input + Send Arrow
             Surface(
                 shape = CircleShape,
                 color = surfaceBg,
-                border = BorderStroke(1.3.dp, if (isDark) Color(0xFF343B36) else IfxBlack),
+                border = BorderStroke(
+                    width = if (isListening) 1.8.dp else 1.3.dp,
+                    color = if (isListening) IfxLime else if (isDark) Color(0xFF343B36) else IfxBlack
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 12.dp)
@@ -1192,32 +1325,13 @@ fun SparkAssistantScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(if (isDark) Color(0xFF222824) else Color(0xFFEDEFE8))
-                            .clickable {
-                                try {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                        )
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, appLanguage.code)
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, aStrings.inputPlaceholder)
-                                    }
-                                    isListening = true
-                                    voiceLauncher.launch(intent)
-                                } catch (_: Exception) {
-                                    isListening = false
-                                    Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AssistantMicGlyph(tint = fg, modifier = Modifier.size(19.dp))
-                    }
+                    IfxVoiceMicButton(
+                        isListening = isListening,
+                        isDark = isDark,
+                        size = 42.dp,
+                        enabled = !isThinking,
+                        onClick = { liveVoice.toggleLiveVoice() }
+                    )
 
                     BasicTextField(
                         value = inputText,
@@ -1288,6 +1402,35 @@ fun SparkAssistantScreen(
                     }
                 }
             }
+        }
+
+        // Mode & Voice Persona Selector Sheet (Auto / ifx Pulse / ifx Flow / locked ifx Core + Woman/Man Voices)
+        if (modePickerOpen) {
+            IfxAiModeAndVoiceSheet(
+                selectedMode = selectedAiMode,
+                selectedVoice = selectedVoicePreset,
+                appLanguage = appLanguage,
+                isDark = isDark,
+                onSelectMode = { chosenMode ->
+                    if (!chosenMode.isLocked) {
+                        coroutineScope.launch {
+                            UserPreferencesDataStore.setAiMode(context, chosenMode)
+                        }
+                        if (isListening) {
+                            liveVoice.stopLiveVoice()
+                        }
+                    }
+                },
+                onSelectVoice = { chosenVoice ->
+                    coroutineScope.launch {
+                        UserPreferencesDataStore.setAiVoicePreset(context, chosenVoice)
+                    }
+                    if (isListening) {
+                        liveVoice.stopLiveVoice()
+                    }
+                },
+                onDismiss = { modePickerOpen = false }
+            )
         }
 
         // Saved Conversations Management Bottom Sheet (switch, create, or delete any chat)

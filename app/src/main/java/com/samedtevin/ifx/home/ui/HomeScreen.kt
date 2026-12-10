@@ -258,7 +258,7 @@ enum class SparkCategory(
     ALL("All", "Browse all official and custom Sparks", SparkIconKind.BELL_ALERT),
     FAVORITES("Favorites", "Your starred Sparks for quick access", SparkIconKind.GEMINI_AGENT),
     RECOMMENDED("Recommended", "Picked to automate your daily essentials", SparkIconKind.GEMINI_AGENT),
-    MOST_POPULAR("Most Popular", "Most connected Sparks across IFX", SparkIconKind.WEEKLY_CHART),
+    MOST_POPULAR("Most Popular", "Most connected Sparks across ifx", SparkIconKind.WEEKLY_CHART),
     HEALTHY("Healthy", "Suggested for better rest, habits, and focus", SparkIconKind.HABIT_ROUTINE),
     PRODUCTIVITY("Productivity", "Keep deadlines, briefings, and meetings on track", SparkIconKind.CALENDAR_EVENT),
     FINANCE("Finance", "Track receipts and bill due dates automatically", SparkIconKind.RECEIPT_DOC),
@@ -2397,9 +2397,10 @@ private fun ProfileAvatarButton(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            if (loadedBitmap != null) {
+            val avatarBitmap = loadedBitmap
+            if (avatarBitmap != null) {
                 Image(
-                    bitmap = loadedBitmap!!,
+                    bitmap = avatarBitmap,
                     contentDescription = "Profile photo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

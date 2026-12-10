@@ -563,9 +563,11 @@ object IfxWorkflowEngine {
                 val parsedDate = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH).parse(dayParam)
                 if (parsedDate != null) {
                     val dateCal = Calendar.getInstance().apply { time = parsedDate }
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
                     cal.set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
                     cal.set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
-                    cal.set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+                    val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    cal.set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH).coerceAtMost(maxDay))
                     hasExplicitDate = true
                 }
             } catch (_: Exception) {
@@ -629,19 +631,38 @@ object IfxWorkflowEngine {
             "december" to Calendar.DECEMBER, "dec" to Calendar.DECEMBER, "aralık" to Calendar.DECEMBER
         )
 
-        // Match "14 december 2026" / "14 dec"
+        // Match "14 december 2026" / "14 dec" OR "december 14, 2026" / "dec 14"
         val dayMonthRegex = Regex("""\b(\d{1,2})\s+([a-zçğıöşü]{3,10})(?:\s+(\d{4}))?\b""")
         val dmMatch = dayMonthRegex.findAll(lower).firstOrNull { m ->
             monthMap.containsKey(m.groupValues[2])
         }
+        val monthDayRegex = Regex("""\b([a-zçğıöşü]{3,10})\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?\b""")
+        val mdMatch = if (dmMatch == null) {
+            monthDayRegex.findAll(lower).firstOrNull { m ->
+                monthMap.containsKey(m.groupValues[1])
+            }
+        } else null
+
         if (dmMatch != null) {
             val day = dmMatch.groupValues[1].toIntOrNull()
             val month = monthMap[dmMatch.groupValues[2]]
             val year = dmMatch.groupValues[3].toIntOrNull()
             if (day != null && day in 1..31 && month != null) {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
                 if (year != null) cal.set(Calendar.YEAR, year)
                 cal.set(Calendar.MONTH, month)
-                cal.set(Calendar.DAY_OF_MONTH, day)
+                cal.set(Calendar.DAY_OF_MONTH, day.coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                foundDate = true
+            }
+        } else if (mdMatch != null) {
+            val month = monthMap[mdMatch.groupValues[1]]
+            val day = mdMatch.groupValues[2].toIntOrNull()
+            val year = mdMatch.groupValues[3].toIntOrNull()
+            if (day != null && day in 1..31 && month != null) {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                if (year != null) cal.set(Calendar.YEAR, year)
+                cal.set(Calendar.MONTH, month)
+                cal.set(Calendar.DAY_OF_MONTH, day.coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
                 foundDate = true
             }
         } else if (lower.contains("tomorrow") || lower.contains("yarın")) {

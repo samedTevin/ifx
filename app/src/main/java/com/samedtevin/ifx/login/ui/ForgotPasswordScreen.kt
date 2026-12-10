@@ -19,14 +19,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -211,11 +214,9 @@ fun ForgotPasswordScreen(
             statusMessage = null
             coroutineScope.launch {
                 val cachedToken = UserPreferencesDataStore.getCachedAuthToken(context, cleanEmail)
-                val cachedPassword = UserPreferencesDataStore.getCachedAuthPassword(context, cleanEmail)
                 val snapshot = FirebaseAuthService.capturePasswordResetSnapshot(
                     email = cleanEmail,
-                    fallbackIdToken = cachedToken,
-                    fallbackPassword = cachedPassword
+                    fallbackIdToken = cachedToken
                 )
                 if (snapshot != null && snapshot.idToken.isNotBlank()) {
                     UserPreferencesDataStore.saveAuthToken(context, cleanEmail, snapshot.idToken)
@@ -273,6 +274,7 @@ fun ForgotPasswordScreen(
                         .background(pageBg)
                         .statusBarsPadding()
                         .navigationBarsPadding()
+                        .imePadding()
                         .padding(horizontal = 24.dp)
                 ) {
                     // 1. Top Back Navigation Button + Compact Theme & Language Chips
@@ -298,6 +300,11 @@ fun ForgotPasswordScreen(
                         IfxCompactHeaderControls()
                     }
 
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // 2. Electric Lime Shield Badge
@@ -471,7 +478,8 @@ fun ForgotPasswordScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(20.dp))
+                    }
 
                     // 7. Footer: "Back to sign in"
                     Row(

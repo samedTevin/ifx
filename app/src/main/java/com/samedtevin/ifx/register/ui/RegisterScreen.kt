@@ -136,9 +136,7 @@ fun RegisterScreen(
                 onBackClick = { isVerifyingEmail = false },
                 onChangeEmailClick = { isVerifyingEmail = false },
                 onResendEmailClick = {
-                    coroutineScope.launch {
-                        FirebaseAuthService.resendEmailVerification()
-                    }
+                    // EmailVerificationScreen already sends the verification email via FirebaseAuthService
                 },
                 onVerifiedClick = {
                     isVerifyingEmail = false
@@ -677,8 +675,16 @@ private fun AboutYouStep(
         PhotoSourceDialog(
             hasCurrentPhoto = formData.photoUri != null,
             onDismissRequest = { showPhotoDialog = false },
-            onTakePhoto = { cameraLauncher.launch(null) },
-            onChooseGallery = { galleryLauncher.launch("image/*") },
+            onTakePhoto = {
+                runCatching { cameraLauncher.launch(null) }.onFailure {
+                    Toast.makeText(context, "Camera is unavailable on this device.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onChooseGallery = {
+                runCatching { galleryLauncher.launch("image/*") }.onFailure {
+                    Toast.makeText(context, "Gallery is unavailable on this device.", Toast.LENGTH_SHORT).show()
+                }
+            },
             onRemovePhoto = { onUpdate(formData.copy(photoUri = null)) }
         )
     }

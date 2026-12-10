@@ -304,8 +304,9 @@ object FirebaseAuthService {
             }
         }
 
-        if (lastKnownEmail.equals(cleanEmail, ignoreCase = true) && !lastKnownIdToken.isNullOrBlank()) {
-            candidateTokens.add(lastKnownIdToken!!)
+        val cachedToken = lastKnownIdToken
+        if (lastKnownEmail.equals(cleanEmail, ignoreCase = true) && !cachedToken.isNullOrBlank()) {
+            candidateTokens.add(cachedToken)
         }
 
         if (!fallbackIdToken.isNullOrBlank()) {
@@ -469,10 +470,11 @@ object FirebaseAuthService {
     }
 
     private fun lookupAccountByIdToken(idToken: String): AccountLookupResult {
+        var conn: HttpURLConnection? = null
         return try {
             val apiKey = auth.app.options.apiKey ?: return AccountLookupResult.TransientFailure
             val url = URL("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$apiKey")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 doOutput = true
@@ -514,6 +516,8 @@ object FirebaseAuthService {
             }
         } catch (_: Exception) {
             AccountLookupResult.TransientFailure
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -531,7 +535,12 @@ object FirebaseAuthService {
     }
 
     fun signOut() {
+        lastKnownPassword = null
         auth.signOut()
+    }
+
+    fun clearVolatilePassword() {
+        lastKnownPassword = null
     }
 
     suspend fun clearCredentialState(context: Context) {

@@ -470,6 +470,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
             db.delete(TABLE_NOTEBOOK, null, null)
             db.delete(TABLE_RUN_HISTORY, null, null)
             db.delete(TABLE_SPARKS, null, null)
+            db.delete(TABLE_ASSISTANT_CONVERSATIONS, null, null)
             defaultSparks.forEachIndexed { index, spark ->
                 db.insertWithOnConflict(
                     TABLE_SPARKS,
@@ -586,5 +587,6 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
         const val META_INITIAL_SEEDED = "initial_seed_v1"
         const val META_PURGED_DUMMY_V2 = "purged_dummy_v2"
+        const val META_OFFICIAL_SPARKS_MIGRATED_V3 = "official_sparks_v3"
     }
 }

@@ -416,8 +416,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             UserPreferencesDataStore.saveLoggedInAccount(
                                 context = context,
                                 account = newAccount,
-                                idToken = FirebaseAuthService.lastKnownIdToken,
-                                password = password
+                                idToken = FirebaseAuthService.lastKnownIdToken
                             )
                         }
                         currentDestination = AppDestination.HOME
@@ -481,8 +480,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             UserPreferencesDataStore.saveLoggedInAccount(
                                 context = context,
                                 account = newAccount,
-                                idToken = FirebaseAuthService.lastKnownIdToken,
-                                password = FirebaseAuthService.lastKnownPassword
+                                idToken = FirebaseAuthService.lastKnownIdToken
                             )
                         }
 
@@ -501,6 +499,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         // token revocation / passwordUpdatedAt changes, while clearing app session.
                         savedAccount = null
                         lastResetEmail = ""
+                        FirebaseAuthService.clearVolatilePassword()
+                        com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
                         coroutineScope.launch {
                             FirebaseAuthService.clearCredentialState(context)
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = true)
@@ -531,6 +531,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         // Deleting account resets language back to English & theme back to Light Mode
                         appLanguage = AppLanguage.ENGLISH
                         themeMode = AppThemeMode.LIGHT
+                        com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
                         coroutineScope.launch {
                             com.samedtevin.ifx.ai.SparkAssistantStore.clearForOwner(context, ownerKeyToClear)
                             FirebaseAuthService.deleteCurrentAccount()

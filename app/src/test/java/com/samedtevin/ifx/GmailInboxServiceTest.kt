@@ -93,4 +93,53 @@ class GmailInboxServiceTest {
         assertEquals("Upload Final Report", schedule!!.eventTitle)
         assertNotNull(schedule.startMillis)
     }
+
+    @Test
+    fun decodeBase64Url_handlesUtf8UrlSafeUnpaddedAndMalformedSafely() {
+        val turkishMsg = "Ödev son teslim: 14 Aralık 2026 — Şevval & Ömer ✓"
+        val encodedUrlSafe = java.util.Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(turkishMsg.toByteArray(Charsets.UTF_8))
+        assertEquals(turkishMsg, GmailInboxService.decodeBase64Url(encodedUrlSafe))
+
+        val encodedStandardPadded = java.util.Base64.getEncoder()
+            .encodeToString(turkishMsg.toByteArray(Charsets.UTF_8))
+        assertEquals(turkishMsg, GmailInboxService.decodeBase64Url(encodedStandardPadded))
+
+        assertEquals("", GmailInboxService.decodeBase64Url(""))
+        assertEquals("", GmailInboxService.decodeBase64Url("@@@invalid@@@"))
+    }
+
+    @Test
+    fun extractDateTimeFromText_handlesMonthFirstFormatAnd31stRolloverSafely() {
+        // Reference date on the 31st of a 31-day month (Oct 31) to catch Calendar.MONTH rollover bugs
+        val oct31Cal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.OCTOBER, 31, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+
+        val feb14 = com.samedtevin.ifx.engine.IfxWorkflowEngine.extractDateTimeFromText(
+            "Subject: Exam\n\nFinal exam is on 14 February 2027 at 9:30 am.",
+            oct31Cal.timeInMillis
+        )
+        assertNotNull(feb14)
+        val cFeb = java.util.Calendar.getInstance().apply { timeInMillis = feb14!! }
+        assertEquals(2027, cFeb.get(java.util.Calendar.YEAR))
+        assertEquals(java.util.Calendar.FEBRUARY, cFeb.get(java.util.Calendar.MONTH))
+        assertEquals(14, cFeb.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(9, cFeb.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(30, cFeb.get(java.util.Calendar.MINUTE))
+
+        val monthFirst = com.samedtevin.ifx.engine.IfxWorkflowEngine.extractDateTimeFromText(
+            "Subject: Defense\n\nPlease submit slides by December 14, 2026 at 5:15 pm.",
+            oct31Cal.timeInMillis
+        )
+        assertNotNull(monthFirst)
+        val cDec = java.util.Calendar.getInstance().apply { timeInMillis = monthFirst!! }
+        assertEquals(2026, cDec.get(java.util.Calendar.YEAR))
+        assertEquals(java.util.Calendar.DECEMBER, cDec.get(java.util.Calendar.MONTH))
+        assertEquals(14, cDec.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(17, cDec.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(15, cDec.get(java.util.Calendar.MINUTE))
+    }
 }

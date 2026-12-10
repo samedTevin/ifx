@@ -86,7 +86,7 @@ class IfxPlatformActionDispatcher(
         if (!manager.areNotificationsEnabled()) {
             return ActionDispatchResult(
                 succeeded = false,
-                detail = "System notifications are turned off for IFX in Android Settings."
+                detail = "System notifications are turned off for ifx in Android Settings."
             )
         }
 
@@ -114,7 +114,9 @@ class IfxPlatformActionDispatcher(
         val notificationId = (sparkId.hashCode() and 0x7FFFFFFF) + (System.currentTimeMillis() % 1000).toInt()
         return try {
             manager.notify(notificationId, notification)
-            onInAppAlertDispatched?.invoke(sparkTitle, message)
+            withContext(Dispatchers.Main) {
+                onInAppAlertDispatched?.invoke(sparkTitle, message)
+            }
             ActionDispatchResult(
                 succeeded = true,
                 detail = "Sent Android notification \"$title\""
@@ -148,7 +150,9 @@ class IfxPlatformActionDispatcher(
             updatedAtMillis = now
         )
         localRepository.saveNote(entry)
-        onInAppAlertDispatched?.invoke(sparkTitle, "Auto-saved \"$title\" to Offline Notebook.")
+        withContext(Dispatchers.Main) {
+            onInAppAlertDispatched?.invoke(sparkTitle, "Auto-saved \"$title\" to Offline Notebook.")
+        }
         return ActionDispatchResult(
             succeeded = true,
             detail = "Saved offline note \"$title\" to Notebook"
@@ -313,7 +317,7 @@ class IfxPlatformActionDispatcher(
             put(CalendarContract.Calendars.ACCOUNT_NAME, accountName)
             put(CalendarContract.Calendars.ACCOUNT_TYPE, accountType)
             put(CalendarContract.Calendars.NAME, "ifx_local_calendar")
-            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "IFX Automations")
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "ifx Automations")
             put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF0B0C0E.toInt())
             put(
                 CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
@@ -327,17 +331,17 @@ class IfxPlatformActionDispatcher(
 
         val uri = appContext.contentResolver.insert(syncUri, values) ?: return null
         val id = ContentUris.parseId(uri).takeIf { it > 0 } ?: return null
-        return ResolvedCalendar(id = id, displayName = "IFX Automations")
+        return ResolvedCalendar(id = id, displayName = "ifx Automations")
     }
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID_SPARK_ALERTS,
-                "IFX Spark Executions",
+                "ifx Spark Executions",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Real-time notifications triggered by your active IFX Sparks"
+                description = "Real-time notifications triggered by your active ifx Sparks"
             }
             val sysManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             sysManager?.createNotificationChannel(channel)

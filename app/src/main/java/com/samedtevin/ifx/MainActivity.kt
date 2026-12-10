@@ -188,7 +188,9 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
 
     val fallbackFirebaseAccount = remember(currentFirebaseUser) {
         currentFirebaseUser?.takeIf { user ->
-            !user.isAnonymous && (user.isEmailVerified || user.providerData.any { it.providerId == "google.com" })
+            val isGoogle = user.providerData.any { it.providerId == "google.com" }
+            val hasCompletedProfile = isGoogle || !user.displayName.isNullOrBlank()
+            !user.isAnonymous && hasCompletedProfile && (user.isEmailVerified || isGoogle)
         }?.let { user ->
             val isGoogle = user.providerData.any { it.providerId == "google.com" }
             val name = user.displayName?.ifBlank { null }
@@ -226,12 +228,27 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             val prefs = UserPreferencesDataStore.readPreferences(context)
             appLanguage = prefs.language
             themeMode = prefs.themeMode
-            val resolvedAccount = prefs.savedAccount ?: fallbackFirebaseAccount
+
+            // Security: if the user closed/killed the app mid-registration (before completing
+            // Steps 2–5), discard the incomplete Firebase Auth user and block auto-login!
+            val hadAbandonedRegistration = !prefs.pendingRegistrationEmail.isNullOrBlank() ||
+                FirebaseAuthService.isIncompleteEmailRegistration()
+            if (hadAbandonedRegistration) {
+                FirebaseAuthService.discardIncompleteRegistrationUser()
+                UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+            }
+
+            val safeFallbackAccount = if (hadAbandonedRegistration) null else fallbackFirebaseAccount
+            val resolvedAccount = prefs.savedAccount ?: safeFallbackAccount
 
             when {
                 deepLinkLoginTrigger > 0 -> {
                     savedAccount = resolvedAccount
                     currentDestination = AppDestination.LOGIN
+                }
+                hadAbandonedRegistration && !prefs.isLoggedIn -> {
+                    savedAccount = prefs.savedAccount
+                    currentDestination = if (prefs.onboardingCompleted) AppDestination.WELCOME else AppDestination.ONBOARDING
                 }
                 prefs.isLoggedIn -> {
                     if (prefs.isGuestMode) {
@@ -239,7 +256,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         currentDestination = AppDestination.HOME
                     } else if (resolvedAccount != null) {
                         val isEmailProvider = resolvedAccount.provider.equals("Email", ignoreCase = true)
-                        if (isEmailProvider && FirebaseAuthService.currentUser == null) {
+                        if (isEmailProvider && (FirebaseAuthService.currentUser == null || FirebaseAuthService.isIncompleteEmailRegistration())) {
                             savedAccount = resolvedAccount
                             lastResetEmail = resolvedAccount.email
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = false)
@@ -256,9 +273,9 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     savedAccount = prefs.savedAccount
                     currentDestination = AppDestination.WELCOME
                 }
-                fallbackFirebaseAccount != null -> {
-                    savedAccount = fallbackFirebaseAccount
-                    UserPreferencesDataStore.saveLoggedInAccount(context, fallbackFirebaseAccount)
+                safeFallbackAccount != null -> {
+                    savedAccount = safeFallbackAccount
+                    UserPreferencesDataStore.saveLoggedInAccount(context, safeFallbackAccount)
                     currentDestination = AppDestination.HOME
                 }
                 else -> {
@@ -375,7 +392,12 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                                 val isEmailProvider = account.provider.equals("Email", ignoreCase = true)
                                 val isVerified = isGoogle || FirebaseAuthService.checkEmailVerified()
                                 isVerifyingSavedAccount = false
-                                if (isEmailProvider && FirebaseAuthService.currentUser == null) {
+                                if (isEmailProvider && FirebaseAuthService.isIncompleteEmailRegistration()) {
+                                    FirebaseAuthService.discardIncompleteRegistrationUser()
+                                    UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+                                    Toast.makeText(context, "Registration was not completed. Please create your account again.", Toast.LENGTH_LONG).show()
+                                    currentDestination = AppDestination.REGISTER
+                                } else if (isEmailProvider && FirebaseAuthService.currentUser == null) {
                                     lastResetEmail = account.email
                                     Toast.makeText(context, "Please sign in with your password to continue.", Toast.LENGTH_SHORT).show()
                                     currentDestination = AppDestination.LOGIN

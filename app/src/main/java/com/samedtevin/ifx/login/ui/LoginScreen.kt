@@ -124,6 +124,7 @@ fun LoginScreen(
     var isLoading by rememberSaveable { mutableStateOf(false) }
     var isDialogActionLoading by rememberSaveable { mutableStateOf(false) }
     var showUnverifiedDialog by rememberSaveable { mutableStateOf(false) }
+    var showIncompleteRegistrationDialog by rememberSaveable { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
     val emailRegex = remember { Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$") }
@@ -151,10 +152,17 @@ fun LoginScreen(
                 when (val result = FirebaseAuthService.loginWithEmail(cleanEmail, password)) {
                     is AuthResult.Success -> {
                         val isVerified = FirebaseAuthService.checkEmailVerified()
-                        isLoading = false
-                        if (!isVerified) {
+                        val isIncomplete = FirebaseAuthService.isIncompleteEmailRegistration(result.data)
+                        if (isIncomplete) {
+                            FirebaseAuthService.discardIncompleteRegistrationUser()
+                            com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+                            isLoading = false
+                            showIncompleteRegistrationDialog = true
+                        } else if (!isVerified) {
+                            isLoading = false
                             showUnverifiedDialog = true
                         } else {
+                            isLoading = false
                             onSignInClick(cleanEmail, password)
                         }
                     }
@@ -251,12 +259,20 @@ fun LoginScreen(
                         coroutineScope.launch {
                             isDialogActionLoading = true
                             val verified = FirebaseAuthService.checkEmailVerified()
-                            isDialogActionLoading = false
-                            if (verified) {
+                            val isIncomplete = FirebaseAuthService.isIncompleteEmailRegistration()
+                            if (isIncomplete) {
+                                FirebaseAuthService.discardIncompleteRegistrationUser()
+                                com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+                                isDialogActionLoading = false
+                                showUnverifiedDialog = false
+                                showIncompleteRegistrationDialog = true
+                            } else if (verified) {
+                                isDialogActionLoading = false
                                 showUnverifiedDialog = false
                                 Toast.makeText(context, "Email verified successfully!", Toast.LENGTH_SHORT).show()
                                 onSignInClick(email.trim(), password)
                             } else {
+                                isDialogActionLoading = false
                                 Toast.makeText(context, "Still not verified. Please click the link in your email.", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -264,6 +280,62 @@ fun LoginScreen(
                 ) {
                     Text(
                         text = "I've Verified",
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = linkFg
+                    )
+                }
+            }
+        )
+    }
+
+    if (showIncompleteRegistrationDialog) {
+        AlertDialog(
+            onDismissRequest = { showIncompleteRegistrationDialog = false },
+            containerColor = if (isDark) Color(0xFF151917) else Color.White,
+            title = {
+                Text(
+                    text = "Registration Incomplete",
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = fg
+                )
+            },
+            text = {
+                Text(
+                    text = "You exited registration before completing your profile details, so this incomplete account was removed. Please complete all steps to create your account.",
+                    fontFamily = Inter,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = subFg
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showIncompleteRegistrationDialog = false
+                        onCreateAccountClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = IfxLime,
+                        contentColor = IfxBlack
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(
+                        text = strings.createAccountLink,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIncompleteRegistrationDialog = false }) {
+                    Text(
+                        text = "Close",
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,

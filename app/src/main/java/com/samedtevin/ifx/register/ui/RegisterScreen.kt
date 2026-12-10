@@ -1,5 +1,6 @@
 package com.samedtevin.ifx.register.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -122,6 +123,30 @@ fun RegisterScreen(
     val context = LocalContext.current
     val strings = LocalIfxStrings.current
 
+    fun cancelIncompleteRegistrationAndReturn(returnToWelcome: Boolean) {
+        coroutineScope.launch {
+            FirebaseAuthService.discardIncompleteRegistrationUser()
+            com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+            isVerifyingEmail = false
+            if (returnToWelcome) {
+                onBackClick()
+            } else if (pagerState.currentPage > 0) {
+                pagerState.animateScrollToPage(0)
+            }
+        }
+    }
+
+    BackHandler(enabled = !isRegistrationDone) {
+        when {
+            isVerifyingEmail -> cancelIncompleteRegistrationAndReturn(returnToWelcome = false)
+            pagerState.currentPage == 1 -> cancelIncompleteRegistrationAndReturn(returnToWelcome = false)
+            pagerState.currentPage > 1 -> coroutineScope.launch {
+                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+            }
+            else -> cancelIncompleteRegistrationAndReturn(returnToWelcome = true)
+        }
+    }
+
     when {
         isRegistrationDone -> {
             RegisterDoneScreen(
@@ -133,8 +158,8 @@ fun RegisterScreen(
         isVerifyingEmail -> {
             EmailVerificationScreen(
                 email = formData.email,
-                onBackClick = { isVerifyingEmail = false },
-                onChangeEmailClick = { isVerifyingEmail = false },
+                onBackClick = { cancelIncompleteRegistrationAndReturn(returnToWelcome = false) },
+                onChangeEmailClick = { cancelIncompleteRegistrationAndReturn(returnToWelcome = false) },
                 onResendEmailClick = {
                     // EmailVerificationScreen already sends the verification email via FirebaseAuthService
                 },
@@ -161,12 +186,14 @@ fun RegisterScreen(
                 ) {
                 RegisterTopBar(
                     onBackClick = {
-                        if (pagerState.currentPage > 0) {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                        when {
+                            pagerState.currentPage == 1 -> cancelIncompleteRegistrationAndReturn(returnToWelcome = false)
+                            pagerState.currentPage > 1 -> {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                }
                             }
-                        } else {
-                            onBackClick()
+                            else -> cancelIncompleteRegistrationAndReturn(returnToWelcome = true)
                         }
                     }
                 )
@@ -235,6 +262,10 @@ fun RegisterScreen(
                                     coroutineScope.launch {
                                         when (val result = FirebaseAuthService.registerWithEmail(formData.email, formData.password)) {
                                             is AuthResult.Success -> {
+                                                com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(
+                                                    context,
+                                                    formData.email
+                                                )
                                                 isCreatingAccount = false
                                                 isVerifyingEmail = true
                                             }
@@ -281,7 +312,14 @@ fun RegisterScreen(
                                 }
                             }
                             4 -> {
-                                isRegistrationDone = true
+                                isCreatingAccount = true
+                                coroutineScope.launch {
+                                    val combinedName = "${formData.firstName} ${formData.lastName}".trim().ifEmpty { "User" }
+                                    FirebaseAuthService.updateUserProfile(combinedName)
+                                    com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+                                    isCreatingAccount = false
+                                    isRegistrationDone = true
+                                }
                             }
                         }
                     },

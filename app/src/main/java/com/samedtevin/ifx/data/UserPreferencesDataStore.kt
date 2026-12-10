@@ -155,7 +155,8 @@ data class UserSessionPreferences(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val aiMode: IfxAiMode = IfxAiMode.AUTO,
-    val aiVoicePreset: IfxAiVoicePreset = IfxAiVoicePreset.AOEDE
+    val aiVoicePreset: IfxAiVoicePreset = IfxAiVoicePreset.AOEDE,
+    val pendingRegistrationEmail: String? = null
 ) {
     val hasSeenAppTour: Boolean
         get() = appTourSkipped || appTourCompleted
@@ -188,6 +189,7 @@ object UserPreferencesDataStore {
     private val APP_LANGUAGE = stringPreferencesKey("app_language_code")
     private val AI_MODE = stringPreferencesKey("ifx_ai_mode")
     private val AI_VOICE_PRESET = stringPreferencesKey("ifx_ai_voice_preset")
+    private val PENDING_REGISTRATION_EMAIL = stringPreferencesKey("pending_registration_email")
 
     fun observePreferences(context: Context): Flow<UserSessionPreferences> {
         return context.userPreferencesDataStore.data.map { prefs ->
@@ -223,7 +225,8 @@ object UserPreferencesDataStore {
                 themeMode = AppThemeMode.fromString(prefs[THEME_MODE]),
                 language = AppLanguage.fromCode(prefs[APP_LANGUAGE]),
                 aiMode = IfxAiMode.fromString(prefs[AI_MODE]),
-                aiVoicePreset = IfxAiVoicePreset.fromString(prefs[AI_VOICE_PRESET])
+                aiVoicePreset = IfxAiVoicePreset.fromString(prefs[AI_VOICE_PRESET]),
+                pendingRegistrationEmail = prefs[PENDING_REGISTRATION_EMAIL]?.ifBlank { null }
             )
         }
     }
@@ -306,6 +309,18 @@ object UserPreferencesDataStore {
             prefs.remove(CACHED_AUTH_EMAIL)
             prefs.remove(CACHED_AUTH_ID_TOKEN)
             prefs.remove(CACHED_AUTH_PASSWORD)
+            prefs.remove(PENDING_REGISTRATION_EMAIL)
+        }
+    }
+
+    suspend fun setPendingRegistrationEmail(context: Context, email: String?) {
+        context.userPreferencesDataStore.edit { prefs ->
+            val clean = email?.trim().orEmpty()
+            if (clean.isBlank()) {
+                prefs.remove(PENDING_REGISTRATION_EMAIL)
+            } else {
+                prefs[PENDING_REGISTRATION_EMAIL] = clean
+            }
         }
     }
 
@@ -334,6 +349,7 @@ object UserPreferencesDataStore {
             }
             // Security: never store plaintext passwords in unencrypted DataStore
             prefs.remove(CACHED_AUTH_PASSWORD)
+            prefs.remove(PENDING_REGISTRATION_EMAIL)
         }
     }
 

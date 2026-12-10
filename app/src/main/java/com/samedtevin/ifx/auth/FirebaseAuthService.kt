@@ -200,11 +200,29 @@ object FirebaseAuthService {
         return try {
             val cleanEmail = email.trim()
             val existingAnon = currentUser?.takeIf { it.isAnonymous }
-            val result = if (existingAnon != null) {
-                val emailCred = EmailAuthProvider.getCredential(cleanEmail, password)
-                existingAnon.linkWithCredential(emailCred).await()
-            } else {
-                auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val result = try {
+                if (existingAnon != null) {
+                    val emailCred = EmailAuthProvider.getCredential(cleanEmail, password)
+                    existingAnon.linkWithCredential(emailCred).await()
+                } else {
+                    auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+                }
+            } catch (collision: FirebaseAuthUserCollisionException) {
+                // If an abandoned incomplete registration (no profile completed in Steps 2–5)
+                // still exists for this exact email & password, delete it and register cleanly.
+                val recovered = try {
+                    val probe = auth.signInWithEmailAndPassword(cleanEmail, password).await().user
+                    if (probe != null && isIncompleteEmailRegistration(probe)) {
+                        probe.delete().await()
+                        auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+                    } else {
+                        auth.signOut()
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                recovered ?: throw collision
             }
             val user = result.user ?: return AuthResult.Error("Registration succeeded, but user session is missing.")
             lastKnownEmail = cleanEmail
@@ -518,6 +536,36 @@ object FirebaseAuthService {
             AccountLookupResult.TransientFailure
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    fun isIncompleteEmailRegistration(user: FirebaseUser? = currentUser): Boolean {
+        if (user == null || user.isAnonymous) return false
+        val isGoogle = user.providerData.any { it.providerId == "google.com" }
+        if (isGoogle) return false
+        return user.displayName.isNullOrBlank()
+    }
+
+    /**
+     * Discards an abandoned/incomplete Email registration user (created in Step 1 before
+     * finishing Steps 2–5) by deleting it from Firebase Auth, falling back to signOut if needed.
+     */
+    suspend fun discardIncompleteRegistrationUser(): Boolean {
+        val user = currentUser ?: return false
+        if (!isIncompleteEmailRegistration(user)) return false
+        return try {
+            try {
+                user.delete().await()
+            } catch (_: Exception) {
+                auth.signOut()
+            }
+            lastKnownEmail = null
+            lastKnownIdToken = null
+            lastKnownPassword = null
+            true
+        } catch (_: Exception) {
+            auth.signOut()
+            true
         }
     }
 

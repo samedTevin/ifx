@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Calendar
 
 /**
  * ViewModel orchestrating reactive registration state and step-by-step validations.
@@ -21,9 +22,9 @@ class RegisterViewModel : ViewModel() {
     // Regular Expression definitions
     private val emailRegex = Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
     private val passwordRegex = Regex("^(?=.*[A-Za-z])(?=.*\\d).{8,}$")
-    private val nameRegex = Regex("^[a-zA-Z?-?\\s'-]{2,30}$")
+    private val nameRegex = Regex("^[\\p{L}\\s'-]{2,30}$")
     private val phoneRegex = Regex("^\\+?[0-9\\s\\-()]{7,18}$")
-    private val dobRegex = Regex("^(0[1-9]|[12][0-9]|3[01])\\s*[/.-]\\s*(0[1-9]|1[0-2])\\s*[/.-]\\s*(19[2-9][0-9]|20[0-2][0-9])$")
+    private val dobRegex = Regex("^(0?[1-9]|[12][0-9]|3[01])\\s*[/.-]\\s*(0?[1-9]|1[0-2])\\s*[/.-]\\s*((?:19|20)\\d{2})$")
 
     fun updateFormData(transform: (RegisterFormData) -> RegisterFormData) {
         _uiState.update(transform)
@@ -149,13 +150,7 @@ class RegisterViewModel : ViewModel() {
         val dobErr = when {
             state.dateOfBirth.isBlank() -> "Date of birth is required."
             !dobRegex.matches(state.dateOfBirth.trim()) -> "Use DD / MM / YYYY format."
-            else -> {
-                val parts = state.dateOfBirth.split('/', '-', '.').map { it.trim() }
-                val year = parts.lastOrNull()?.toIntOrNull()
-                if (year == null || year > 2013) {
-                    "You must be at least 13 years old to use ifx."
-                } else null
-            }
+            else -> validateDateOfBirthCalendar(state.dateOfBirth.trim())
         }
 
         val countryErr = if (state.country.isBlank()) {
@@ -201,5 +196,41 @@ class RegisterViewModel : ViewModel() {
 
         _stepErrors.update { it.copy(routinesError = routinesErr) }
         return routinesErr == null
+    }
+
+    private fun validateDateOfBirthCalendar(rawDob: String): String? {
+        val parts = rawDob.split('/', '-', '.').map { it.trim() }
+        if (parts.size != 3) return "Use DD / MM / YYYY format."
+        val day = parts[0].toIntOrNull() ?: return "Use DD / MM / YYYY format."
+        val month = parts[1].toIntOrNull() ?: return "Use DD / MM / YYYY format."
+        val year = parts[2].toIntOrNull() ?: return "Use DD / MM / YYYY format."
+
+        val dobCal = Calendar.getInstance().apply {
+            isLenient = false
+            clear()
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, day)
+        }
+        val validDate = runCatching { dobCal.timeInMillis }.isSuccess
+        if (!validDate || year < 1900) {
+            return "Please enter a valid calendar date."
+        }
+
+        val today = Calendar.getInstance()
+        if (dobCal.after(today)) {
+            return "Date of birth cannot be in the future."
+        }
+        var age = today.get(Calendar.YEAR) - year
+        val currentMonth = today.get(Calendar.MONTH) + 1
+        val currentDay = today.get(Calendar.DAY_OF_MONTH)
+        if (currentMonth < month || (currentMonth == month && currentDay < day)) {
+            age--
+        }
+        return if (age < 13) {
+            "You must be at least 13 years old to use ifx."
+        } else {
+            null
+        }
     }
 }

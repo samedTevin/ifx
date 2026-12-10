@@ -62,6 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,7 +183,7 @@ fun SparkAssistantScreen(
     var activeLiveAssistantMsgId by remember { mutableStateOf<String?>(null) }
     var isThinking by remember { mutableStateOf(false) }
     var isBuildingSpark by remember { mutableStateOf(false) }
-    var buildingStep by remember { mutableStateOf(1) }
+    var buildingStep by remember { mutableIntStateOf(1) }
     var isOfflineFallback by remember { mutableStateOf(false) }
     var recentlyCompleted by remember { mutableStateOf(false) }
     var statusActionNote by remember { mutableStateOf<String?>(null) }

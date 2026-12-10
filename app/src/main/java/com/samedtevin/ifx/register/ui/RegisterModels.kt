@@ -3,6 +3,7 @@ package com.samedtevin.ifx.register.ui
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import java.io.Serializable
+import java.util.Calendar
 
 /**
  * Enumeration representing each step in the 5-step registration funnel.
@@ -117,12 +118,28 @@ data class RegisterFormData(
     val computedAge: String
         get() {
             val parts = dateOfBirth.split('/', '-', '.').map { it.trim() }
-            val year = parts.lastOrNull()?.toIntOrNull()
-            return if (year != null && year in 1900..2026) {
-                "Age ${2026 - year}"
-            } else {
-                ""
+            if (parts.size != 3) return ""
+            val day = parts[0].toIntOrNull() ?: return ""
+            val month = parts[1].toIntOrNull() ?: return ""
+            val year = parts[2].toIntOrNull() ?: return ""
+            if (year < 1900 || month !in 1..12 || day !in 1..31) return ""
+            val dobCal = Calendar.getInstance().apply {
+                isLenient = false
+                clear()
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, month - 1)
+                set(Calendar.DAY_OF_MONTH, day)
             }
+            if (runCatching { dobCal.timeInMillis }.isFailure) return ""
+            val today = Calendar.getInstance()
+            if (dobCal.after(today)) return ""
+            var age = today.get(Calendar.YEAR) - year
+            val curMonth = today.get(Calendar.MONTH) + 1
+            val curDay = today.get(Calendar.DAY_OF_MONTH)
+            if (curMonth < month || (curMonth == month && curDay < day)) {
+                age--
+            }
+            return if (age in 0..130) "Age $age" else ""
         }
 
     companion object {

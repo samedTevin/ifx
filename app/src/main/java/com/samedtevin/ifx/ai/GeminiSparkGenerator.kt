@@ -367,15 +367,15 @@ object GeminiSparkGenerator {
     }
 
     private fun offTopicRejection(lang: AppLanguage): String = when (lang) {
-        AppLanguage.TURKISH -> "Bu istek bir IFX otomasyonu değil. Yalnızca zamanlayıcı, hatırlatıcı, Takvim, Not Defteri, Odak veya E-posta anahtar kelime otomasyonları oluşturabilirim."
-        AppLanguage.ARABIC -> "هذا الطلب ليس أتمتة IFX. يمكنني فقط إنشاء أتمتة للجداول والتذكيرات والتقويم والدفتر والتركيز والبريد."
-        else -> "That isn't an IFX automation. I can only build or edit workflows using Schedules, Reminders, Calendar, Notebook, Focus, and Email keywords."
+        AppLanguage.TURKISH -> "Bu istek bir ifx otomasyonu değil. Yalnızca zamanlayıcı, hatırlatıcı, Takvim, Not Defteri, Odak veya E-posta anahtar kelime otomasyonları oluşturabilirim."
+        AppLanguage.ARABIC -> "هذا الطلب ليس أتمتة ifx. يمكنني فقط إنشاء أتمتة للجداول والتذكيرات والتقويم والدفتر والتركيز والبريد."
+        else -> "That isn't an ifx automation. I can only build or edit workflows using Schedules, Reminders, Calendar, Notebook, Focus, and Email keywords."
     }
 
     private fun unsupportedFeatureRejection(lang: AppLanguage): String = when (lang) {
-        AppLanguage.TURKISH -> "IFX henüz bu harici uygulamayı/özelliği desteklemiyor. Zamanlayıcı, bildirim, Takvim, Not Defteri veya Odak adımlarıyla bir Spark oluşturabilirim."
-        AppLanguage.ARABIC -> "تطبيق IFX لا يدعم هذا التطبيق الخارجي حالياً. يمكنني بناء Spark باستخدام الجداول والإشعارات والتقويم والدفتر."
-        else -> "IFX doesn't support that external app yet. I can build automations using Schedules, Notifications, Calendar, Offline Notebook, Focus timers, and Email keywords."
+        AppLanguage.TURKISH -> "ifx henüz bu harici uygulamayı/özelliği desteklemiyor. Zamanlayıcı, bildirim, Takvim, Not Defteri veya Odak adımlarıyla bir Spark oluşturabilirim."
+        AppLanguage.ARABIC -> "تطبيق ifx لا يدعم هذا التطبيق الخارجي حالياً. يمكنني بناء Spark باستخدام الجداول والإشعارات والتقويم والدفتر."
+        else -> "ifx doesn't support that external app yet. I can build automations using Schedules, Notifications, Calendar, Offline Notebook, Focus timers, and Email keywords."
     }
 
     internal fun parseGeminiJsonToSpark(

@@ -3,6 +3,7 @@ package com.samedtevin.ifx.register.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,8 +99,8 @@ fun EmailVerificationScreen(
     var isVerifiedSuccess by remember { mutableStateOf(false) }
 
     // Active 45s countdown timer for resending verification email
-    var countdownSeconds by rememberSaveable { mutableStateOf(45) }
-    var timerTrigger by rememberSaveable { mutableStateOf(0) }
+    var countdownSeconds by rememberSaveable { mutableIntStateOf(45) }
+    var timerTrigger by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(timerTrigger) {
         countdownSeconds = 45

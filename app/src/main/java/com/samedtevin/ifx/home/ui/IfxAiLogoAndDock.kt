@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -338,7 +339,7 @@ fun IfxFloatingAiOverlay(
             )
         }
     }
-    var tooltipIndex by remember { mutableStateOf((tooltipVariants.indices).random()) }
+    var tooltipIndex by remember { mutableIntStateOf((tooltipVariants.indices).random()) }
     var showTooltip by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(showTooltip, tooltipVariants) {

@@ -313,7 +313,7 @@ fun SparkBuilderEditor(
 
     fun deleteFocusedSelection() {
         if (spark.isOfficial) {
-            Toast.makeText(context, "Official IFX Sparks only allow editing inputs", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Official ifx Sparks only allow editing inputs", Toast.LENGTH_SHORT).show()
             return
         }
         val edgeId = focusedEdgeId

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1556,7 +1557,7 @@ private fun NotebookEditorSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "${polishStrings.capturedByPrefix} ${localizedSpark.uppercase(Locale.getDefault())}",
+                            text = "${polishStrings.capturedByPrefix} ${localizedSpark.uppercase(Locale.forLanguageTag(appLanguage.code))}",
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.sp,
@@ -1985,7 +1986,7 @@ private fun NotebookPinToggleSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
+                .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                 .size(24.dp)
                 .clip(CircleShape)
                 .background(thumbColor)

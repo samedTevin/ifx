@@ -14,7 +14,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
-import java.util.Base64
 import java.util.Date
 import java.util.Locale
 
@@ -268,14 +267,31 @@ object GmailInboxService {
         }
     }
 
-    private fun decodeBase64Url(encoded: String): String = runCatching {
-        val normalized = encoded.replace('-', '+').replace('_', '/')
-        val padded = when (normalized.length % 4) {
-            2 -> "$normalized=="
-            3 -> "$normalized="
-            else -> normalized
+    internal fun decodeBase64Url(encoded: String): String = runCatching {
+        if (encoded.isBlank()) return@runCatching ""
+        val out = ByteArray((encoded.length * 3) / 4 + 3)
+        var outIndex = 0
+        var buffer = 0
+        var bitsCollected = 0
+        for (ch in encoded) {
+            if (ch == '=') break
+            val value = when (ch) {
+                in 'A'..'Z' -> ch.code - 'A'.code
+                in 'a'..'z' -> ch.code - 'a'.code + 26
+                in '0'..'9' -> ch.code - '0'.code + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                ' ', '\n', '\r', '\t' -> continue
+                else -> return@runCatching ""
+            }
+            buffer = (buffer shl 6) or value
+            bitsCollected += 6
+            if (bitsCollected >= 8) {
+                bitsCollected -= 8
+                out[outIndex++] = ((buffer shr bitsCollected) and 0xFF).toByte()
+            }
         }
-        String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+        String(out, 0, outIndex, Charsets.UTF_8)
     }.getOrDefault("")
 
     private fun stripHtml(html: String): String = html

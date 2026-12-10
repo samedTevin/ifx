@@ -46,19 +46,24 @@ class IfxLocalRepository private constructor(context: Context) {
             ioMutex.withLock {
                 if (_isLoaded.value) return@withLock
                 val existingSparks = dbHelper.getAllSparks()
-                if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED)) {
-                    if (existingSparks.isEmpty()) {
-                        dbHelper.replaceAllSparks(defaultSparksProvider())
-                    }
-                    dbHelper.setMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED, true)
-                }
-                // Ensure official built-in app Sparks exist even if custom Sparks were created first
-                val currentIds = dbHelper.getAllSparks().map { it.id }.toSet()
                 val defaults = defaultSparksProvider()
-                defaults.forEachIndexed { idx, official ->
-                    if (official.id !in currentIds) {
-                        dbHelper.upsertSpark(official, sortOrder = 100 + idx)
+                if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED)) {
+                    if (existingSparks.isEmpty() && defaults.isNotEmpty()) {
+                        dbHelper.replaceAllSparks(defaults)
                     }
+                    if (existingSparks.isNotEmpty() || defaults.isNotEmpty()) {
+                        dbHelper.setMetaFlag(IfxDatabaseHelper.META_INITIAL_SEEDED, true)
+                    }
+                }
+                // One-time backfill of official built-in Sparks so user-deleted Sparks stay deleted across restarts
+                if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_OFFICIAL_SPARKS_MIGRATED_V3) && defaults.isNotEmpty()) {
+                    val currentIds = dbHelper.getAllSparks().map { it.id }.toSet()
+                    defaults.forEachIndexed { idx, official ->
+                        if (official.id !in currentIds) {
+                            dbHelper.upsertSpark(official, sortOrder = 100 + idx)
+                        }
+                    }
+                    dbHelper.setMetaFlag(IfxDatabaseHelper.META_OFFICIAL_SPARKS_MIGRATED_V3, true)
                 }
                 if (!dbHelper.getMetaFlag(IfxDatabaseHelper.META_PURGED_DUMMY_V2)) {
                     dbHelper.purgeLegacyDummyData()

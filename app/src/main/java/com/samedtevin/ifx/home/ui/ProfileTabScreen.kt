@@ -1311,9 +1311,10 @@ private fun ProfileHeroAvatarCircle(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            if (loadedBitmap != null) {
+            val avatarBitmap = loadedBitmap
+            if (avatarBitmap != null) {
                 Image(
-                    bitmap = loadedBitmap!!,
+                    bitmap = avatarBitmap,
                     contentDescription = "Profile photo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

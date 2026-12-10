@@ -216,7 +216,7 @@ object UserPreferencesDataStore {
                 savedAccount = account,
                 cachedAuthEmail = prefs[CACHED_AUTH_EMAIL],
                 cachedAuthIdToken = prefs[CACHED_AUTH_ID_TOKEN],
-                cachedAuthPassword = prefs[CACHED_AUTH_PASSWORD],
+                cachedAuthPassword = null,
                 appTourSkipped = prefs[APP_TOUR_SKIPPED] ?: false,
                 appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false,
                 homeEmptyState = prefs[HOME_EMPTY_STATE],
@@ -332,9 +332,8 @@ object UserPreferencesDataStore {
             if (!idToken.isNullOrBlank()) {
                 prefs[CACHED_AUTH_ID_TOKEN] = idToken
             }
-            if (!password.isNullOrBlank()) {
-                prefs[CACHED_AUTH_PASSWORD] = password
-            }
+            // Security: never store plaintext passwords in unencrypted DataStore
+            prefs.remove(CACHED_AUTH_PASSWORD)
         }
     }
 
@@ -342,15 +341,13 @@ object UserPreferencesDataStore {
         context: Context,
         email: String,
         idToken: String,
-        password: String? = null
+        @Suppress("UNUSED_PARAMETER") password: String? = null
     ) {
         if (email.isBlank() || idToken.isBlank()) return
         context.userPreferencesDataStore.edit { prefs ->
             prefs[CACHED_AUTH_EMAIL] = email.trim()
             prefs[CACHED_AUTH_ID_TOKEN] = idToken
-            if (!password.isNullOrBlank()) {
-                prefs[CACHED_AUTH_PASSWORD] = password
-            }
+            prefs.remove(CACHED_AUTH_PASSWORD)
         }
     }
 
@@ -364,15 +361,8 @@ object UserPreferencesDataStore {
         }
     }
 
-    suspend fun getCachedAuthPassword(context: Context, email: String): String? {
-        val prefs = readPreferences(context)
-        val cachedEmail = prefs.cachedAuthEmail ?: prefs.savedAccount?.email ?: return null
-        return if (cachedEmail.equals(email.trim(), ignoreCase = true)) {
-            prefs.cachedAuthPassword
-        } else {
-            null
-        }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun getCachedAuthPassword(context: Context, email: String): String? = null
 
     suspend fun updateProfilePhoto(context: Context, photoUri: String?) {
         context.userPreferencesDataStore.edit { prefs ->
@@ -405,6 +395,7 @@ object UserPreferencesDataStore {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[IS_LOGGED_IN] = false
             prefs[IS_GUEST_MODE] = false
+            prefs.remove(CACHED_AUTH_PASSWORD)
             if (clearSavedAccount) {
                 prefs.remove(SAVED_FULL_NAME)
                 prefs.remove(SAVED_EMAIL)

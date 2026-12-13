@@ -25,6 +25,7 @@
 
   <p>
     <a href="#-overview">Overview</a> ·
+    <a href="#-demo">Demo</a> ·
     <a href="#-screenshots">Screenshots</a> ·
     <a href="#-key-modules--features">Features</a> ·
     <a href="#%EF%B8%8F-architecture--technology-stack">Tech Stack</a> ·
@@ -47,6 +48,12 @@ Trigger (When) → Condition (If) → Action (Do)
 ```
 
 > **Example:** When an email arrives containing `"deadline"`, extract the due date, add a Calendar reminder 1 day before, and save a summary to your Offline Notebook.
+
+---
+
+## 🎬 Demo
+
+https://github.com/user-attachments/assets/04d16b68-ee98-46c7-adbd-b0336fbaefbe
 
 ---
 

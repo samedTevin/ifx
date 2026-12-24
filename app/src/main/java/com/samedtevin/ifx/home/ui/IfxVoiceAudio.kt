@@ -11,7 +11,6 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Process
@@ -78,6 +77,8 @@ internal class MicClock {
  */
 internal class LiveMicCapture(
     private val played: PlayedAudio = PlayedAudio(),
+    private val onHush: (Boolean) -> Unit = {},
+    private val onInterrupt: () -> Unit = {},
     private val onLevel: (Float) -> Unit
 ) {
     private val frames = Channel<ByteArray>(
@@ -127,8 +128,8 @@ internal class LiveMicCapture(
     private fun captureLoop(first: OpenedMic) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         var current = first
-        val gate = LiveMicGate(played)
-        gate.onEchoDelayFound = { Log.d(LIVE_VOICE_TAG, "Assistant echo recognised, arriving after $it ms") }
+        val gate = LiveMicGate(played, onHush, onInterrupt)
+        gate.log = { Log.d(LIVE_VOICE_TAG, it) }
         var clock = MicClock()
         val buffer = ByteArray(MIC_FRAME_BYTES)
         var filled = 0
@@ -237,11 +238,8 @@ internal class LiveMicCapture(
             val noise = if (emulator) null else enableEffect(NoiseSuppressor.isAvailable()) {
                 NoiseSuppressor.create(session)
             }
-            val gain = if (emulator) null else enableEffect(AutomaticGainControl.isAvailable()) {
-                AutomaticGainControl.create(session)
-            }
-            Log.d(LIVE_VOICE_TAG, "Microphone open: source=$source aec=${echo != null} ns=${noise != null} agc=${gain != null}")
-            return OpenedMic(recorder, listOfNotNull(echo, noise, gain))
+            Log.d(LIVE_VOICE_TAG, "Microphone open: source=$source aec=${echo != null} ns=${noise != null}")
+            return OpenedMic(recorder, listOfNotNull(echo, noise))
         }
         return null
     }
@@ -285,7 +283,10 @@ internal interface PcmSink {
     /** Frames played since [start]. */
     val playedFrames: Int
 
+    /** Starts at full volume. */
     fun start()
+
+    fun setVolume(volume: Float)
 
     /** Blocks until written. @return bytes written, or a value <= 0 on failure. */
     fun write(pcm: ByteArray, offset: Int, length: Int): Int
@@ -309,6 +310,10 @@ private class AudioTrackSink(private val track: AudioTrack) : PcmSink {
     override fun start() {
         track.setVolume(1f)
         track.play()
+    }
+
+    override fun setVolume(volume: Float) {
+        runCatching { track.setVolume(volume) }
     }
 
     override fun write(pcm: ByteArray, offset: Int, length: Int): Int =
@@ -347,6 +352,7 @@ internal class LiveAudioPlayer(
 
     private val queue = LinkedBlockingQueue<Item>()
     private val generation = AtomicInteger(0)
+    private val volumeLock = Any()
 
     @Volatile
     private var running = true
@@ -359,6 +365,10 @@ internal class LiveAudioPlayer(
     @Volatile
     private var isBuffering = false
 
+    // Whether the server is still sending the current reply, and whether the rest of it is unwanted.
+    private var isReceiving = false
+    private var isSkipping = false
+
     /** Nothing playing and nothing waiting to be played. */
     val isIdle: Boolean
         get() = !isSpeaking && !isBuffering && queue.isEmpty()
@@ -367,18 +377,47 @@ internal class LiveAudioPlayer(
         thread(name = "ifx-live-player", isDaemon = true) { Playback().run() }
     }
 
+    @Synchronized
     fun enqueue(pcm: ByteArray) {
-        if (running && pcm.size >= 2) queue.add(Item(generation.get(), pcm))
+        isReceiving = true
+        if (running && !isSkipping && pcm.size >= 2) queue.add(Item(generation.get(), pcm))
     }
 
     /** Tells the player no more audio follows, so it can finish without waiting for any. */
+    @Synchronized
     fun endTurn() {
+        isReceiving = false
+        isSkipping = false
         if (running) queue.add(Item(generation.get(), null))
     }
 
-    /** Drops everything queued so far, e.g. because the user interrupted. */
+    /** The server stopped replying because the user interrupted: drops everything queued so far. */
+    @Synchronized
     fun interrupt() {
+        isReceiving = false
+        isSkipping = false
         generation.incrementAndGet()
+    }
+
+    /**
+     * The user is talking over the reply. Silences it at once, including what is still to come:
+     * the server takes a while to notice, and sometimes does not at all.
+     */
+    @Synchronized
+    fun stopReply() {
+        if (isIdle) return
+        isSkipping = isReceiving
+        generation.incrementAndGet()
+    }
+
+    /** Turns the current reply down, or up again, to hear whether the user is talking. */
+    fun hush(on: Boolean) = synchronized(volumeLock) {
+        if (isSpeaking) setVolume(if (on) HUSHED_VOLUME else 1f)
+    }
+
+    private fun setVolume(volume: Float) {
+        sink.setVolume(volume)
+        played.setVolume(audioClockMs(), volume)
     }
 
     fun release() {
@@ -464,7 +503,10 @@ internal class LiveAudioPlayer(
 
         private fun startFlowing() {
             if (!started) {
-                sink.start()
+                synchronized(volumeLock) {
+                    sink.start()
+                    setVolume(1f)
+                }
                 started = true
                 writtenFrames = 0
             }
@@ -559,6 +601,8 @@ internal class LiveAudioPlayer(
     }
 
     companion object {
+        /** A seventh as loud: still intelligible, but quieter than any user in the microphone. */
+        const val HUSHED_VOLUME = 0.15f
         const val FADE_SAMPLES = OUTPUT_SAMPLE_RATE / 1000 * 6
         private const val PREBUFFER_MS = 120
         private const val PREBUFFER_BYTES = OUTPUT_SAMPLE_RATE / 1000 * PREBUFFER_MS * 2

@@ -42,7 +42,11 @@ class IfxVoiceAudioTest {
             @Synchronized get() { advance(); return played }
 
         @Synchronized
-        override fun start() { running = true; played = 0 }
+        override fun start() { running = true; played = 0; loudness = 1f }
+
+        @Volatile
+        var loudness = 0f
+        override fun setVolume(volume: Float) { loudness = volume }
 
         override fun write(pcm: ByteArray, offset: Int, length: Int): Int {
             while (synchronized(this) { advance(); running && pending.size + length / 2 > capacity }) Thread.sleep(1)
@@ -167,6 +171,47 @@ class IfxVoiceAudioTest {
     }
 
     @Test
+    fun `a stopped reply stays silent although more of it arrives, and the next one is heard`() {
+        for (serverNotices in listOf(true, false)) {
+            val sink = FakeSink()
+            val player = LiveAudioPlayer(sink)
+            repeat(10) { player.enqueue(tone(200)) }
+            waitUntil { sink.snapshot().size > 4_800 }
+            player.stopReply()
+            waitUntil { player.isIdle }
+            val heard = sink.snapshot().size
+            repeat(5) { player.enqueue(tone(200)) }
+            Thread.sleep(300)
+            assertEquals(heard, sink.snapshot().size)
+            assertTrue(player.isIdle)
+
+            if (serverNotices) player.interrupt() else player.endTurn()
+            player.playAll(tone(300))
+            assertTrue("only ${sink.snapshot().size - heard}", sink.snapshot().size - heard >= 7_200)
+            player.release()
+        }
+    }
+
+    @Test
+    fun `stopping a reply that was received completely does not affect the next one`() {
+        val sink = FakeSink()
+        val player = LiveAudioPlayer(sink)
+        repeat(10) { player.enqueue(tone(200)) }
+        player.endTurn()
+        waitUntil { sink.snapshot().size > 4_800 }
+        player.stopReply()
+        waitUntil { player.isIdle }
+        val heard = sink.snapshot().size
+        assertTrue("stopped early", heard < 24_000)
+        player.playAll(tone(300))
+        assertTrue(sink.snapshot().size - heard >= 7_200)
+        player.stopReply() // Nothing is playing: must not swallow the next reply either.
+        player.playAll(tone(300))
+        assertTrue(sink.snapshot().size - heard >= 14_400)
+        player.release()
+    }
+
+    @Test
     fun `a reply that never finishes does not stay on air`() {
         val player = LiveAudioPlayer(FakeSink())
         player.enqueue(tone(200))
@@ -174,5 +219,36 @@ class IfxVoiceAudioTest {
         waitUntil { player.isIdle }
         assertFalse(player.isSpeaking)
         player.release()
+    }
+
+    @Test
+    fun `hushing a reply lowers it at once, and the next reply is loud again`() {
+        val sink = FakeSink()
+        val played = PlayedAudio()
+        val player = LiveAudioPlayer(sink, played)
+        try {
+            player.hush(true)
+            player.enqueue(tone(600))
+            waitUntil { player.isSpeaking && sink.playedFrames > 0 }
+            assertEquals("a request before the reply is void", 1f, sink.loudness)
+
+            val before = audioClockMs()
+            player.hush(true)
+            assertEquals(LiveAudioPlayer.HUSHED_VOLUME, sink.loudness)
+            assertTrue("what is still to be heard counts as quiet", played.level(before + 40, before + 200) < 8_000 * 0.2f)
+            player.hush(false)
+            assertEquals(1f, sink.loudness)
+
+            player.hush(true)
+            player.interrupt()
+            waitUntil { player.isIdle }
+            player.enqueue(tone(300))
+            waitUntil { player.isSpeaking && sink.playedFrames > 0 }
+            assertEquals(1f, sink.loudness)
+            val now = audioClockMs()
+            assertTrue("the echo of the next reply is expected at full level", played.level(now, now + 100) > 4_000)
+        } finally {
+            player.release()
+        }
     }
 }

@@ -815,6 +815,8 @@ fun rememberIfxLiveAssistantController(
         val pipeline = LiveAudioPipeline(
             mic = LiveMicCapture(
                 played = played,
+                onHush = { on -> player?.hush(on) },
+                onInterrupt = { player?.stopReply() },
                 onLevel = { level -> scope.launch(Dispatchers.Main) { micLevel = level } }
             ),
             player = player,

@@ -3,6 +3,7 @@ package com.samedtevin.ifx.home.ui
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,9 +21,11 @@ internal fun audioClockMs(): Long = System.nanoTime() / 1_000_000L
  */
 internal class PlayedAudio {
     private val ring = FloatArray(1 shl 16) // 8 seconds
+    private val energy = FloatArray(ring.size / BLOCK) // Of each block in [ring], to look up levels quickly.
     private var end = 0L // Everything from here on is silence.
     private var sum = 0
     private var count = 0
+    private var volume = 1f
 
     /** @param restartAtMs when this audio will be heard; null if it directly follows the last. */
     @Synchronized
@@ -31,17 +34,27 @@ internal class PlayedAudio {
         for (i in 0 until length / 2) {
             sum += pcm16At(pcm24k, offset / 2 + i)
             if (++count == OUTPUT_SAMPLE_RATE / ANALYSIS_RATE) {
-                ring[slot(end++)] = sum.toFloat() / count
+                append(volume * sum / count)
                 sum = 0
                 count = 0
             }
         }
     }
 
+    /** The volume was changed: also applies to what was written, but is heard after [nowMs]. */
+    @Synchronized
+    fun setVolume(nowMs: Long, volume: Float) {
+        val from = maxOf(nowMs * SAMPLES_PER_MS, end - ring.size)
+        for (i in from until end) ring[slot(i)] *= volume / this.volume
+        this.volume = volume
+        for (block in from / BLOCK..end / BLOCK) measure(block)
+    }
+
     /** Playback was stopped: what was written beyond [nowMs] is never heard. */
     @Synchronized
     fun cutAt(nowMs: Long) {
         end = minOf(end, nowMs * SAMPLES_PER_MS)
+        measure(end / BLOCK)
     }
 
     @Synchronized
@@ -49,20 +62,14 @@ internal class PlayedAudio {
         for (i in 0 until length) into[i] = at(startSample + i)
     }
 
-    /** The loudest 10 ms (RMS) that was heard between two times. */
+    /** The loudest 8 ms (RMS) that was heard between two times, give or take 8 ms. */
     @Synchronized
     fun level(fromMs: Long, toMs: Long): Float {
-        val block = 10 * SAMPLES_PER_MS
+        val first = maxOf(fromMs * SAMPLES_PER_MS, end - ring.size) / BLOCK
+        val last = (minOf(toMs * SAMPLES_PER_MS, end) - 1) / BLOCK
         var loudest = 0f
-        var start = maxOf(fromMs * SAMPLES_PER_MS, end - ring.size)
-        val stop = minOf(toMs * SAMPLES_PER_MS, end)
-        while (start < stop) {
-            var energy = 0f
-            for (i in start until start + block) at(i).let { energy += it * it }
-            loudest = maxOf(loudest, energy / block)
-            start += block
-        }
-        return sqrt(loudest)
+        for (block in first..last) loudest = maxOf(loudest, energy[slot(block * BLOCK) / BLOCK])
+        return sqrt(loudest / BLOCK)
     }
 
     /** The average level (RMS) that was heard between two times. */
@@ -74,13 +81,29 @@ internal class PlayedAudio {
     }
 
     private fun skipTo(sample: Long) {
-        for (i in maxOf(end, sample - ring.size) until sample) ring[slot(i)] = 0f
-        end = maxOf(end, sample)
+        end = maxOf(end, sample - ring.size)
+        while (end < sample) append(0f)
+    }
+
+    private fun append(value: Float) {
+        val slot = slot(end++)
+        ring[slot] = value
+        energy[slot / BLOCK] = value * value + if (slot % BLOCK == 0) 0f else energy[slot / BLOCK]
+    }
+
+    private fun measure(block: Long) {
+        var total = 0f
+        for (i in block * BLOCK until minOf((block + 1) * BLOCK, end)) total += ring[slot(i)].let { it * it }
+        energy[slot(block * BLOCK) / BLOCK] = total
     }
 
     private fun at(sample: Long) = if (sample < end && sample >= end - ring.size) ring[slot(sample)] else 0f
 
     private fun slot(sample: Long) = (sample and (ring.size - 1L)).toInt()
+
+    private companion object {
+        const val BLOCK = 8 * SAMPLES_PER_MS
+    }
 }
 
 /**
@@ -102,12 +125,20 @@ internal class EchoFinder(private val played: PlayedAudio) {
     private val match = FloatArray(MAX_LAG + 1)
     private val evidence = FloatArray(MAX_LAG + 1)
 
-    /** The echo's delay in ms, or null while no echo was ever recognised. */
-    var delayMs: Int? = null
+    /** The echo's delay in samples, or null while no echo was ever recognised. */
+    var delay: Int? = null
         private set
 
     /** How much of the last block was echo, from 0 to 1. Rooms and loudspeakers keep it below 1. */
     var echoShare = 0f
+        private set
+
+    /** Whether the last block was silent, so that its [echoShare] means nothing. */
+    var wasSilent = false
+        private set
+
+    /** Whether the reply that is playing now was seen to arrive after [delay]. */
+    var isAligned = false
         private set
 
     var onDelayFound: (Int) -> Unit = {}
@@ -116,9 +147,14 @@ internal class EchoFinder(private val played: PlayedAudio) {
         filled = 0
     }
 
+    /** Playback may start with a slightly different delay each time. */
+    fun onNewReply() {
+        isAligned = false
+    }
+
     /** @return true if this frame completed a block and the block was examined. */
-    fun add(frame: FloatArray, startMs: Long): Boolean {
-        if (filled == 0) blockStart = startMs * SAMPLES_PER_MS
+    fun add(frame: FloatArray, startSample: Long): Boolean {
+        if (filled == 0) blockStart = startSample
         frame.copyInto(block, filled, 0, FRAME_SAMPLES)
         filled += FRAME_SAMPLES
         if (filled < block.size) return false
@@ -129,7 +165,8 @@ internal class EchoFinder(private val played: PlayedAudio) {
 
     private fun examine() {
         echoShare = 0f
-        if (rmsOf(block) < MIN_BLOCK_RMS) return
+        wasSilent = rmsOf(block) < MIN_BLOCK_RMS
+        if (wasSilent) return
         played.copy(blockStart - MAX_LAG, reference, reference.size)
         if (rmsOf(reference) < MIN_BLOCK_RMS) return
         correlate()
@@ -137,36 +174,46 @@ internal class EchoFinder(private val played: PlayedAudio) {
         val now = strongest(match)
         for (i in evidence.indices) evidence[i] = evidence[i] * EVIDENCE_DECAY + match[i]
         val overall = strongest(evidence)
-        val before = delayMs
+        val before = delay
         when {
             now.strength >= SURE_IN_ONE_BLOCK -> {
-                delayMs = now.lag / SAMPLES_PER_MS
+                delay = now.lag
                 // The delay moved, e.g. because the audio route changed: old evidence is void.
                 if (abs(now.lag - overall.lag) > SAME_LAG) match.copyInto(evidence)
             }
             // Old evidence alone must not outvote a block that does not match it.
-            overall.strength >= SURE_OVER_TIME && abs(match[overall.lag]) >= SUPPORTS ->
-                delayMs = overall.lag / SAMPLES_PER_MS
+            overall.strength >= SURE_OVER_TIME && abs(match[overall.lag]) >= SUPPORTS -> delay = overall.lag
         }
-        val delay = delayMs ?: return
-        echoShare = shareAt(delay * SAMPLES_PER_MS)
-        if (before == null || abs(before - delay) > 20) onDelayFound(delay)
+        val found = delay ?: return
+        echoShare = shareAt(found)
+        val support = (maxOf(0, found - SAME_LAG)..minOf(MAX_LAG, found + SAME_LAG)).maxOf { abs(match[it]) }
+        if (support >= SUPPORTS) isAligned = true else if (now.strength >= SUPPORTS * 2) isAligned = false
+        if (before == null || abs(before - found) > 20 * SAMPLES_PER_MS) onDelayFound(found / SAMPLES_PER_MS)
     }
 
-    private fun shareAt(lag: Int): Float {
+    private fun shareAt(lag: Int): Float = similarity(block) { reference.getOrElse(MAX_LAG - lag + it) { 0f } }
+
+    /** The same for any stretch of audio, given what was played from [delay] and [SAME_LAG] before it. */
+    fun shareOf(heard: FloatArray, startSample: Long): Float {
+        val source = FloatArray(heard.size + 2 * SAME_LAG)
+        played.copy(startSample - (delay ?: return 0f) - SAME_LAG, source, source.size)
+        return similarity(heard) { source[SAME_LAG + it] }
+    }
+
+    /** The best match when shifted by up to [SAME_LAG] either way. */
+    private inline fun similarity(heard: FloatArray, playedAt: (Int) -> Float): Float {
+        var energy = 1f
+        for (v in heard) energy += v * v
         var best = 0f
-        for (l in maxOf(0, lag - SAME_LAG)..minOf(MAX_LAG, lag + SAME_LAG)) {
+        for (shift in -SAME_LAG..SAME_LAG) {
             var cross = 0f
-            var mic = 1f
-            var ref = 1f
-            for (i in block.indices) {
-                val a = block[i]
-                val b = reference[MAX_LAG - l + i]
-                cross += a * b
-                mic += a * a
-                ref += b * b
+            var other = 1f
+            for (i in heard.indices) {
+                val b = playedAt(i + shift)
+                cross += heard[i] * b
+                other += b * b
             }
-            best = maxOf(best, abs(cross) / sqrt(mic * ref))
+            best = maxOf(best, abs(cross) / sqrt(energy * other))
         }
         return best
     }
@@ -226,6 +273,130 @@ internal class EchoFinder(private val played: PlayedAudio) {
         private const val SURE_IN_ONE_BLOCK = 18f
         private const val SURE_OVER_TIME = 17f
         private const val SUPPORTS = 5f
+    }
+}
+
+/**
+ * Subtracts the assistant's voice from the microphone, so that a user talking at the same time can
+ * be heard although a phone's loudspeaker is louder than they are.
+ *
+ * It learns how the loudspeaker and the room change the sound (a Kalman filter per frequency) and
+ * learns least while the user is talking. What it cannot model is left over, typically a quarter.
+ */
+internal class EchoCanceller(private val played: PlayedAudio) {
+    private val fft = Fft(SIZE)
+    private val roomRe = FloatArray(SIZE)
+    private val roomIm = FloatArray(SIZE)
+    private val doubt = FloatArray(SIZE) { 1f }
+    private val unexplained = FloatArray(SIZE) { 1_000f }
+    private val refRe = FloatArray(SIZE)
+    private val refIm = FloatArray(SIZE)
+    private val re = FloatArray(SIZE)
+    private val im = FloatArray(SIZE)
+
+    private class Heard(val mic: FloatArray, val startSample: Long)
+
+    private var delay: Int? = null
+    private val latest = ArrayDeque<Heard>()
+
+    // The room as it was known before this reply.
+    private val knownRe = FloatArray(SIZE)
+    private val knownIm = FloatArray(SIZE)
+
+    /** Each reply can start some milliseconds early or late, which first spoils what was learned. */
+    fun onNewReply() {
+        roomRe.copyInto(knownRe)
+        roomIm.copyInto(knownIm)
+    }
+
+    /**
+     * Shifts along if the echo arrives earlier or later than before.
+     * @return false if what was learned about the room does not help at the new delay.
+     */
+    fun follow(found: Int): Boolean {
+        val current = delay
+        if (current == null) delay = found
+        if (current == null || current == found) return true
+        val best = (found - 1..found + 1).minBy { leftover(it, knownRe, knownIm) }
+        if (leftover(best, knownRe, knownIm) < leftover(current, roomRe, roomIm) * 0.8f) {
+            delay = best
+            knownRe.copyInto(roomRe)
+            knownIm.copyInto(roomIm)
+            return true
+        }
+        if (abs(found - current) <= LEAD / 2) return true
+        delay = found
+        return false
+    }
+
+    /** What would be left of the latest frames, as energy. */
+    private fun leftover(delay: Int, roomRe: FloatArray, roomIm: FloatArray): Float {
+        var energy = 0f
+        for (frame in latest) {
+            predict(frame.startSample, delay, roomRe, roomIm)
+            for (i in 0 until FRAME_SAMPLES) (frame.mic[i] - re[SIZE - FRAME_SAMPLES + i] / SIZE).let { energy += it * it }
+        }
+        return energy
+    }
+
+    /** Puts the expected echo at the end of [re], and the spectrum of what was played in [refRe] and [refIm]. */
+    private fun predict(startSample: Long, delay: Int, roomRe: FloatArray, roomIm: FloatArray) {
+        played.copy(startSample - delay + LEAD - (SIZE - FRAME_SAMPLES), refRe, SIZE)
+        refIm.fill(0f)
+        fft.transform(refRe, refIm)
+        for (k in 0 until SIZE) {
+            re[k] = roomRe[k] * refRe[k] - roomIm[k] * refIm[k]
+            im[k] = -(roomRe[k] * refIm[k] + roomIm[k] * refRe[k])
+        }
+        fft.transform(re, im)
+    }
+
+    fun subtract(mic: FloatArray, startSample: Long): FloatArray {
+        latest.addLast(Heard(mic.copyOf(), startSample))
+        if (latest.size > COMPARED_FRAMES) latest.removeFirst()
+        val delay = delay ?: return mic.copyOf()
+        val startMs = (startSample - delay) / SAMPLES_PER_MS
+        if (played.level(startMs - SIZE / SAMPLES_PER_MS, startMs + MIC_FRAME_MS) < 30f) return mic.copyOf()
+        predict(startSample, delay, roomRe, roomIm)
+        val left = FloatArray(FRAME_SAMPLES) { mic[it] - re[SIZE - FRAME_SAMPLES + it] / SIZE }
+
+        re.fill(0f)
+        im.fill(0f)
+        left.copyInto(re, SIZE - FRAME_SAMPLES)
+        fft.transform(re, im)
+        val part = FRAME_SAMPLES.toFloat() / SIZE
+        for (k in 0 until SIZE) {
+            val refEnergy = refRe[k] * refRe[k] + refIm[k] * refIm[k]
+            unexplained[k] = 0.9f * unexplained[k] + 0.1f * (re[k] * re[k] + im[k] * im[k])
+            val step = doubt[k] / (refEnergy * doubt[k] * part + unexplained[k] + 1e-3f)
+            roomRe[k] += step * (refRe[k] * re[k] + refIm[k] * im[k])
+            roomIm[k] += step * (refRe[k] * im[k] - refIm[k] * re[k])
+            val size = roomRe[k] * roomRe[k] + roomIm[k] * roomIm[k]
+            doubt[k] = 0.998f * maxOf(1 - part * step * refEnergy, 0f) * doubt[k] + 0.002f * size + 1e-9f
+        }
+        keepOnlyTheRoom()
+        return if (rmsOf(left) < rmsOf(mic)) left else mic.copyOf()
+    }
+
+    /** Echoes later than [LENGTH] cannot be told from chance. */
+    private fun keepOnlyTheRoom() {
+        for (k in 0 until SIZE) {
+            re[k] = roomRe[k]
+            im[k] = -roomIm[k]
+        }
+        fft.transform(re, im)
+        for (i in 0 until SIZE) {
+            roomRe[i] = if (i < LENGTH) re[i] / SIZE else 0f
+            roomIm[i] = 0f
+        }
+        fft.transform(roomRe, roomIm)
+    }
+
+    private companion object {
+        const val SIZE = 2_048
+        const val LENGTH = 160 * SAMPLES_PER_MS
+        const val LEAD = 10 * SAMPLES_PER_MS
+        const val COMPARED_FRAMES = 6
     }
 }
 
@@ -319,7 +490,7 @@ internal class VoiceDetector {
         }
         rms = sqrt(energy / (FRAME_SAMPLES * 2))
         if (learnRoom) learnRoom()
-        isVoiced = isAboveRoom(rms) && periodicity() >= 0.6f
+        isVoiced = isAboveRoom(rms) && hasPitch(samples)
         isLoud = knowsRoom && rms >= maxOf(150f, floor * 2.2f)
     }
 
@@ -344,8 +515,8 @@ internal class VoiceDetector {
         }
     }
 
-    /** 1 for a perfectly repeating wave between 70 and 400 Hz, near 0 for noise. */
-    private fun periodicity(): Float {
+    /** Whether the wave repeats itself between 70 and 400 times a second, as voices do. */
+    fun hasPitch(samples: FloatArray): Boolean {
         val longest = ANALYSIS_RATE / 70
         val window = FRAME_SAMPLES - longest
         var best = 0f
@@ -362,7 +533,7 @@ internal class VoiceDetector {
             }
             best = maxOf(best, cross / sqrt(first * second))
         }
-        return best
+        return best >= 0.6f
     }
 }
 
@@ -374,23 +545,60 @@ internal class VoiceDetector {
  * - The assistant's own voice coming back from the loudspeaker never goes through, no matter how
  *   late it arrives. While that is possible a voice is first compared with what was played, which
  *   costs no words: everything held back is sent as soon as it is known to be the user.
- * - A voice clearly louder than that echo goes through, so the user can interrupt.
+ * - The user can interrupt. A voice clearly louder than the echo goes through at once. On a phone the
+ *   loudspeaker drowns out the user, so if there may be a voice below the echo the assistant is
+ *   hushed for a moment ([onHush]): its echo gets quieter with it, a user does not.
  */
-internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
-    private class Frame(val pcm: ByteArray, val startMs: Long, var voiced: Boolean, val loud: Boolean, val rms: Float) {
+internal class LiveMicGate(
+    private val played: PlayedAudio = PlayedAudio(),
+    private val onHush: (Boolean) -> Unit = {},
+    private val onInterrupt: () -> Unit = {}
+) {
+    private class Frame(
+        val pcm: ByteArray,
+        val startMs: Long,
+        var voiced: Boolean,
+        val loud: Boolean,
+        val rms: Float,
+        /** The frame without the assistant's voice, as far as that can be subtracted. */
+        val left: FloatArray,
+        val leftRms: Float,
+        val leftVoiced: Boolean,
+        /** The frame at 8 kHz as it was recorded. */
+        val heard: FloatArray
+    ) {
+        /** What was played for this frame if the echo takes [playedDelayMs]. */
+        var playedLevel = 0f
+        var playedDelayMs = -1
+
         /** Free of echo, as far as is known. */
         var clean = true
+
+        /** The assistant's voice arrived together with this frame, so [left] is the better version. */
+        var hasEcho = false
 
         /** So close to an echo that it may be sent along with speech, but is no proof of any. */
         var nearEcho = false
 
         /** Contains echo, but something much louder too. */
         var overEcho = false
+
+        /** Belongs to a block that sounds like what was played, however loud it is. */
+        var isAssistant = false
+
+        /** How much more is left after subtracting the echo than usual; 0 if that is unknown. */
+        var surplus = 0f
+
+        /** Speaks for a user below the echo if positive. */
+        val hint: Float
+            get() = if (surplus == 0f) 0f else ln(surplus).coerceIn(-0.5f, 2.5f) * if (leftVoiced) 1f else 0.5f
     }
 
     private val detector = VoiceDetector()
     private val echo = EchoFinder(played)
+    private val canceller = EchoCanceller(played)
     private val recent = ArrayDeque<Frame>()
+    private val lastBlock = ArrayDeque<Frame>()
     private val waiting = ArrayDeque<ByteArray>()
     private val silence = ByteArray(MIC_FRAME_BYTES)
 
@@ -399,11 +607,23 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
     private var quietFrames = 0
     private var examinedBlocks = 0
     private var framesSinceVoice = Int.MAX_VALUE / 2
+    private var nextSample = 0L
 
-    // How loud the echo is compared with what was played.
+    // How loud the echo is compared with what was played, before and after subtracting it.
     private var echoGain = 0f
+    private var usuallyLeft = 0f
     private var echoFrames = 0
+    private var leftFrames = 0
     private var usualEchoShare = 0f
+    private var framesWithoutEcho = 0
+
+    // Listening for a user below the echo.
+    private var isHushed = false
+    private var hushedAtMs = 0L
+    private var isProbing = false
+    private var lastHint = 0f
+    private var mistakes = 0
+    private var nextProbeMs = 0L
 
     // Headphones or good echo cancellation: the assistant was heard for long enough without echo.
     private var hasNoEcho = false
@@ -418,7 +638,11 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
     var heardVoice = false
         private set
 
-    var onEchoDelayFound: (Int) -> Unit by echo::onDelayFound
+    var log: (String) -> Unit = {}
+
+    init {
+        echo.onDelayFound = { log("Assistant echo recognised, arriving after $it ms") }
+    }
 
     /**
      * @param startMs when the frame was recorded, on [audioClockMs].
@@ -436,10 +660,16 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
         return (waiting + send).also { waiting.clear() }
     }
 
-    private fun decide(pcm: ByteArray, startMs: Long): List<ByteArray> {
+    private fun decide(pcm: ByteArray, recordedAtMs: Long): List<ByteArray> {
+        val startSample = follow(recordedAtMs * SAMPLES_PER_MS)
+        val startMs = startSample / SAMPLES_PER_MS
         val echoIsPossible = isHeard(startMs - EchoFinder.MAX_DELAY_MS, startMs + MIC_FRAME_MS)
         detector.analyze(pcm, learnRoom = !echoIsPossible)
-        val frame = Frame(pcm, startMs, detector.isVoiced, detector.isLoud, detector.rms)
+        val left = if (echoIsPossible) canceller.subtract(detector.samples, startSample) else detector.samples.copyOf()
+        val frame = Frame(
+            pcm, startMs, detector.isVoiced, detector.isLoud, detector.rms,
+            left, rmsOf(left), leftVoiced = echoIsPossible && detector.hasPitch(left), detector.samples.copyOf()
+        )
         val hasSound = frame.voiced || frame.loud
         if (hasSound && framesSinceVoice > HANG_FRAMES) {
             examinedBlocks = 0
@@ -447,95 +677,215 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
         }
         framesSinceVoice = if (hasSound) 0 else framesSinceVoice + 1
 
+        judge(frame)
+        learnEchoLevel(frame)
+        framesWithoutEcho = if (frame.hasEcho) 0 else framesWithoutEcho + 1
+        if (framesWithoutEcho == NEW_REPLY_FRAMES) {
+            echo.onNewReply()
+            canceller.onNewReply()
+        }
+        lastBlock.addLast(frame)
+        while (lastBlock.size > EchoFinder.BLOCK_FRAMES) lastBlock.removeFirst()
+        if (!isOpen) {
+            recent.addLast(frame)
+            val limit = if (echoIsPossible) MAX_HELD_FRAMES else PRE_ROLL_FRAMES + LOUD_WINDOW
+            while (recent.size > limit) recent.removeFirst()
+        }
+
         if (echoIsPossible) {
-            if (echo.add(detector.samples, startMs)) {
+            val wasAligned = echo.isAligned
+            if (echo.add(detector.samples, startSample)) {
                 examinedBlocks++
-                if (echo.delayMs != null) {
+                echo.delay?.let {
                     hasNoEcho = false
-                    recent.forEach(::judge)
+                    if (!canceller.follow(it)) relearnWhatIsLeft()
+                    // What was left before that says nothing about a user.
+                    if (!wasAligned) nextProbeMs = maxOf(nextProbeMs, startMs + (HINT_FRAMES + 1) * MIC_FRAME_MS)
                     learnFromBlock()
+                    if (!isMostlyUser()) lastBlock.forEach { frame -> frame.isAssistant = true }
+                    recent.forEach(::judge)
                     // The user has finished; what is left is the rest of the assistant's words.
-                    if (isInterrupting && !isMostlyUser()) close()
+                    if (isInterrupting && !isMostlyUser() && lastBlock.count(::isUser) < 2) close()
                 }
             }
             watchForNoEcho(startMs, hasSound)
         }
-        judge(frame)
-        learnEchoLevel(frame)
 
         if (isOpen) return listOf(whileOpen(frame, hasSound))
 
         level = 0f
-        recent.addLast(frame)
-        val limit = if (echoIsPossible) MAX_HELD_FRAMES else PRE_ROLL_FRAMES + LOUD_WINDOW
-        while (recent.size > limit) recent.removeFirst()
-
         if (!detector.knowsRoom && !echoIsPossible) return listOf(silence)
         // The first frames were judged before the room was known: a hum may have passed for a voice.
         if (!heardVoice) recent.forEach { it.voiced = it.voiced && detector.isAboveRoom(it.rms) }
 
-        val neededBlocks = if (!echoIsPossible) 0 else if (echo.delayMs != null || hasNoEcho) 1 else 2
+        val neededBlocks = if (!echoIsPossible) 0 else if (echo.delay != null || hasNoEcho) 1 else 2
         if (examinedBlocks >= neededBlocks) {
             val speech = startOfSpeech()
             if (speech >= 0) return open(speech, interrupting = false)
             val interruption = startOfInterruption()
             if (interruption >= 0) return open(interruption, interrupting = true)
         }
+        val belowEcho = if (echoIsPossible) probe(frame) else -1
+        if (belowEcho >= 0) return open(belowEcho, interrupting = true)
+        if (!echoIsPossible) endProbe()
         return listOf(silence)
+    }
+
+    /** Frames follow each other without a gap, unless the recorder really dropped some. */
+    private fun follow(sample: Long): Long {
+        val start = if (abs(sample - nextSample) > 30 * SAMPLES_PER_MS) sample else nextSample
+        nextSample = start + FRAME_SAMPLES
+        return start
     }
 
     private fun open(firstVoice: Int, interrupting: Boolean): List<ByteArray> {
         isOpen = true
         isInterrupting = interrupting
+        isProbing = false
+        hush(interrupting)
+        if (interrupting) {
+            mistakes = 0
+            onInterrupt()
+        }
         heardVoice = true
         quietFrames = 0
         level = levelOf(recent.last().rms)
-        // An interrupting user drowns out the echo, so their softer syllables are sent as well.
-        return recent.drop(maxOf(0, firstVoice - if (interrupting) 2 else PRE_ROLL_FRAMES))
+        // An interrupting user is sent with their softer syllables, although those contain echo.
+        return recent.drop(maxOf(0, firstVoice - if (interrupting) 5 else PRE_ROLL_FRAMES))
             .filter { interrupting || it.clean && !(it.nearEcho && !it.voiced && !it.loud) }
-            .map { it.pcm }
+            .map(::audible)
             .also { recent.clear() }
     }
 
     private fun whileOpen(frame: Frame, hasSound: Boolean): ByteArray {
         val passes = frame.clean || isInterrupting
-        quietFrames = if (hasSound && frame.clean) 0 else quietFrames + 1
-        if (quietFrames > HANG_FRAMES) close()
+        val isUser = hasSound && frame.clean || isInterrupting && isUser(frame)
+        quietFrames = if (isUser) 0 else quietFrames + 1
         level = if (hasSound && passes) levelOf(frame.rms) else 0f
-        return if (passes) frame.pcm else silence
+        if (quietFrames > HANG_FRAMES) close()
+        return if (passes) audible(frame) else silence
+    }
+
+    /** What the server gets to hear of [frame], without the assistant's voice if possible. */
+    private fun audible(frame: Frame): ByteArray {
+        if (!frame.hasEcho) return frame.pcm
+        return ByteArray(MIC_FRAME_BYTES).also { out ->
+            for (i in 0 until FRAME_SAMPLES) {
+                val value = frame.left[i]
+                val next = frame.left[minOf(i + 1, FRAME_SAMPLES - 1)]
+                putPcm16(out, i * 2, value.toInt().coerceIn(-32_768, 32_767))
+                putPcm16(out, i * 2 + 1, ((value + next) / 2).toInt().coerceIn(-32_768, 32_767))
+            }
+        }
     }
 
     private fun close() {
         isOpen = false
         isInterrupting = false
+        hush(false)
     }
+
+    private fun hush(on: Boolean) {
+        if (isHushed == on) return
+        isHushed = on
+        if (on) hushedAtMs = lastBlock.last().startMs + MIC_FRAME_MS
+        onHush(on)
+    }
+
+    /**
+     * Hushes the assistant if there may be a user below its echo, then listens whether they remain.
+     * @return the index of the user's first word in [recent], or -1 while there is no proof of any.
+     */
+    private fun probe(frame: Frame): Int {
+        if (!isProbing) {
+            if (frame.startMs < nextProbeMs || !(echo.isAligned || hasNoEcho)) return -1
+            val hint = recent.takeLast(HINT_FRAMES).sumOf { it.hint.toDouble() } / HINT_FRAMES
+            if (hint < neededHint(frame.startMs)) return -1
+            log("Is the user talking? hint=$hint needed=${neededHint(frame.startMs)}")
+            lastHint = hint.toFloat()
+            isProbing = true
+            hush(true)
+            return -1
+        }
+        val hushed = recent.filter { it.startMs >= hushedAtMs + delayMs + HUSH_SETTLES_MS }
+        if (hushed.count(::isUser) >= PROOF_FRAMES) {
+            // Turned up or distorted, the assistant is still recognisable now that it is quiet.
+            val share = echo.shareOf(joined(hushed), hushed.first().startMs * SAMPLES_PER_MS)
+            log("A voice remains, echoShare=$share usually=$usualEchoShare")
+            if (hasNoEcho || share < usualEchoShare * OTHER_VOICE) {
+                // From the first hint on: there can be a pause between that word and the ones that were proof.
+                return recent.indexOfFirst { it.startMs >= hushedAtMs - 400 && it.surplus >= 1.5f }
+            }
+            if (hushed.size >= SAME_VOICE_FRAMES) {
+                relearnWhatIsLeft()
+                return -1
+            }
+        }
+        if (hushed.size >= PROBE_FRAMES) {
+            log("No, that was the assistant")
+            mistakes++
+            endProbe()
+        }
+        return -1
+    }
+
+    /**
+     * The hint that is needed at [nowMs]. Some phones let the echo through in bursts, which look like
+     * a user. After each mistake it takes a stronger hint for a while, and longer every time.
+     */
+    private fun neededHint(nowMs: Long): Float {
+        if (mistakes == 0) return SUSPICIOUS
+        val forgotten = (nowMs - nextProbeMs) / (MISTAKE_FADES_MS * minOf(mistakes, MAX_MISTAKES)).toFloat()
+        return maxOf(SUSPICIOUS, lastHint * MISTAKE_MARGIN * (1 - forgotten))
+    }
+
+    private fun joined(frames: List<Frame>) = FloatArray(frames.size * FRAME_SAMPLES).also { all ->
+        frames.forEachIndexed { i, frame -> frame.heard.copyInto(all, i * FRAME_SAMPLES) }
+    }
+
+    /** The echo sounds different from now on, so what is left of it says nothing about a user yet. */
+    private fun relearnWhatIsLeft() {
+        leftFrames = 0
+        if (isProbing) endProbe()
+    }
+
+    private fun endProbe() {
+        if (!isProbing) return
+        isProbing = false
+        nextProbeMs = lastBlock.last().startMs + delayMs + PROBE_PAUSE_MS
+        hush(false)
+    }
+
+    /** While the assistant is hushed: a voice that did not become quieter with it. */
+    private fun isUser(frame: Frame) = frame.leftVoiced && frame.surplus >= CERTAIN
+
+    private val delayMs get() = (echo.delay ?: 0) / SAMPLES_PER_MS
 
     /** Marks whether [frame] was recorded while the assistant's voice reached the microphone. */
     private fun judge(frame: Frame) {
-        val delay = echo.delayMs
-        val from = frame.startMs - (delay ?: 0)
+        val from = frame.startMs - delayMs
         val to = from + MIC_FRAME_MS
+        val isKnown = echo.delay != null
         val hasEcho = when {
-            delay != null -> isHeard(from - REVERB_MS, to + 40)
+            isKnown -> isHeard(from - REVERB_MS, to + 40)
             hasNoEcho -> isHeard(from - 40, to)
             else -> isHeard(from - UNKNOWN_DELAY_MS, to)
         }
-        frame.nearEcho = !hasEcho && delay != null && isHeard(from - REVERB_MS - 120, to + 160)
-        frame.overEcho = hasEcho && isLouderThanEcho(frame)
+        frame.hasEcho = hasEcho && isKnown
+        frame.nearEcho = !hasEcho && isKnown && isHeard(from - REVERB_MS - 120, to + 160)
+        val knowsLevel = hasEcho && echoFrames >= ECHO_LEARNING_FRAMES
+        val level = if (hasEcho) playedWithReverb(frame) else 0f
+        frame.overEcho = knowsLevel && (frame.voiced || frame.loud) &&
+            frame.rms >= maxOf(MIN_INTERRUPTION_RMS, detector.floor * 3, level * echoGain * 2)
+        val expected = maxOf(MIN_LEFT_RMS, detector.floor * 1.5f, level * usuallyLeft)
+        frame.surplus = if (hasEcho && leftFrames >= ECHO_LEARNING_FRAMES) frame.leftRms / expected else 0f
         frame.clean = !hasEcho || frame.overEcho
     }
 
-    private fun isLouderThanEcho(frame: Frame): Boolean =
-        echoFrames >= ECHO_LEARNING_FRAMES && (frame.voiced || frame.loud) &&
-            frame.rms >= maxOf(
-                if (hasNoEcho) MIN_INTERRUPTION_RMS / 2 else MIN_INTERRUPTION_RMS,
-                detector.floor * 3,
-                playedWithReverb(frame) * echoGain * 2
-            )
-
     /** The level of what was played for this frame, including what still lingers in the room. */
     private fun playedWithReverb(frame: Frame): Float {
-        val start = frame.startMs - (echo.delayMs ?: 0)
+        if (frame.playedDelayMs == delayMs) return frame.playedLevel
+        val start = frame.startMs - delayMs
         var energy = 0f
         var weight = 1f
         for (i in 0..4) {
@@ -543,35 +893,41 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
             energy = maxOf(energy, level * level * weight)
             weight *= 0.5f
         }
-        return maxOf(sqrt(energy), AUDIBLE_RMS)
+        frame.playedDelayMs = delayMs
+        frame.playedLevel = maxOf(sqrt(energy), AUDIBLE_RMS)
+        return frame.playedLevel
     }
 
     private fun learnEchoLevel(frame: Frame) {
-        if (frame.clean || (echo.delayMs == null && !hasNoEcho)) return
-        // A user's softer syllables must not pass for a louder echo.
-        val limit = if (echoFrames >= ECHO_LEARNING_FRAMES) echoGain * 2 else 4f
-        val ratio = minOf(frame.rms / playedWithReverb(frame), limit)
-        echoFrames++
-        echoGain += (ratio - echoGain) * maxOf(0.05f, 1f / echoFrames)
+        if (frame.clean || isHushed || (echo.delay == null && !hasNoEcho)) return
+        val level = playedWithReverb(frame)
+        echoGain = learned(echoGain, frame.rms / level, ++echoFrames)
+        usuallyLeft = learned(usuallyLeft, frame.leftRms / level, ++leftFrames)
+    }
+
+    /** A moving average. A user's softer syllables must not pass for a louder echo. */
+    private fun learned(usual: Float, now: Float, frames: Int): Float {
+        val limit = if (frames <= ECHO_LEARNING_FRAMES) 4f else usual * 2
+        return usual + (minOf(now, limit) - usual) * maxOf(0.05f, 1f / frames)
     }
 
     /** Loud, but just as similar to what was played as ever: somebody turned up the volume. */
     private fun learnFromBlock() {
-        val frames = recent.takeLast(EchoFinder.BLOCK_FRAMES).filter { !it.clean || it.overEcho }
-        if (frames.size < EchoFinder.BLOCK_FRAMES / 2 || isMostlyUser()) return
+        val frames = lastBlock.filter { !it.clean || it.overEcho }
+        if (isHushed || echo.wasSilent || frames.size < EchoFinder.BLOCK_FRAMES / 2 || isMostlyUser()) return
         usualEchoShare += (echo.echoShare - usualEchoShare) * if (usualEchoShare == 0f) 1f else 0.2f
         if (frames.count { it.overEcho } >= 2) {
             echoGain = frames.maxOf { it.rms / playedWithReverb(it) }
-            recent.forEach(::judge)
+            relearnWhatIsLeft()
         }
     }
 
     /** The echo no longer explains what is heard. */
-    private fun isMostlyUser() = echo.echoShare < usualEchoShare * 0.6f
+    private fun isMostlyUser() = !echo.wasSilent && echo.echoShare < usualEchoShare * 0.6f
 
     /** Rules out one possible delay after the other: loud words were played, yet the room was silent. */
     private fun watchForNoEcho(startMs: Long, hasSound: Boolean) {
-        if (echo.delayMs != null || hasNoEcho) return
+        if (echo.delay != null || hasNoEcho) return
         for (i in loudlyPlayed.indices) {
             val from = startMs - i * 100L
             if (played.averageLevel(from, from + MIC_FRAME_MS) < LOUD_WORDS_RMS) continue
@@ -580,8 +936,11 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
         }
         hasNoEcho = loudlyPlayed.indices.all { loudlyPlayed[it] >= 15 && butSilent[it] >= loudlyPlayed[it] * 0.7f }
         if (hasNoEcho) {
+            log("The assistant is not heard in the microphone")
             echoGain = 0.02f
+            usuallyLeft = 0.02f
             echoFrames = ECHO_LEARNING_FRAMES
+            leftFrames = ECHO_LEARNING_FRAMES
             recent.forEach(::judge)
         }
     }
@@ -595,8 +954,13 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
     }
 
     private fun startOfInterruption(): Int {
-        if (echo.delayMs != null && !isMostlyUser()) return -1
-        return firstWindow(OVER_ECHO_WINDOW, OVER_ECHO_FRAMES) { recent[it].overEcho } ?: -1
+        if (echo.delay != null && !isMostlyUser()) return -1
+        val from = recent.size - 2 * EchoFinder.BLOCK_FRAMES
+        // A burst of echo does not become an interruption by the silence after it.
+        firstWindow(OVER_ECHO_WINDOW, OVER_ECHO_FRAMES) { it >= from && recent[it].overEcho && !recent[it].isAssistant } ?: return -1
+        val start = firstWindow(OVER_ECHO_WINDOW, OVER_ECHO_FRAMES) { it >= from && recent[it].overEcho } ?: return -1
+        log("A voice louder than the assistant, echoShare=${echo.echoShare} usually=$usualEchoShare")
+        return start
     }
 
     private inline fun firstWindow(size: Int, needed: Int, matches: (Int) -> Boolean): Int? {
@@ -634,5 +998,21 @@ internal class LiveMicGate(private val played: PlayedAudio = PlayedAudio()) {
         private const val UNKNOWN_DELAY_MS = 300
         private const val ECHO_LEARNING_FRAMES = 1_000 / MIC_FRAME_MS
         private const val MIN_INTERRUPTION_RMS = 500f
+
+        // Below the echo: a hint is enough to hush the assistant, but not to interrupt it.
+        private const val HINT_FRAMES = 4
+        private const val SUSPICIOUS = 0.5f
+        private const val MISTAKE_MARGIN = 1.3f
+        private const val MISTAKE_FADES_MS = 8_000
+        private const val MAX_MISTAKES = 4
+        private const val CERTAIN = 2.5f
+        private const val OTHER_VOICE = 0.75f
+        private const val NEW_REPLY_FRAMES = 200 / MIC_FRAME_MS
+        private const val MIN_LEFT_RMS = 50f
+        private const val HUSH_SETTLES_MS = 80
+        private const val PROOF_FRAMES = 3
+        private const val SAME_VOICE_FRAMES = 8
+        private const val PROBE_FRAMES = 560 / MIC_FRAME_MS
+        private const val PROBE_PAUSE_MS = 200
     }
 }

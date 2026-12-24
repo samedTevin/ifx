@@ -3,14 +3,6 @@ package com.samedtevin.ifx.home.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.AudioTrack
-import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
-import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,7 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.firebase.Firebase
+import com.google.firebase.ai.LiveGenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.ActivityDetectionConfig
 import com.google.firebase.ai.type.AudioTranscriptionConfig
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
@@ -86,8 +80,10 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.Voice
+import com.google.firebase.ai.type.activityDetectionConfig
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.liveGenerationConfig
+import com.google.firebase.ai.type.realtimeInputConfig
 import com.samedtevin.ifx.ai.IfxAssistantAction
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
@@ -100,41 +96,28 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
-import kotlin.math.sqrt
-
-private const val LIVE_VOICE_TAG = "IfxGeminiLive"
-private const val INPUT_SAMPLE_RATE = 16_000
-private const val OUTPUT_SAMPLE_RATE = 24_000
 
 private val GEMINI_LIVE_AUDIO_MODELS = listOf(
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-3.1-flash-live-preview",
     "gemini-3.8-live"
 )
-
-private fun isRunningOnEmulator(): Boolean {
-    return Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
-        Build.FINGERPRINT.contains("emulator", ignoreCase = true) ||
-        Build.MODEL.contains("Emulator", ignoreCase = true) ||
-        Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
-        Build.PRODUCT.contains("sdk_gphone", ignoreCase = true)
-}
 
 /**
  * Maps IFX's [AppLanguage] to a full BCP-47 speech locale tag.
@@ -280,25 +263,6 @@ private fun voiceUiStringsFor(language: AppLanguage): IfxVoiceUiStrings = when (
 }
 
 /**
- * Applies a short linear fade-in ramp (first ~6ms) to prevent AudioTrack step pops/sizzle on turn start.
- */
-private fun applySoftFadeIn(pcm: ByteArray): ByteArray {
-    val rampSamples = minOf(144, pcm.size / 2) // ~6ms at 24kHz
-    if (rampSamples <= 1) return pcm
-    val out = pcm.copyOf()
-    for (i in 0 until rampSamples) {
-        val idx = i * 2
-        val lo = out[idx].toInt() and 0xFF
-        val hi = out[idx + 1].toInt()
-        val sample = (hi shl 8) or lo
-        val scaled = (sample * i) / rampSamples
-        out[idx] = (scaled and 0xFF).toByte()
-        out[idx + 1] = ((scaled shr 8) and 0xFF).toByte()
-    }
-    return out
-}
-
-/**
  * Filters out non-speech noise tags (e.g. `<noise>`, `[noise]`) and stray punctuation-only artifacts.
  */
 private fun sanitizeLiveTranscriptChunk(raw: String?): String {
@@ -315,88 +279,77 @@ private fun sanitizeLiveTranscriptChunk(raw: String?): String {
     }
 }
 
-private data class PcmStats(val peak: Int, val rms: Int)
-
-private fun measurePcm16(bytes: ByteArray, length: Int): PcmStats {
-    val sampleCount = length / 2
-    if (sampleCount <= 0) return PcmStats(0, 0)
-    var peak = 0
-    var sumSq = 0.0
-    var i = 0
-    while (i + 1 < length) {
-        val lo = bytes[i].toInt() and 0xFF
-        val hi = bytes[i + 1].toInt()
-        val sample = (hi shl 8) or lo
-        val a = abs(sample)
-        if (a > peak) peak = a
-        sumSq += sample.toDouble() * sample.toDouble()
-        i += 2
+/**
+ * Server-side speech detection. The default prefix padding of 0 ms can clip the first syllable.
+ */
+@OptIn(PublicPreviewAPI::class)
+private fun liveSpeechDetection() = realtimeInputConfig {
+    automaticActivityDetection = activityDetectionConfig {
+        startSensitivity = ActivityDetectionConfig.Sensitivity.HIGH
+        endSensitivity = ActivityDetectionConfig.Sensitivity.LOW
+        prefixPaddingMs = 40
+        silenceDurationMs = 700
     }
-    val rms = sqrt(sumSq / sampleCount).toInt()
-    return PcmStats(peak = peak, rms = rms)
 }
 
-@SuppressLint("MissingPermission")
-private fun createLiveAudioRecord(): AudioRecord? {
-    val minBuf = AudioRecord.getMinBufferSize(
-        INPUT_SAMPLE_RATE,
-        AudioFormat.CHANNEL_IN_MONO,
-        AudioFormat.ENCODING_PCM_16BIT
-    ).coerceAtLeast(3200)
-
-    // Use AudioSource.MIC on emulators (VOICE_COMMUNICATION can be silenced/zeroed by QEMU AEC),
-    // and VOICE_COMMUNICATION -> MIC fallback on physical devices for hardware echo cancellation.
-    val preferredSources = if (isRunningOnEmulator()) {
-        listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION)
-    } else {
-        listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)
-    }
-
-    for (source in preferredSources) {
-        val rec = runCatching {
-            AudioRecord(
-                source,
-                INPUT_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-        }.getOrNull()
-        if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
-            Log.d(LIVE_VOICE_TAG, "AudioRecord initialized with source=$source emulator=${isRunningOnEmulator()}")
-            return rec
+/**
+ * Opens a [LiveSession] on the first model of [GEMINI_LIVE_AUDIO_MODELS] that accepts one.
+ * Cancelling the caller closes a half-open session instead of leaking it.
+ */
+@OptIn(PublicPreviewAPI::class)
+private suspend fun connectLiveSession(buildModel: (String) -> LiveGenerativeModel): LiveSession? {
+    for (modelName in GEMINI_LIVE_AUDIO_MODELS) {
+        var opened: LiveSession? = null
+        val failure = try {
+            withTimeout(10_000L) {
+                val session = buildModel(modelName).connect()
+                opened = session
+                delay(350L)
+                if (session.isClosed()) error("Server closed the session immediately")
+            }
+            Log.d(LIVE_VOICE_TAG, "Live session open on $modelName")
+            return opened
+        } catch (e: TimeoutCancellationException) {
+            e
+        } catch (e: CancellationException) {
+            closeQuietly(opened)
+            throw e
+        } catch (e: Exception) {
+            e
         }
-        runCatching { rec?.release() }
+        Log.w(LIVE_VOICE_TAG, "Live connect failed on $modelName", failure)
+        closeQuietly(opened)
     }
     return null
 }
 
-private fun createLiveAudioTrack(): AudioTrack? {
-    val minBuf = AudioTrack.getMinBufferSize(
-        OUTPUT_SAMPLE_RATE,
-        AudioFormat.CHANNEL_OUT_MONO,
-        AudioFormat.ENCODING_PCM_16BIT
-    ).coerceAtLeast(4800)
+@OptIn(PublicPreviewAPI::class)
+private suspend fun closeQuietly(session: LiveSession?) {
+    if (session == null) return
+    withContext(NonCancellable) {
+        runCatching { session.stopReceiving() }
+        runCatching { session.close() }
+    }
+}
 
-    return runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(OUTPUT_SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes((minBuf * 6).coerceAtLeast(32_768))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-    }.getOrNull()
+/**
+ * Streams the microphone until capture ends, the session closes or sending keeps failing.
+ */
+@OptIn(PublicPreviewAPI::class)
+private suspend fun streamMicrophone(mic: LiveMicCapture, session: LiveSession) {
+    var consecutiveErrors = 0
+    while (!session.isClosed() && consecutiveErrors < 4) {
+        val payload = mic.nextPayload() ?: return
+        try {
+            session.sendAudioRealtime(InlineData(payload, "audio/pcm;rate=$INPUT_SAMPLE_RATE"))
+            consecutiveErrors = 0
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            consecutiveErrors++
+            Log.w(LIVE_VOICE_TAG, "Sending microphone audio failed ($consecutiveErrors)", e)
+        }
+    }
 }
 
 private enum class LivePostTurnAction {
@@ -407,60 +360,15 @@ private enum class LivePostTurnAction {
 }
 
 private class LiveAudioPipeline(
-    val recorder: AudioRecord,
-    val player: AudioTrack?,
-    val aec: AcousticEchoCanceler?,
-    val ns: NoiseSuppressor?,
-    val playbackQueue: ConcurrentLinkedQueue<ByteArray>,
-    val isModelSpeaking: AtomicBoolean = AtomicBoolean(false),
-    val isHandlingToolCall: AtomicBoolean = AtomicBoolean(false),
-    val lastPlaybackMillis: AtomicLong = AtomicLong(0L)
+    val mic: LiveMicCapture,
+    val player: LiveAudioPlayer?,
+    val focus: LiveAudioFocus
 ) {
-    fun shouldGateMicForEcho(): Boolean {
-        if (isModelSpeaking.get() || isHandlingToolCall.get() || playbackQueue.isNotEmpty()) return true
-        val elapsedSinceSpeech = System.currentTimeMillis() - lastPlaybackMillis.get()
-        return elapsedSinceSpeech in 0L..350L
-    }
-
     fun release() {
-        isModelSpeaking.set(false)
-        isHandlingToolCall.set(false)
-        playbackQueue.clear()
-        runCatching { aec?.release() }
-        runCatching { ns?.release() }
-        runCatching { recorder.stop() }
-        runCatching { recorder.release() }
-        runCatching { player?.pause() }
-        runCatching { player?.flush() }
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
+        mic.stop()
+        player?.release()
+        focus.release()
     }
-}
-
-private fun buildLiveAudioPipeline(enablePlayback: Boolean): LiveAudioPipeline? {
-    val recorder = createLiveAudioRecord() ?: return null
-    var aec: AcousticEchoCanceler? = null
-    var ns: NoiseSuppressor? = null
-    if (!isRunningOnEmulator()) {
-        runCatching {
-            if (AcousticEchoCanceler.isAvailable()) {
-                aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
-            }
-        }
-        runCatching {
-            if (NoiseSuppressor.isAvailable()) {
-                ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
-            }
-        }
-    }
-    val player = if (enablePlayback) createLiveAudioTrack() else null
-    return LiveAudioPipeline(
-        recorder = recorder,
-        player = player,
-        aec = aec,
-        ns = ns,
-        playbackQueue = ConcurrentLinkedQueue()
-    )
 }
 
 class IfxLiveVoiceController(
@@ -478,9 +386,9 @@ class IfxLiveVoiceController(
  * - Connects via `Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(...)` with `ResponseModality.AUDIO`.
  * - Enables `inputAudioTranscription` and `outputAudioTranscription` via `AudioTranscriptionConfig()`
  *   so both user speech and assistant replies stream live into chat bubbles in the active language.
- * - Streams 16 kHz mono PCM via `AudioRecord` + `sendAudioRealtime(InlineData(chunk, "audio/pcm;rate=16000"))`,
- *   drives a live microphone volume meter, plays 24 kHz Gemini voice audio via `AudioTrack` with barge-in
- *   interruption, and intercepts Function Calling tools (`setDarkMode`, `navigateToScreen`, `toggleSpark`, `setLanguage`).
+ * - Streams 16 kHz microphone audio via [LiveMicCapture], which records from the moment the user taps the mic,
+ *   and plays the 24 kHz Gemini voice via [LiveAudioPlayer] with barge-in interruption.
+ * - Intercepts Function Calling tools (`setDarkMode`, `navigateToScreen`, `toggleSpark`, `setLanguage`).
  */
 @OptIn(PublicPreviewAPI::class)
 @Composable
@@ -891,6 +799,35 @@ fun rememberIfxLiveAssistantController(
         micLevel = 0f
         statusHint = if (reconnectAttempt == 0) vStrings.connecting else null
 
+        // Record right away: connecting can take seconds, and people start talking when they tap.
+        val played = PlayedAudio()
+        val player = LiveAudioPlayer.create(played) { speaking ->
+            scope.launch(Dispatchers.Main) {
+                isModelSpeaking = speaking
+                if (speaking) {
+                    micLevel = 0f
+                } else if (pendingPostTurnAction.get() != LivePostTurnAction.NONE) {
+                    delay(160L)
+                    executePostTurnActionIfPending()
+                }
+            }
+        }
+        val pipeline = LiveAudioPipeline(
+            mic = LiveMicCapture(
+                played = played,
+                onLevel = { level -> scope.launch(Dispatchers.Main) { micLevel = level } }
+            ),
+            player = player,
+            focus = LiveAudioFocus(context)
+        )
+        activePipeline = pipeline
+        pipeline.focus.acquire()
+        if (!pipeline.mic.start()) {
+            terminateSession(notifyEnd = false)
+            statusHint = vStrings.micUnavailable
+            return
+        }
+
         val mainJob = scope.launch {
             val langName = latestLanguage.liveLanguageName()
             val langTag = latestLanguage.toSpeechLocaleTag()
@@ -1015,66 +952,32 @@ fun rememberIfxLiveAssistantController(
                 else -> 0.45f
             }
 
-            var connected: LiveSession? = null
-            var connectedModel: String? = null
-            var lastError: Throwable? = null
-            for (modelName in GEMINI_LIVE_AUDIO_MODELS) {
-                val attempt = runCatching {
-                    withTimeout(10_000L) {
-                        val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                            modelName = modelName,
-                            generationConfig = liveGenerationConfig {
-                                responseModality = ResponseModality.AUDIO
-                                temperature = selectedTemp
-                                speechConfig = SpeechConfig(voice = Voice(selectedVoice.geminiVoiceName))
-                                inputAudioTranscription = AudioTranscriptionConfig()
-                                outputAudioTranscription = AudioTranscriptionConfig()
-                            },
-                            tools = liveTools,
-                            systemInstruction = systemPrompt
-                        )
-                        val session = liveModel.connect()
-                        delay(350L)
-                        if (session.isClosed()) {
-                            runCatching { session.close() }
-                            error("Server closed LiveSession immediately for model $modelName")
-                        }
-                        session
-                    }
-                }
-                if (attempt.isSuccess) {
-                    connected = attempt.getOrNull()
-                    connectedModel = modelName
-                    Log.d(LIVE_VOICE_TAG, "Connected & verified open LiveSession on $modelName voice=${selectedVoice.geminiVoiceName} mode=${latestAiMode.name} reconnect=$reconnectAttempt")
-                    break
-                } else {
-                    lastError = attempt.exceptionOrNull()
-                    Log.w(LIVE_VOICE_TAG, "Live connect failed/closed on $modelName", lastError)
-                }
+            val connected = connectLiveSession { modelName ->
+                Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                    modelName = modelName,
+                    generationConfig = liveGenerationConfig {
+                        responseModality = ResponseModality.AUDIO
+                        temperature = selectedTemp
+                        speechConfig = SpeechConfig(voice = Voice(selectedVoice.geminiVoiceName))
+                        inputAudioTranscription = AudioTranscriptionConfig()
+                        outputAudioTranscription = AudioTranscriptionConfig()
+                        realtimeInputConfig = liveSpeechDetection()
+                    },
+                    tools = liveTools,
+                    systemInstruction = systemPrompt
+                )
             }
-
             if (connected == null) {
-                isConnecting = false
-                isListening = false
+                terminateSession(notifyEnd = false)
                 statusHint = vStrings.connectFailed
-                Log.e(LIVE_VOICE_TAG, "All Gemini Live models failed to connect", lastError)
-                return@launch
-            }
-
-            val pipeline = buildLiveAudioPipeline(enablePlayback = true)
-            if (pipeline == null) {
-                runCatching { connected.close() }
-                isConnecting = false
-                isListening = false
-                statusHint = vStrings.micUnavailable
                 return@launch
             }
 
             activeSession = connected
-            activePipeline = pipeline
             isConnecting = false
             isListening = true
             statusHint = null
+            val connectedAt = System.currentTimeMillis()
 
             // Per-session turn-tracking state for silent-turn recovery & seamless socket reconnect
             val turnLock = Any()
@@ -1093,7 +996,7 @@ fun rememberIfxLiveAssistantController(
                                 val rawIn = message.inputTranscription?.text
                                 val rawOut = message.outputTranscription?.text
                                 if (rawIn != null || rawOut != null) {
-                                    Log.d(LIVE_VOICE_TAG, "Transcript [$connectedModel] | user='$rawIn' | model='$rawOut'")
+                                    Log.d(LIVE_VOICE_TAG, "Transcript | user='$rawIn' | model='$rawOut'")
                                 }
                                 val userText = sanitizeLiveTranscriptChunk(rawIn)
                                 val modelText = sanitizeLiveTranscriptChunk(rawOut)
@@ -1119,27 +1022,22 @@ fun rememberIfxLiveAssistantController(
                                 }
 
                                 if (message.interrupted) {
-                                    pipeline.playbackQueue.clear()
-                                    runCatching {
-                                        pipeline.player?.pause()
-                                        pipeline.player?.flush()
-                                    }
-                                    pipeline.isModelSpeaking.set(false)
-                                    withContext(Dispatchers.Main) { isModelSpeaking = false }
+                                    pipeline.player?.interrupt()
                                 } else {
-                                    val audioParts = message.content?.parts
+                                    message.content?.parts
                                         ?.filterIsInstance<InlineDataPart>()
-                                        .orEmpty()
-                                    for (part in audioParts) {
-                                        if (part.inlineData.isNotEmpty()) {
+                                        ?.filter { it.inlineData.isNotEmpty() }
+                                        ?.forEach { part ->
                                             modelRespondedThisTurn.set(true)
-                                            pipeline.playbackQueue.add(part.inlineData)
+                                            pipeline.player?.enqueue(part.inlineData)
                                         }
-                                    }
+                                }
+                                if (message.generationComplete || message.turnComplete) {
+                                    pipeline.player?.endTurn()
                                 }
 
                                 if (message.turnComplete && pendingPostTurnAction.get() != LivePostTurnAction.NONE &&
-                                    pipeline.playbackQueue.isEmpty() && !pipeline.isModelSpeaking.get()
+                                    pipeline.player?.isIdle != false
                                 ) {
                                     delay(180L)
                                     executePostTurnActionIfPending()
@@ -1150,14 +1048,14 @@ fun rememberIfxLiveAssistantController(
                                 val calls = message.functionCalls
                                 if (calls.isNotEmpty()) {
                                     modelRespondedThisTurn.set(true)
-                                    pipeline.isHandlingToolCall.set(true)
+                                    pipeline.mic.holdForToolCall = true
                                     try {
                                         val responses = calls.map { handleFunctionCall(it) }
                                         runCatching { connected.sendFunctionResponse(responses) }
                                             .onFailure { err -> Log.w(LIVE_VOICE_TAG, "sendFunctionResponse failed", err) }
                                         delay(260L)
                                     } finally {
-                                        pipeline.isHandlingToolCall.set(false)
+                                        pipeline.mic.holdForToolCall = false
                                     }
                                 }
                             }
@@ -1186,12 +1084,15 @@ fun rememberIfxLiveAssistantController(
                                     null
                                 }
                             }
-                            Log.d(LIVE_VOICE_TAG, "Live session closed (goAway=$goAwayReceived); auto-reconnecting (attempt=${reconnectAttempt + 1}) carryOver='$unanswered'")
+                            // A session that worked for a while hit the server's time limit, not a fault.
+                            val wasStable = System.currentTimeMillis() - connectedAt >= 60_000L
+                            val nextAttempt = if (wasStable) 1 else reconnectAttempt + 1
+                            Log.d(LIVE_VOICE_TAG, "Live session closed (goAway=$goAwayReceived); auto-reconnecting (attempt=$nextAttempt) carryOver='$unanswered'")
                             withContext(Dispatchers.Main) {
                                 if (activeSession === connected && !manualStopRequested.get()) {
                                     startLiveSession(
                                         carryOverPrompt = unanswered,
-                                        reconnectAttempt = reconnectAttempt + 1
+                                        reconnectAttempt = nextAttempt
                                     )
                                 }
                             }
@@ -1205,163 +1106,29 @@ fun rememberIfxLiveAssistantController(
                 }
             }
 
-            // 2. Audio playback job: on-demand play/pause 24 kHz PCM with 2-chunk pre-buffer + soft fade-in
-            //    (completely eliminates AudioTrack underrun restarts & clicks/sizzle between turns!)
-            val playbackJob = launch(Dispatchers.IO) {
-                val player = pipeline.player ?: return@launch
-                var wasSpeaking = false
-                try {
-                    while (isActive && activeSession === connected) {
-                        if (!wasSpeaking && pipeline.playbackQueue.size == 1) {
-                            delay(55L)
-                        }
-                        val pcm = pipeline.playbackQueue.poll()
-                        if (pcm != null) {
-                            pipeline.isModelSpeaking.set(true)
-                            pipeline.lastPlaybackMillis.set(System.currentTimeMillis())
-                            val toPlay = if (!wasSpeaking) {
-                                wasSpeaking = true
-                                runCatching { player.play() }
-                                withContext(Dispatchers.Main) {
-                                    isModelSpeaking = true
-                                    micLevel = 0f
-                                }
-                                applySoftFadeIn(pcm)
-                            } else {
-                                pcm
-                            }
-                            player.write(toPlay, 0, toPlay.size, AudioTrack.WRITE_BLOCKING)
-                            pipeline.lastPlaybackMillis.set(System.currentTimeMillis())
-                        } else {
-                            if (wasSpeaking && (System.currentTimeMillis() - pipeline.lastPlaybackMillis.get()) > 350L) {
-                                pipeline.isModelSpeaking.set(false)
-                                wasSpeaking = false
-                                // Pause & flush while idle so AudioTrack never starves into an underrun restart
-                                runCatching {
-                                    player.pause()
-                                    player.flush()
-                                }
-                                withContext(Dispatchers.Main) { isModelSpeaking = false }
-                                if (pendingPostTurnAction.get() != LivePostTurnAction.NONE) {
-                                    delay(160L)
-                                    executePostTurnActionIfPending()
-                                }
-                            }
-                            delay(8L)
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(LIVE_VOICE_TAG, "AudioTrack playback ended", e)
-                } finally {
-                    pipeline.isModelSpeaking.set(false)
-                }
-            }
-
-            // 3. Microphone capture job: continuous 16 kHz PCM stream with bounded adaptive noise gate,
-            //    100ms pre-roll buffer (never clips first consonant!), and 750ms hang-time.
+            // 2. Microphone job. If it stops while the session is still open the assistant would be deaf,
+            //    so close the session: the receive job above then reconnects with a fresh microphone.
             val micJob = launch(Dispatchers.IO) {
-                val chunkBytes = ByteArray(3200) // 100ms of 16kHz 16-bit mono PCM
-                val silenceFrame = ByteArray(3200)
-                var prevQuietFrame: ByteArray? = null
-                var wasGateOpen = false
-                var lastUiLevel = 0f
-                var lastUiUpdateMs = 0L
-                var consecutiveSendErrors = 0
-                var ambientFloorRms = 95f
-                var lastSpeechMs = 0L
-                try {
-                    pipeline.recorder.startRecording()
-                    while (isActive && activeSession === connected && !connected.isClosed()) {
-                        val read = pipeline.recorder.read(chunkBytes, 0, chunkBytes.size)
-                        if (read <= 0) {
-                            Log.w(LIVE_VOICE_TAG, "AudioRecord.read returned $read")
-                            delay(20L)
-                            continue
-                        }
-                        val now = System.currentTimeMillis()
-                        var preRollToSend: ByteArray? = null
-                        val payload = if (pipeline.shouldGateMicForEcho()) {
-                            wasGateOpen = false
-                            prevQuietFrame = null
-                            if (read == silenceFrame.size) silenceFrame else ByteArray(read)
-                        } else {
-                            val stats = measurePcm16(chunkBytes, read)
-                            val speechThreshold = (ambientFloorRms * 1.85f).toInt().coerceIn(160, 420)
-                            val isVoice = stats.rms >= speechThreshold
-                            if (isVoice) {
-                                lastSpeechMs = now
-                            } else if (stats.rms < 320) {
-                                // Track true ambient silence only — bounded so noise floor can never run away
-                                ambientFloorRms = ((ambientFloorRms * 0.92f) + (stats.rms * 0.08f)).coerceIn(60f, 220f)
-                            }
-                            val gateOpen = isVoice || (now - lastSpeechMs) <= 750L
-                            val normalized = if (isVoice) (stats.rms / 3800f).coerceIn(0.14f, 1f) else 0f
-                            if (now - lastUiUpdateMs >= 160L && abs(normalized - lastUiLevel) >= 0.06f) {
-                                lastUiLevel = normalized
-                                lastUiUpdateMs = now
-                                withContext(Dispatchers.Main) {
-                                    micLevel = normalized
-                                }
-                            }
-                            if (gateOpen) {
-                                if (!wasGateOpen && prevQuietFrame != null) {
-                                    preRollToSend = prevQuietFrame
-                                    prevQuietFrame = null
-                                }
-                                wasGateOpen = true
-                                if (read == chunkBytes.size) chunkBytes.copyOf() else chunkBytes.copyOf(read)
-                            } else {
-                                wasGateOpen = false
-                                prevQuietFrame = if (read == chunkBytes.size) chunkBytes.copyOf() else chunkBytes.copyOf(read)
-                                if (read == silenceFrame.size) silenceFrame else ByteArray(read)
-                            }
-                        }
-
-                        if (preRollToSend != null) {
-                            runCatching {
-                                connected.sendAudioRealtime(InlineData(preRollToSend, "audio/pcm;rate=16000"))
-                            }
-                        }
-
-                        val sendOk = runCatching {
-                            connected.sendAudioRealtime(InlineData(payload, "audio/pcm;rate=16000"))
-                            true
-                        }.getOrElse { err ->
-                            if (err is CancellationException) throw err
-                            Log.w(LIVE_VOICE_TAG, "Transient sendAudioRealtime error", err)
-                            false
-                        }
-                        if (sendOk) {
-                            consecutiveSendErrors = 0
-                        } else {
-                            consecutiveSendErrors++
-                            if (consecutiveSendErrors >= 4 || connected.isClosed()) {
-                                break
-                            }
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(LIVE_VOICE_TAG, "Mic stream loop ended", e)
+                streamMicrophone(pipeline.mic, connected)
+                if (activeSession === connected && !connected.isClosed()) {
+                    Log.w(LIVE_VOICE_TAG, "Microphone stream stopped; restarting the session")
+                    runCatching { connected.close() }
                 }
             }
 
-            // 4. Silent-turn watchdog: if user spoke clearly and Gemini's server VAD stalled >3.2s with zero output,
+            // 3. Silent-turn watchdog: if user spoke clearly and Gemini's server VAD stalled >5s with zero output,
             //    nudge once with the transcribed utterance so the user NEVER gets dead silence!
             val watchdogJob = launch(Dispatchers.IO) {
                 while (isActive && activeSession === connected && !connected.isClosed()) {
                     delay(400L)
                     if (!modelRespondedThisTurn.get() &&
                         !watchdogNudgedTurn.get() &&
-                        !pipeline.isModelSpeaking.get() &&
-                        !pipeline.isHandlingToolCall.get() &&
+                        pipeline.player?.isIdle != false &&
+                        !pipeline.mic.holdForToolCall &&
                         pendingPostTurnAction.get() == LivePostTurnAction.NONE
                     ) {
                         val elapsed = System.currentTimeMillis() - lastUserTranscriptMs.get()
-                        if (elapsed >= 3_200L) {
+                        if (elapsed >= 5_000L) {
                             val utterance = synchronized(turnLock) { pendingUserTranscript.toString().trim() }
                             if (utterance.length >= 2) {
                                 watchdogNudgedTurn.set(true)
@@ -1374,7 +1141,7 @@ fun rememberIfxLiveAssistantController(
                 }
             }
 
-            // 5. Carry over an unanswered utterance after reconnect, OR greet ONLY on brand-new empty chat
+            // 4. Carry over an unanswered utterance after reconnect, OR greet ONLY on brand-new empty chat
             val kickoffJob = when {
                 !carryOverPrompt.isNullOrBlank() -> launch(Dispatchers.IO) {
                     delay(180L)
@@ -1386,7 +1153,8 @@ fun rememberIfxLiveAssistantController(
                 }
                 reconnectAttempt == 0 && latestShouldGreet -> launch(Dispatchers.IO) {
                     delay(250L)
-                    if (!connected.isClosed()) {
+                    // Whoever already started talking wants an answer, not a greeting over their words.
+                    if (!connected.isClosed() && !pipeline.mic.heardVoice) {
                         runCatching {
                             connected.send("Greet the user in one very short, friendly sentence in $langName and ask how you can help.")
                         }.onFailure { err ->
@@ -1397,7 +1165,7 @@ fun rememberIfxLiveAssistantController(
                 else -> null
             }
 
-            sessionJobs = listOfNotNull(receiveJob, playbackJob, micJob, watchdogJob, kickoffJob)
+            sessionJobs = listOfNotNull(receiveJob, micJob, watchdogJob, kickoffJob)
         }
 
         sessionJobs = listOf(mainJob)
@@ -1509,6 +1277,19 @@ fun rememberIfxLivePromptDictation(
         isConnecting = true
         statusHint = vStrings.connecting
 
+        val pipeline = LiveAudioPipeline(
+            mic = LiveMicCapture(onLevel = { level -> scope.launch(Dispatchers.Main) { micLevel = level } }),
+            player = null,
+            focus = LiveAudioFocus(context)
+        )
+        activePipeline = pipeline
+        pipeline.focus.acquire()
+        if (!pipeline.mic.start()) {
+            terminateSession()
+            statusHint = vStrings.micUnavailable
+            return
+        }
+
         val mainJob = scope.launch {
             val langName = latestLanguage.liveLanguageName()
             val langTag = latestLanguage.toSpeechLocaleTag()
@@ -1520,53 +1301,24 @@ fun rememberIfxLivePromptDictation(
                 )
             }
 
-            var connected: LiveSession? = null
-            for (modelName in GEMINI_LIVE_AUDIO_MODELS) {
-                val attempt = runCatching {
-                    withTimeout(10_000L) {
-                        val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                            modelName = modelName,
-                            generationConfig = liveGenerationConfig {
-                                responseModality = ResponseModality.AUDIO
-                                inputAudioTranscription = AudioTranscriptionConfig()
-                            },
-                            systemInstruction = systemPrompt
-                        )
-                        val session = liveModel.connect()
-                        delay(400L)
-                        if (session.isClosed()) {
-                            runCatching { session.close() }
-                            error("Server closed Creator LiveSession for $modelName")
-                        }
-                        session
-                    }
-                }
-                if (attempt.isSuccess) {
-                    connected = attempt.getOrNull()
-                    break
-                } else {
-                    Log.w(LIVE_VOICE_TAG, "Creator live connect failed on $modelName", attempt.exceptionOrNull())
-                }
+            val connected = connectLiveSession { modelName ->
+                Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                    modelName = modelName,
+                    generationConfig = liveGenerationConfig {
+                        responseModality = ResponseModality.AUDIO
+                        inputAudioTranscription = AudioTranscriptionConfig()
+                        realtimeInputConfig = liveSpeechDetection()
+                    },
+                    systemInstruction = systemPrompt
+                )
             }
-
             if (connected == null) {
-                isConnecting = false
-                isListening = false
+                terminateSession()
                 statusHint = vStrings.connectFailed
                 return@launch
             }
 
-            val pipeline = buildLiveAudioPipeline(enablePlayback = false)
-            if (pipeline == null) {
-                runCatching { connected.close() }
-                isConnecting = false
-                isListening = false
-                statusHint = vStrings.micUnavailable
-                return@launch
-            }
-
             activeSession = connected
-            activePipeline = pipeline
             isConnecting = false
             isListening = true
             statusHint = null
@@ -1585,61 +1337,25 @@ fun rememberIfxLivePromptDictation(
                                     latestOnChunk(userText)
                                 }
                             }
-                        } else if (message is LiveServerGoAway) {
-                            withContext(Dispatchers.Main) {
-                                statusHint = "Live mic ended — tap to speak again"
-                                terminateSession()
-                            }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(LIVE_VOICE_TAG, "Creator dictation receive ended", e)
+                }
+                // Never keep showing "Listening" after the server hung up.
+                withContext(Dispatchers.Main) {
+                    if (activeSession === connected) {
+                        terminateSession()
+                        statusHint = vStrings.sessionEnded
+                    }
                 }
             }
 
             val micJob = launch(Dispatchers.IO) {
-                val chunkBytes = ByteArray(3200)
-                val silenceFrame = ByteArray(3200)
-                var lastUiLevel = 0f
-                var lastUiUpdateMs = 0L
-                var ambientFloorRms = 110f
-                var lastSpeechMs = 0L
-                try {
-                    pipeline.recorder.startRecording()
-                    while (isActive && activeSession === connected && !connected.isClosed()) {
-                        val read = pipeline.recorder.read(chunkBytes, 0, chunkBytes.size)
-                        if (read > 0) {
-                            val stats = measurePcm16(chunkBytes, read)
-                            val now = System.currentTimeMillis()
-                            val speechThreshold = (ambientFloorRms * 2.15f).toInt().coerceIn(220, 900)
-                            val isVoice = stats.rms >= speechThreshold
-                            if (isVoice) {
-                                lastSpeechMs = now
-                            } else {
-                                ambientFloorRms = (ambientFloorRms * 0.92f) + (stats.rms * 0.08f)
-                            }
-                            val withinHangTime = (now - lastSpeechMs) <= 550L
-                            val normalized = if (isVoice) (stats.rms / 4000f).coerceIn(0.12f, 1f) else 0f
-                            if (now - lastUiUpdateMs >= 180L && abs(normalized - lastUiLevel) >= 0.07f) {
-                                lastUiLevel = normalized
-                                lastUiUpdateMs = now
-                                withContext(Dispatchers.Main) {
-                                    micLevel = normalized
-                                }
-                            }
-                            val payload = if (isVoice || withinHangTime) {
-                                if (read == chunkBytes.size) chunkBytes.copyOf() else chunkBytes.copyOf(read)
-                            } else {
-                                if (read == silenceFrame.size) silenceFrame else ByteArray(read)
-                            }
-                            runCatching {
-                                connected.sendAudioRealtime(InlineData(payload, "audio/pcm;rate=16000"))
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(LIVE_VOICE_TAG, "Creator mic stream ended", e)
-                }
+                streamMicrophone(pipeline.mic, connected)
+                if (activeSession === connected) runCatching { connected.close() }
             }
 
             sessionJobs = listOf(receiveJob, micJob)
@@ -1904,71 +1620,42 @@ suspend fun playIfxVoicePreview(
     }
 
     var session: LiveSession? = null
-    var player: AudioTrack? = null
+    var player: LiveAudioPlayer? = null
     try {
-        for (modelName in GEMINI_LIVE_AUDIO_MODELS) {
-            val attempt = runCatching {
-                withTimeout(8_000L) {
-                    val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                        modelName = modelName,
-                        generationConfig = liveGenerationConfig {
-                            responseModality = ResponseModality.AUDIO
-                            temperature = 0.2f
-                            speechConfig = SpeechConfig(voice = Voice(voicePreset.geminiVoiceName))
-                        },
-                        systemInstruction = content {
-                            text("Read the user's exact sentence aloud warmly and naturally in $langName. Say nothing else.")
-                        }
-                    )
-                    val s = liveModel.connect()
-                    delay(300L)
-                    if (s.isClosed()) {
-                        runCatching { s.close() }
-                        error("Preview session closed immediately for $modelName")
-                    }
-                    s
+        val active = connectLiveSession { modelName ->
+            Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                modelName = modelName,
+                generationConfig = liveGenerationConfig {
+                    responseModality = ResponseModality.AUDIO
+                    temperature = 0.2f
+                    speechConfig = SpeechConfig(voice = Voice(voicePreset.geminiVoiceName))
+                },
+                systemInstruction = content {
+                    text("Read the user's exact sentence aloud warmly and naturally in $langName. Say nothing else.")
                 }
-            }
-            if (attempt.isSuccess) {
-                session = attempt.getOrNull()
-                break
-            }
-        }
+            )
+        } ?: return@withContext
+        session = active
+        val output = LiveAudioPlayer.create() ?: return@withContext
+        player = output
 
-        val active = session ?: return@withContext
-        val track = createLiveAudioTrack() ?: return@withContext
-        player = track
-        track.play()
-
-        var playedFirst = false
         val collectJob = launch {
             active.receive().collect { msg ->
                 if (msg is LiveServerContent) {
-                    val parts = msg.content?.parts?.filterIsInstance<InlineDataPart>().orEmpty()
-                    for (part in parts) {
-                        if (part.inlineData.isNotEmpty()) {
-                            val bytes = if (!playedFirst) {
-                                playedFirst = true
-                                applySoftFadeIn(part.inlineData)
-                            } else {
-                                part.inlineData
-                            }
-                            track.write(bytes, 0, bytes.size, AudioTrack.WRITE_BLOCKING)
-                        }
-                    }
-                    if (msg.turnComplete) {
+                    msg.content?.parts?.filterIsInstance<InlineDataPart>()?.forEach { output.enqueue(it.inlineData) }
+                    if (msg.generationComplete || msg.turnComplete) {
+                        output.endTurn()
                         active.stopReceiving()
                     }
                 }
             }
         }
-
         try {
             active.send("Say aloud: $sampleLine")
-            withTimeout(9_000L) {
-                collectJob.join()
+            withTimeoutOrNull(12_000L) { collectJob.join() }
+            withTimeoutOrNull(12_000L) {
+                while (!output.isIdle) delay(30L)
             }
-            delay(220L)
         } finally {
             collectJob.cancel()
         }
@@ -1977,14 +1664,8 @@ suspend fun playIfxVoicePreview(
     } catch (e: Exception) {
         Log.d(LIVE_VOICE_TAG, "Voice preview ended: ${e.message}")
     } finally {
-        runCatching { player?.pause() }
-        runCatching { player?.flush() }
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        withContext(NonCancellable) {
-            runCatching { session?.stopReceiving() }
-            runCatching { session?.close() }
-        }
+        player?.release()
+        closeQuietly(session)
     }
 }
 

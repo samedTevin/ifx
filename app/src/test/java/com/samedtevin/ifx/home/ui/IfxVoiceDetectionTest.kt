@@ -61,7 +61,9 @@ class IfxVoiceDetectionTest {
         private val delayMs: Int = 0,
         private val echoVolume: Float = 0f,
         /** Like a phone whose own echo cancellation fails now and then, for 400 ms every 3 seconds. */
-        private val echoComesInBursts: Boolean = false
+        private val echoComesInBursts: Boolean = false,
+        /** What a phone's echo cancellation leaves can sound like something else altogether. */
+        private val echoIsDistorted: Boolean = false
     ) {
         private val rate = INPUT_SAMPLE_RATE
         private val noise = FloatArray((seconds * rate).toInt())
@@ -92,20 +94,40 @@ class IfxVoiceDetectionTest {
             }
         }
 
-        fun listen(): Heard {
+        /** @param onPhone if the assistant is paused to listen, and really stops for the user. */
+        fun listen(onPhone: Boolean = false, learned: LearnedEcho = LearnedEcho()): Heard {
             val played = PlayedAudio()
             var nowMs = 0
             var loudness = 1f
+            var isPaused = false
+            var pausedMs = 0
             val hushedAtMs = ArrayList<Int>()
             var stoppedAtMs: Int? = null
+            val stopped = BooleanArray(replies.size)
             val gate = LiveMicGate(
                 played,
+                pausesToListen = onPhone,
+                learned = learned,
                 onHush = { on ->
-                    loudness = if (on) LiveAudioPlayer.HUSHED_VOLUME else 1f
-                    played.setVolume(START + nowMs, loudness)
                     if (on) hushedAtMs += nowMs
+                    if (onPhone) {
+                        isPaused = on
+                        if (on) played.pause(START + nowMs) else played.resume(START + nowMs)
+                    } else {
+                        loudness = if (on) LiveAudioPlayer.HUSHED_VOLUME else 1f
+                        played.setVolume(START + nowMs, loudness)
+                    }
                 },
-                onInterrupt = { stoppedAtMs = stoppedAtMs ?: nowMs }
+                onInterrupt = {
+                    val now = nowMs - pausedMs
+                    val playing = replies.indices.filter { !stopped[it] && now in replies[it].atMs..replies[it].atMs + replies[it].voice.size / 24 }
+                    if (playing.isNotEmpty()) stoppedAtMs = stoppedAtMs ?: nowMs
+                    if (onPhone && playing.isNotEmpty()) {
+                        playing.forEach { stopped[it] = true }
+                        played.cutAt(START + nowMs)
+                        isPaused = false
+                    }
+                }
             )
             val speaker = FloatArray(noise.size)
             val echo = FloatArray(noise.size)
@@ -115,23 +137,25 @@ class IfxVoiceDetectionTest {
             val order = ArrayList<Int>()
             val writtenMs = IntArray(replies.size)
             for (f in 0 until frames) {
-                for (reply in replies) {
-                    for (i in f * size until (f + 1) * size) {
-                        val from = (i - reply.atMs * rate / 1000) * 3 / 2
+                if (isPaused) pausedMs += MIC_FRAME_MS
+                replies.forEachIndexed { r, reply ->
+                    if (!isPaused && !stopped[r]) for (i in f * size until (f + 1) * size) {
+                        val from = (i - (reply.atMs + pausedMs) * rate / 1000) * 3 / 2
                         if (from in reply.voice.indices) speaker[i] += reply.voice[from] * reply.volume * loudness
                     }
                 }
                 // Loudspeaker to microphone: directly, and as reverberation off the walls.
                 for (i in f * size until (f + 1) * size) {
                     for ((ms, strength) in WALLS) echo[i] += speaker.getOrElse(i - (delayMs + ms) * rate / 1000) { 0f } * strength
+                    if (echoIsDistorted) echo[i] *= DISTORTION[i / (rate / 100) % DISTORTION.size]
                     if (echoComesInBursts && i / (rate * 2 / 5) % 7 == 6) echo[i] *= 5f
                 }
                 nowMs = (f + 1) * MIC_FRAME_MS
                 replies.forEachIndexed { r, reply ->
-                    val at = reply.atMs
+                    val at = reply.atMs + pausedMs
                     val voice = reply.voice
                     // Like LiveAudioPlayer: written in slices, up to 300 ms before they are heard.
-                    while (at <= nowMs && at + writtenMs[r] < nowMs + 300 && (writtenMs[r] + 20) * 24 <= voice.size) {
+                    while (!isPaused && !stopped[r] && at <= nowMs && at + writtenMs[r] < nowMs + 300 && (writtenMs[r] + 20) * 24 <= voice.size) {
                         val slice = pcm(voice, writtenMs[r] * 24, 20 * 24)
                         played.write(slice, 0, slice.size, if (writtenMs[r] == 0) START + at else null)
                         writtenMs[r] += 20
@@ -160,7 +184,7 @@ class IfxVoiceDetectionTest {
                 otherSentMs = order.count { it !in echoed && it !in spoken } * MIC_FRAME_MS,
                 order = order,
                 hushedAtMs = hushedAtMs,
-                staysHushed = loudness != 1f,
+                staysHushed = loudness != 1f || isPaused,
                 stoppedAtMs = stoppedAtMs
             )
         }
@@ -294,6 +318,57 @@ class IfxVoiceDetectionTest {
     }
 
     @Test
+    fun `a phone that lets the assistant through in bursts never stops it`() {
+        for (volume in listOf(0.02f, 0.05f, 0.1f, 0.2f)) for (seed in 52..54) {
+            val heard = Room(40.0, delayMs = 120, echoVolume = volume, echoComesInBursts = true)
+                .assistantSpeaks(at = 0.5, seconds = 18.0, seed = seed)
+                .assistantSpeaks(at = 21.0, seconds = 17.0, seed = seed + 10)
+                .listen(onPhone = true)
+            assertEquals("volume $volume, reply $seed", null, heard.stoppedAtMs)
+            assertEquals("sent at volume $volume, reply $seed", 0, heard.order.size)
+            assertTrue("paused ${heard.hushedAtMs.size} times at volume $volume, reply $seed", heard.hushedAtMs.size <= 3)
+            assertFalse(heard.staysHushed)
+        }
+    }
+
+    @Test
+    fun `the user can interrupt on a phone`() {
+        for (volume in listOf(0.002f, 0.05f, 0.1f)) for (seed in 55..57) {
+            val heard = Room(18.0, delayMs = 120, echoVolume = volume, echoComesInBursts = true)
+                .assistantSpeaks(at = 0.5, seconds = 14.0, seed = 54)
+                .userSpeaks(at = 8.0, seconds = 2.5, rms = 1_200, seed = seed)
+                .listen(onPhone = true)
+            assertTrue("volume $volume, user $seed: stopped at ${heard.stoppedAtMs}", heard.stoppedAtMs ?: 0 in 8_000..9_500)
+            // It takes some syllables to tell them apart, the first of which can be lost.
+            assertTrue("volume $volume, user $seed: only ${heard.userSent} was sent", heard.userSent >= 0.85f)
+            assertFalse(heard.staysHushed)
+            assertInOrder(heard)
+        }
+    }
+
+    @Test
+    fun `whoever is still talking when a reply begins gets to finish`() {
+        val heard = Room(14.0, delayMs = 120, echoVolume = 0.05f)
+            .assistantSpeaks(at = 0.5, seconds = 6.0, seed = 58)
+            .userSpeaks(at = 7.4, seconds = 2.5, rms = 1_000, seed = 59)
+            .assistantSpeaks(at = 8.2, seconds = 4.0, seed = 61)
+            .listen(onPhone = true)
+        assertTrue("stopped at ${heard.stoppedAtMs}", heard.stoppedAtMs ?: 0 in 8_200..9_500)
+        assertTrue("only ${heard.userSent} was sent", heard.userSent >= 0.9f)
+    }
+
+    @Test
+    fun `a phone waits longer for the echo after it was mistaken for the user`() {
+        val learned = LearnedEcho()
+        val gate = LiveMicGate(pausesToListen = true, learned = learned)
+        val before = learned.tailMs
+        gate.onFalseAlarm()
+        assertTrue(learned.tailMs > before)
+        repeat(10) { gate.onFalseAlarm() }
+        assertTrue("the user would not get a word in", learned.tailMs <= 800)
+    }
+
+    @Test
     fun `turning up the volume is not an interruption`() {
         val heard = Room(18.0, delayMs = 120, echoVolume = 0.15f)
             .assistantSpeaks(at = 1.0, seconds = 4.0, seed = 50)
@@ -330,6 +405,27 @@ class IfxVoiceDetectionTest {
     }
 
     @Test
+    fun `audio that waits for the end of a pause is heard after it`() {
+        val played = PlayedAudio()
+        val loud = ByteArray(OUTPUT_SAMPLE_RATE * 2) { 40 }
+        played.write(loud, 0, loud.size, START)
+        played.pause(START + 400)
+        played.write(loud, 0, loud.size / 5, null)
+        assertEquals(0f, played.level(START + 416, START + 3_000))
+        played.resume(START + 900)
+        assertTrue(played.level(START + 300, START + 400) > 1_000)
+        assertEquals(0f, played.level(START + 416, START + 884))
+        assertTrue("600 ms were left, and 200 ms were added", played.averageLevel(START + 900, START + 1_700) > 5_000)
+        assertEquals(0f, played.level(START + 1_716, START + 3_000))
+
+        played.pause(START + 1_000)
+        played.cutAt(START + 1_100)
+        played.write(loud, 0, loud.size, START + 2_000)
+        assertEquals("the rest is gone", 0f, played.level(START + 1_016, START + 1_984))
+        assertTrue("the next reply is not", played.level(START + 2_000, START + 2_100) > 1_000)
+    }
+
+    @Test
     fun `frames read late in a burst keep the time they were recorded`() {
         val clock = MicClock()
         val prompt = (1..10).map { clock.startOf(MIC_FRAME_MS, START + it * 40L) }
@@ -339,6 +435,8 @@ class IfxVoiceDetectionTest {
     }
 
     private companion object {
+        /** Every 10 ms another polarity and strength: nothing is left that could be compared. */
+        val DISTORTION = Random(5).let { random -> FloatArray(997) { random.nextFloat() * if (random.nextBoolean()) 1 else -1 } }
         const val START = 1_000_000L
 
         /** Delay in ms and strength of each way the sound takes. */

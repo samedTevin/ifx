@@ -2,10 +2,12 @@ package com.samedtevin.ifx
 
 import com.samedtevin.ifx.ai.IfxAssistantAction
 import com.samedtevin.ifx.ai.IfxAssistantEngine
+import com.samedtevin.ifx.ai.assistantRepliesFor
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.home.ui.HomeNavTab
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import com.samedtevin.ifx.home.ui.assistantUiStringsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -195,5 +197,49 @@ class IfxAssistantGuardrailTest {
         )
         assertNotNull(newChat)
         assertEquals(IfxAssistantAction.StartNewChat, newChat!!.action)
+    }
+
+    @Test
+    fun screenTextsAndOfflineReplies_areTranslatedIntoEveryLanguage() {
+        fun texts(o: Any) = o.javaClass.declaredFields.filter { it.type == String::class.java }
+            .associate { field -> field.isAccessible = true; field.name to field.get(o) as String }
+
+        // Words that really are the same in both languages, and the word after the name, which few languages have.
+        val sameWord = setOf("FRENCH conversationsTitle", "FRENCH messagesWord")
+        val englishScreen = texts(assistantUiStringsFor(AppLanguage.ENGLISH))
+        val englishReplies = texts(assistantRepliesFor(AppLanguage.ENGLISH))
+        assertTrue(englishScreen.size > 40 && englishReplies.size > 15)
+        for (language in AppLanguage.entries - AppLanguage.ENGLISH) {
+            val translated = texts(assistantUiStringsFor(language)) to texts(assistantRepliesFor(language))
+            val untranslated = translated.first.filter { (name, text) -> name != "askAfterPill" && text == englishScreen[name] }.keys +
+                translated.second.filter { (name, text) -> text == englishReplies[name] }.keys
+            assertEquals("$language", emptyList<String>(), untranslated.filter { "$language $it" !in sameWord })
+            assertTrue("$language", "Samed" in assistantUiStringsFor(language).greeting("Samed"))
+            assertTrue("$language", "2" in assistantUiStringsFor(language).buildingStepStatus(2))
+        }
+    }
+
+    @Test
+    fun buttonsOfTheAssistantScreen_workOfflineInEveryLanguage() {
+        for (language in AppLanguage.entries) {
+            val ui = assistantUiStringsFor(language)
+            fun actionOf(prompt: String): IfxAssistantAction? {
+                assertNull("$language: $prompt", IfxAssistantEngine.checkGuardrail(prompt, language))
+                return IfxAssistantEngine.tryLocalDirectAction(prompt, sampleSparks, emptyList(), language)?.action
+            }
+            fun page(prompt: String) = (actionOf(prompt) as? IfxAssistantAction.OpenPage)?.let { it.tab to it.openRunHistory }
+            fun theme(prompt: String) = (actionOf(prompt) as? IfxAssistantAction.SwitchTheme)?.mode
+
+            assertEquals("$language", HomeNavTab.BUILDER to false, page(ui.tileBuilderPrompt))
+            assertEquals("$language", HomeNavTab.NOTEBOOK to false, page(ui.tileNotebookPrompt))
+            assertEquals("$language", HomeNavTab.PROFILE to true, page(ui.tileHistoryPrompt))
+            assertEquals("$language", HomeNavTab.PROFILE to true, page(ui.tryPrompt1))
+            assertEquals("$language", AppThemeMode.DARK, theme(ui.tryPromptDark))
+            assertEquals("$language", AppThemeMode.LIGHT, theme(ui.tryPromptLight))
+        }
+        for (prompt in listOf("Schalte den Dunkelmodus aus", "Desactiva el modo oscuro", "Désactive le mode sombre", "Disattiva la modalità scura", "Desative o modo escuro", "Выключи тёмную тему", "ダークモードをオフにして")) {
+            val action = IfxAssistantEngine.tryLocalDirectAction(prompt, sampleSparks, emptyList(), AppLanguage.GERMAN)?.action
+            assertEquals(prompt, AppThemeMode.LIGHT, (action as IfxAssistantAction.SwitchTheme).mode)
+        }
     }
 }

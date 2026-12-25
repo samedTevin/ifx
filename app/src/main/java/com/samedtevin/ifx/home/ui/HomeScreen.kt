@@ -705,6 +705,8 @@ fun HomeScreen(
     var showSparkBuilderSheet by rememberSaveable { mutableStateOf(false) }
     var showAiCreatorSheet by rememberSaveable { mutableStateOf(false) }
     var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
+    // The voice assistant welcomes the user in the first conversation after the app was opened.
+    var isVoiceWelcomeDue by rememberSaveable { mutableStateOf(true) }
     var showConnectedAppsScreen by rememberSaveable { mutableStateOf(false) }
     var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
     var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
@@ -1152,6 +1154,8 @@ fun HomeScreen(
             sparks = sparks,
             runHistory = persistedRunHistory,
             isGuest = isGuest,
+            isVoiceWelcomeDue = isVoiceWelcomeDue,
+            onVoiceWelcomed = { isVoiceWelcomeDue = false },
             onGuestLimitReached = {
                 showAssistantScreen = false
                 guestUpgradeFeature = GuestLockedFeature.AI_ASSISTANT_LIMIT

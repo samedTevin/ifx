@@ -1,5 +1,7 @@
 package com.samedtevin.ifx.home.ui
 
+import java.io.ByteArrayOutputStream
+
 /**
  * Runs something once the assistant has finished talking: what ends the conversation or leaves its
  * screen would otherwise cut the assistant off in the middle of announcing it.
@@ -89,10 +91,12 @@ internal class StoppedReply {
     @Synchronized
     fun onNewReply() {
         isWaiting = false
+        // This is the answer to those words: they do not explain why it stops.
+        lastWordsMs = Long.MIN_VALUE / 2
     }
 
     /**
-     * @param isServerReplying more of the stopped reply is still arriving, see [MissedWords].
+     * @param isServerReplying more of the stopped reply is still arriving.
      * @return true once, if the reply should go on now.
      */
     @Synchronized
@@ -108,55 +112,18 @@ internal class StoppedReply {
     private companion object {
         const val JUST_NOW_MS = 1_500L
         const val WORDS_ARRIVE_WITHIN_MS = 2_200L
-        const val SERVER_ANSWERS_WITHIN_MS = 5_000L
-        const val SERVER_FINISHES_WITHIN_MS = 12_000L
-    }
-}
+        const val SERVER_ANSWERS_WITHIN_MS = 2_500L
 
-/**
- * Notices when Gemini did not react to something that was sent to it. It never hears short words
- * such as "stop" while it is still producing a reply, and now and then it misses others, too.
- */
-internal class MissedWords {
-    private var isWaiting = false
-    private var wasHearingVoice = false
-    private var wasServerReplying = false
-    private var lastVoiceMs = 0L
-
-    /** Anything that shows that the words have arrived. */
-    @Synchronized
-    fun onServerReaction() {
-        isWaiting = false
-    }
-
-    /** To be called regularly. @return true once, if the words should be sent again now. */
-    @Synchronized
-    fun shouldRepeat(nowMs: Long, isHearingVoice: Boolean, isServerReplying: Boolean): Boolean {
-        if (isHearingVoice) {
-            if (!wasHearingVoice) {
-                isWaiting = true
-                wasServerReplying = isServerReplying
-            }
-            wasHearingVoice = true
-            lastVoiceMs = nowMs
-            return false
-        }
-        wasHearingVoice = false
-        if (!isWaiting || isServerReplying) return false
-        if (!wasServerReplying && nowMs - lastVoiceMs < SERVER_REACTS_WITHIN_MS) return false
-        isWaiting = false
-        return true
-    }
-
-    private companion object {
-        const val SERVER_REACTS_WITHIN_MS = 3_000L
+        /** Not longer, as a long reply would stay silent for as long as it is being written. */
+        const val SERVER_FINISHES_WITHIN_MS = 2_000L
     }
 }
 
 /**
  * Notices replies that break off. Gemini Live now and then declares a reply finished in the middle
  * of a sentence (googleapis/js-genai#707, googleapis/python-genai#2117), stops sending without a
- * word, or writes more than it says. It goes on when it is asked to.
+ * word, or writes more than it says. It also throws the rest of a reply away as soon as it believes
+ * to hear the user, even if that was only a noise or its own echo. It goes on when it is asked to.
  */
 internal class BrokenReply {
     private val text = StringBuilder()
@@ -166,6 +133,19 @@ internal class BrokenReply {
     private var lastEventMs = 0L
     private var repairs = 0
 
+    /** Somebody seems to be talking: whether the reply goes on is not known yet. */
+    private var isStopped = false
+
+    /** Everything that belongs to the reply has been sent. */
+    private var isGenerated = false
+
+    /** The server threw the rest of the reply away. */
+    private var isCut = false
+
+    /** The server dropped the rest of the reply, and nothing explains that so far. */
+    val isRestMissing: Boolean
+        @Synchronized get() = !isOver && isCut
+
     /** Whether the reply has ended in a way that needs a second look: see [wordsToGoOnFrom]. */
     val isDoubtful: Boolean
         @Synchronized get() = !isOver && isTurnComplete
@@ -173,9 +153,12 @@ internal class BrokenReply {
     /** @param words as they came from the server: whether a sentence has ended is only visible there. */
     @Synchronized
     fun onReply(nowMs: Long, words: String?, soundMs: Long) {
-        if (isOver) {
+        if (isOver || isCut) {
             text.setLength(0)
             this.soundMs = 0L
+            isStopped = false
+            isGenerated = false
+            isCut = false
         }
         isOver = false
         // The end of an earlier turn can arrive after the first words of the next one.
@@ -192,9 +175,36 @@ internal class BrokenReply {
         repairs = 0
     }
 
+    /** The reply fell silent, because somebody seems to talk over it. */
+    @Synchronized
+    fun onStopped() {
+        isStopped = true
+    }
+
+    @Synchronized
+    fun onGenerated() {
+        isGenerated = true
+    }
+
+    /** The server heard somebody and stopped replying. */
+    @Synchronized
+    fun onCutByServer() {
+        isStopped = true
+        isCut = !isGenerated
+    }
+
+    /** Nobody said anything: what has arrived of the reply goes on. */
+    @Synchronized
+    fun onResumed(nowMs: Long) {
+        isStopped = false
+        if (isOver || !isCut) return
+        isTurnComplete = true
+        lastEventMs = nowMs
+    }
+
     @Synchronized
     fun onTurnComplete(nowMs: Long) {
-        if (isOver) return
+        if (isOver || isCut) return
         lastEventMs = nowMs
         isTurnComplete = true
         if (saidBeforeTheBreak() == null) onExplained()
@@ -203,7 +213,7 @@ internal class BrokenReply {
     /** To be called regularly. @return the last words that were said, once, if the rest is missing. */
     @Synchronized
     fun wordsToGoOnFrom(nowMs: Long, isPlayerIdle: Boolean): String? {
-        if (isOver) return null
+        if (isOver || isStopped) return null
         if (!isTurnComplete && !isPlayerIdle) return null
         if (nowMs - lastEventMs < if (isTurnComplete) SECOND_LOOK_MS else STALLED_AFTER_MS) return null
         isOver = true
@@ -215,16 +225,17 @@ internal class BrokenReply {
     /** @return null if the reply is complete. */
     private fun saidBeforeTheBreak(): String? {
         val written = text.trim().toString()
-        if (written.length < MIN_CHARS) return null
+        if (written.length < MIN_CHARS && !isCut) return null
         if (soundMs < written.length * FASTEST_MS_PER_CHAR) {
             val heard = (soundMs / USUAL_MS_PER_CHAR).toInt().coerceAtMost(written.length)
             return written.take(heard).substringBeforeLast(' ', "")
         }
-        return written.takeIf { it.trimEnd(*CLOSING).last() !in SENTENCE_ENDS }
+        return written.takeIf { isCut || it.trimEnd(*CLOSING).last() !in SENTENCE_ENDS || LIST_NUMBER.containsMatchIn(it) }
     }
 
     private companion object {
-        const val MAX_REPAIRS = 2
+        /** In a noisy place, a long reply can be cut several times. */
+        const val MAX_REPAIRS = 4
 
         /** Short answers like "You're welcome" are complete without a full stop, too. */
         const val MIN_CHARS = 16
@@ -234,7 +245,102 @@ internal class BrokenReply {
         /** Measured: 50 to 75 ms, far more in Japanese. */
         const val USUAL_MS_PER_CHAR = 60L
         const val FASTEST_MS_PER_CHAR = 30L
-        const val SENTENCE_ENDS = ".!?…。！？؟:"
+        const val SENTENCE_ENDS = ".!?…。！？؟"
+
+        /** "Here is how: 1." */
+        val LIST_NUMBER = Regex("""(^|\s)\d{1,2}\.$""")
         val CLOSING = charArrayOf('"', '\'', '”', '’', '»', '」', '』', ')', ']', '*', '`', '_', ' ')
     }
 }
+
+/**
+ * What the user says, from the moment they start talking until they are done. The transcript of
+ * Gemini Live often has wrong words or even the wrong language, so it only serves if the recording
+ * could not be written down properly.
+ */
+internal class SpokenTurns {
+    class Turn(val id: String) {
+        internal val sound = ByteArrayOutputStream()
+        internal val liveWords = StringBuilder()
+        internal var isOver = false
+        internal var isWrittenDown = false
+
+        /** What Gemini Live made of it is the best there is. */
+        var hasFailed = false
+            internal set
+    }
+
+    private var latest: Turn? = null
+
+    /** How often the user has said something. */
+    var count = 0
+        private set
+
+    @Synchronized
+    fun begin() {
+        count++
+        latest = Turn("live_u_${System.currentTimeMillis()}_$count")
+    }
+
+    @Synchronized
+    fun onSound(pcm: ByteArray) {
+        latest?.sound?.let { if (it.size() <= MAX_BYTES) it.write(pcm) }
+    }
+
+    /** @return what was said, once, or null if nobody was talking. */
+    @Synchronized
+    fun end(): Turn? = latest?.takeIf { !it.isOver }?.also { it.isOver = true }
+
+    /** The recording, or null if it is too long to be written down in one go. */
+    @Synchronized
+    fun recordingOf(turn: Turn): ByteArray? = turn.sound.takeIf { it.size() <= MAX_BYTES }?.toByteArray()
+
+    /** @return the turn they belong to, or null if its words are known already. */
+    @Synchronized
+    fun onLiveWords(words: String): Turn? {
+        val turn = latest?.takeIf { !it.isWrittenDown } ?: return null
+        turn.liveWords.append(words)
+        return turn
+    }
+
+    /** @param words null if they could not be found out. @return what to show. */
+    @Synchronized
+    fun onWrittenDown(turn: Turn, words: String?): String {
+        turn.isWrittenDown = words != null
+        turn.hasFailed = words == null
+        turn.sound.reset()
+        return words ?: turn.liveWords.toString().trim()
+    }
+
+    @Synchronized
+    fun isLatest(turn: Turn) = turn === latest
+
+    private companion object {
+        /** One minute. */
+        const val MAX_BYTES = 60 * 32_000
+    }
+}
+
+/** Nothing is deleted by voice before the user has said something after being asked about it. */
+internal class DeleteConfirmation {
+    private val askedAtTurn = HashMap<String, Int>()
+
+    /** @param turn how often the user has said something so far. @return whether it may be deleted now. */
+    @Synchronized
+    fun isConfirmed(id: String, turn: Int): Boolean {
+        val asked = askedAtTurn.remove(id)
+        if (asked != null && turn - asked in 1..ANSWERED_WITHIN_TURNS) return true
+        askedAtTurn[id] = turn
+        return false
+    }
+
+    private companion object {
+        /** A cough may come before the answer. */
+        const val ANSWERED_WITHIN_TURNS = 2
+    }
+}
+
+/** How transcripts spell the name of the app, which they do not know. "if x" can mean something else. */
+private val MISHEARD_NAME = Regex("""(?<![\p{L}\p{N}])(?:[Hh]?[AaEeIıİi][.-]?[Ff][.-]?[IıİiEe]?(?:[Kk][Ss]|[Xx])|[Ff][Xx])(?![\p{L}\p{N}])""")
+
+internal fun withOwnName(transcript: String): String = MISHEARD_NAME.replace(transcript, "ifx")

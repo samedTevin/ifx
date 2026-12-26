@@ -50,7 +50,9 @@ class IfxVoiceDetectionTest {
         /** When the assistant was hushed, and whether it still is at the end. */
         val hushedAtMs: List<Int>,
         val staysHushed: Boolean,
-        val stoppedAtMs: Int?
+        val stoppedAtMs: Int?,
+        /** How often the server was told that somebody has finished talking. */
+        val timesEnded: Int
     )
 
     private class Reply(val atMs: Int, val voice: FloatArray, val volume: Float)
@@ -94,8 +96,19 @@ class IfxVoiceDetectionTest {
             }
         }
 
-        /** @param onPhone if the assistant is paused to listen, and really stops for the user. */
-        fun listen(onPhone: Boolean = false, learned: LearnedEcho = LearnedEcho()): Heard {
+        /** Like a phone that is handled or lies in a pocket: loud, irregular and without any pitch. */
+        fun rustles(at: Double, seconds: Double) = apply {
+            for (i in (at * rate).toInt() until ((at + seconds) * rate).toInt()) {
+                val swell = (1 + sin(2 * PI * 3.1 * i / rate) * sin(2 * PI * 0.7 * i / rate)).toFloat()
+                noise[i] += random.nextInt(-7_000, 7_000) * swell
+            }
+        }
+
+        /**
+         * @param onPhone if the assistant is paused to listen, and really stops for the user.
+         * @param clockIsEarlyMs how much earlier than in reality the frames seem to be recorded.
+         */
+        fun listen(onPhone: Boolean = false, learned: LearnedEcho = LearnedEcho(), clockIsEarlyMs: Int = 0): Heard {
             val played = PlayedAudio()
             var nowMs = 0
             var loudness = 1f
@@ -135,6 +148,7 @@ class IfxVoiceDetectionTest {
             val frames = noise.size / size
             val index = IdentityHashMap<ByteArray, Int>()
             val order = ArrayList<Int>()
+            var timesEnded = 0
             val writtenMs = IntArray(replies.size)
             for (f in 0 until frames) {
                 if (isPaused) pausedMs += MIC_FRAME_MS
@@ -164,7 +178,7 @@ class IfxVoiceDetectionTest {
                 val mix = FloatArray(size) { noise[f * size + it] + user[f * size + it] + echo[f * size + it] }
                 val frame = pcm(mix, 0, size)
                 index[frame] = f
-                val sent = gate.process(frame, START + f * MIC_FRAME_MS)
+                val sent = gate.process(frame, START + f * MIC_FRAME_MS - clockIsEarlyMs).filter { audio -> (audio !== VOICE_ENDS).also { if (!it) timesEnded++ } }
                 sent.forEachIndexed { i, audio ->
                     // Frames without the echo that was subtracted are new arrays, and always the latest ones.
                     if (audio.any { it != 0.toByte() }) order += index[audio] ?: (f - (sent.size - 1 - i))
@@ -185,7 +199,8 @@ class IfxVoiceDetectionTest {
                 order = order,
                 hushedAtMs = hushedAtMs,
                 staysHushed = loudness != 1f || isPaused,
-                stoppedAtMs = stoppedAtMs
+                stoppedAtMs = stoppedAtMs,
+                timesEnded = timesEnded
             )
         }
 
@@ -332,6 +347,29 @@ class IfxVoiceDetectionTest {
     }
 
     @Test
+    fun `the assistant does not stop itself when its voice seems to come back too early`() {
+        for (seed in 60..65) {
+            val room = Room(20.0, delayMs = 120, echoVolume = 0.2f)
+            for (i in 0 until 5) room.assistantSpeaks(at = 0.5 + i * 4, seconds = 2.0, seed = seed + i * 10)
+            val heard = room.listen(onPhone = true, clockIsEarlyMs = 200)
+            assertEquals("replies $seed", null, heard.stoppedAtMs)
+            assertEquals("sent of replies $seed", 0, heard.order.size)
+        }
+    }
+
+    @Test
+    fun `a phone learns from replies that stop themselves`() {
+        val learned = LearnedEcho()
+        val gate = LiveMicGate(pausesToListen = true, learned = learned)
+        repeat(3) { gate.onStoppedAtOnce() }
+        val room = Room(20.0, delayMs = 120, echoVolume = 0.2f)
+        for (i in 0 until 5) room.assistantSpeaks(at = 0.5 + i * 4, seconds = 2.0, seed = 60 + i * 10)
+        assertEquals(null, room.listen(onPhone = true, learned = learned, clockIsEarlyMs = 350).stoppedAtMs)
+        repeat(10) { gate.onStoppedAtOnce() }
+        assertTrue("the user would not get a word in", learned.earlyMs <= 600)
+    }
+
+    @Test
     fun `the user can interrupt on a phone`() {
         for (volume in listOf(0.002f, 0.05f, 0.1f)) for (seed in 55..57) {
             val heard = Room(18.0, delayMs = 120, echoVolume = volume, echoComesInBursts = true)
@@ -355,6 +393,7 @@ class IfxVoiceDetectionTest {
             .listen(onPhone = true)
         assertTrue("stopped at ${heard.stoppedAtMs}", heard.stoppedAtMs ?: 0 in 8_200..9_500)
         assertTrue("only ${heard.userSent} was sent", heard.userSent >= 0.9f)
+        assertEquals("the server gets it in one piece", 1, heard.timesEnded)
     }
 
     @Test
@@ -389,6 +428,86 @@ class IfxVoiceDetectionTest {
         val after = gate.process(frames.last(), START + frames.size * MIC_FRAME_MS)
         assertEquals(frames.size, after.size)
         assertTrue(frames.zip(after).all { (said, sent) -> said === sent })
+    }
+
+    @Test
+    fun `the end of what was said is told once, right after it`() {
+        val gate = LiveMicGate()
+        val quiet = List(60) { ByteArray(MIC_FRAME_BYTES).also { out -> for (i in 0 until MIC_FRAME_BYTES / 2) putPcm16(out, i, i % 7 - 3) } }
+        val voice = speech(1.2, INPUT_SAMPLE_RATE, seed = 60).toList().chunked(MIC_FRAME_BYTES / 2).map { part ->
+            ByteArray(MIC_FRAME_BYTES).also { out -> part.forEachIndexed { i, v -> putPcm16(out, i, v.toInt()) } }
+        }
+        val sent = (quiet + voice + quiet).flatMapIndexed { i, f -> gate.process(f, START + i * MIC_FRAME_MS) }
+        val end = sent.indexOfFirst { it === VOICE_ENDS }
+        assertEquals(1, sent.count { it === VOICE_ENDS })
+        val lastWord = sent.indexOfLast { said -> voice.any { it === said } }
+        // Not at the first pause for breath, but soon enough for a quick answer.
+        assertTrue("told ${(end - lastWord) * MIC_FRAME_MS} ms after it", (end - lastWord) * MIC_FRAME_MS in 600..1_100)
+        assertTrue(sent.drop(end + 1).all { it === gate.silence })
+    }
+
+    @Test
+    fun `an echo that is far quieter than the user does not even pause the assistant`() {
+        fun room() = Room(26.0, delayMs = 120, echoVolume = 0.05f, echoComesInBursts = true, echoIsDistorted = true)
+            .userSpeaks(at = 1.0, seconds = 3.0, rms = 5_000, seed = 70)
+            .assistantSpeaks(at = 6.0, seconds = 18.0, seed = 71)
+        val heard = room().listen(onPhone = true)
+        assertEquals(emptyList<Int>(), heard.hushedAtMs)
+        val interrupted = room().userSpeaks(at = 14.0, seconds = 2.5, rms = 4_000, seed = 72).listen(onPhone = true)
+        // The worst moment: right after some echo came through, which has to be told apart first.
+        assertTrue("stopped at ${interrupted.stoppedAtMs}", interrupted.stoppedAtMs ?: 0 in 14_000..15_800)
+    }
+
+    @Test
+    fun `right after the assistant only somebody as loud as the user is heard`() {
+        fun room() = Room(16.0, delayMs = 120, echoVolume = 0.02f)
+            .userSpeaks(at = 1.0, seconds = 3.0, rms = 5_000, seed = 70)
+            .assistantSpeaks(at = 6.0, seconds = 3.0, seed = 71)
+        assertEquals("a faint sound", 1, room().userSpeaks(at = 9.9, seconds = 0.4, rms = 150, seed = 73).listen(onPhone = true).timesEnded)
+        val answer = room().userSpeaks(at = 9.9, seconds = 0.4, rms = 2_500, seed = 73).listen(onPhone = true)
+        assertEquals("a short answer", 2, answer.timesEnded)
+        assertTrue("only ${answer.userSent} was sent", answer.userSent >= 0.95f)
+    }
+
+    @Test
+    fun `a single word mostly stops the assistant, at the latest when it is repeated`() {
+        val stoppedAtMs = (80..91).map { seed ->
+            Room(20.0, delayMs = 120, echoVolume = 0.03f)
+                .userSpeaks(at = 1.0, seconds = 2.0, rms = 4_000, seed = 70)
+                .assistantSpeaks(at = 5.0, seconds = 13.0, seed = 71)
+                .userSpeaks(at = 12.0, seconds = 0.25, rms = 4_000, seed = seed)
+                .userSpeaks(at = 14.0, seconds = 0.25, rms = 4_000, seed = seed)
+                .listen(onPhone = true).stoppedAtMs
+        }
+        // The others happen to sound like what is being played.
+        assertTrue("stopped at $stoppedAtMs", stoppedAtMs.count { it != null && it in 12_000..15_200 } >= 10)
+    }
+
+    @Test
+    fun `who has moved away from the phone is heard again after a moment`() {
+        val heard = Room(20.0).userSpeaks(at = 1.0, seconds = 3.0, rms = 8_000, seed = 70)
+            .userSpeaks(at = 8.0, seconds = 5.0, rms = 80, seed = 74).listen(onPhone = true)
+        assertTrue("sent ${heard.order.count { it * MIC_FRAME_MS >= 8_000 }} frames", heard.order.count { it * MIC_FRAME_MS in 8_000..13_000 } > 75)
+    }
+
+    @Test
+    fun `a sound too short for a word is not worth an answer`() {
+        val heard = Room(6.0).userSpeaks(at = 2.0, seconds = 0.09, rms = 2_000, seed = 75).listen(onPhone = true)
+        assertEquals(0, heard.timesEnded)
+        assertEquals(emptyList<Int>(), heard.order)
+    }
+
+    @Test
+    fun `rustling and tapping are not worth an answer, words right after them are`() {
+        val noise = Room(12.0).userSpeaks(at = 1.0, seconds = 1.5, rms = 4_000, seed = 76).rustles(at = 5.0, seconds = 4.0).listen(onPhone = true)
+        assertEquals("only the words", 1, noise.timesEnded)
+        assertEquals("the rustling was sent", 0, noise.order.count { it * MIC_FRAME_MS in 5_000..9_500 })
+
+        val words = Room(12.0).rustles(at = 2.0, seconds = 3.0).userSpeaks(at = 5.1, seconds = 1.5, rms = 4_000, seed = 77).listen(onPhone = true)
+        assertEquals(1, words.timesEnded)
+        assertTrue("only ${words.userSent} was sent", words.userSent >= 0.95f)
+        assertTrue("sent from ${words.order.first()} on", words.order.first() * MIC_FRAME_MS >= 3_800)
+        assertInOrder(words)
     }
 
     @Test
@@ -432,6 +551,18 @@ class IfxVoiceDetectionTest {
         // The thread stalls for 400 ms, then reads the ten waiting frames at once.
         val burst = (11..20).map { clock.startOf(MIC_FRAME_MS, START + 800L) }
         (prompt + burst).forEachIndexed { i, start -> assertEquals((START + i * 40).toDouble(), start.toDouble(), 12.0) }
+    }
+
+    @Test
+    fun `the time is right again soon after the recorder dropped samples`() {
+        val clock = MicClock()
+        for (i in 1..100) clock.startOf(MIC_FRAME_MS, START + i * 40L)
+        val afterwards = (101..200).map { clock.startOf(MIC_FRAME_MS, START + it * 40L + 150) }
+        val late = afterwards.drop(2_100 / MIC_FRAME_MS)
+        late.forEachIndexed { i, start ->
+            val recordedAt = START + (100 + 2_100 / MIC_FRAME_MS + i) * 40L + 150
+            assertEquals(recordedAt.toDouble(), start.toDouble(), 5.0)
+        }
     }
 
     private companion object {

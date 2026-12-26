@@ -313,7 +313,7 @@ fun SparkBuilderEditor(
 
     fun deleteFocusedSelection() {
         if (spark.isOfficial) {
-            Toast.makeText(context, "Official ifx Sparks only allow editing inputs", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, IfxText.ONLY_INPUTS_EDITABLE.of(appLanguage), Toast.LENGTH_SHORT).show()
             return
         }
         val edgeId = focusedEdgeId
@@ -321,20 +321,20 @@ fun SparkBuilderEditor(
             edges = edges.filterNot { it.id == edgeId }
             focusedEdgeId = null
             hasUnsavedChanges = true
-            Toast.makeText(context, "Edge removed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, IfxText.EDGE_REMOVED.of(appLanguage), Toast.LENGTH_SHORT).show()
             return
         }
         val nodeId = focusedNodeId
         if (nodeId != null) {
             if (nodes.size <= 1) {
-                Toast.makeText(context, "Keep at least 1 step in the workflow", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, IfxText.KEEP_ONE_STEP.of(appLanguage), Toast.LENGTH_SHORT).show()
                 return
             }
             edges = edges.filterNot { it.fromId == nodeId || it.toId == nodeId }
             commitNodes(nodes.filterNot { it.id == nodeId })
             focusedNodeId = null
             if (editingNodeId == nodeId) editingNodeId = null
-            Toast.makeText(context, "Node removed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, IfxText.NODE_REMOVED.of(appLanguage), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -575,11 +575,7 @@ fun SparkBuilderEditor(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = when (appLanguage) {
-                                        AppLanguage.TURKISH -> "✎  Başlığı düzenle"
-                                        AppLanguage.ARABIC -> "✎  تعديل العنوان"
-                                        else -> "✎  Rename Spark"
-                                    },
+                                    text = "✎  ${IfxText.RENAME_SPARK.of(appLanguage)}",
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
@@ -748,8 +744,7 @@ fun SparkBuilderEditor(
                 restored.forEachIndexed { idx, node ->
                     nodeOffsets[node.id] = Offset(centerX, topStartYPx + idx * gapYPx)
                 }
-                val msg = if (hadAddedNodes) "Removed added nodes & reset flow" else "Reset flowchart to beginning"
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, IfxText.FLOW_RESET.of(appLanguage), Toast.LENGTH_SHORT).show()
             }
 
             LaunchedEffect(spark.id, nodes.size, canvasWidthPx, canvasHeightPx) {
@@ -942,7 +937,7 @@ fun SparkBuilderEditor(
                         val displaySummary = when {
                             spark.isOfficial && node.id == "if_trigger" -> localizedTriggerSummary
                             spark.isOfficial && node.id == "do_action_0" -> localizedActionSummary
-                            else -> node.summaryValue
+                            else -> localizeStepHint(node.summaryValue, appLanguage)
                         }
 
                         IfxPhoto2StyleNodeCard(
@@ -1317,7 +1312,7 @@ fun SparkBuilderEditor(
                     roleTag = roleTag,
                     serviceName = service.displayName,
                     title = stepTitle,
-                    detailHint = "Runs via ${service.displayName} · $timing",
+                    detailHint = "${service.displayName} · $timing",
                     timingRule = timing,
                     onFailureRule = onFailure,
                     iconKind = service.iconKind,
@@ -1351,11 +1346,7 @@ fun SparkBuilderEditor(
             shape = RoundedCornerShape(24.dp),
             title = {
                 Text(
-                    text = when (appLanguage) {
-                        AppLanguage.TURKISH -> "Spark Başlığını Düzenle"
-                        AppLanguage.ARABIC -> "تعديل عنوان Spark"
-                        else -> "Rename Spark"
-                    },
+                    text = IfxText.RENAME_SPARK.of(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 18.sp,
@@ -1434,7 +1425,7 @@ fun SparkBuilderEditor(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("•", color = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626), fontWeight = FontWeight.Bold)
                             Text(
-                                text = "${localizeBuilderNodeLabel(issue.nodeLabel, bStrings)}: ${issue.message}",
+                                text = "${localizeBuilderNodeLabel(issue.nodeLabel, bStrings, appLanguage)}: ${issue.message}",
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
@@ -1526,6 +1517,7 @@ private fun IfxPhoto2StyleNodeCard(
     hasError: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalIfxLanguage.current
     val isDark = LocalIfxIsDark.current
     val borderColor = when {
         hasError -> Color(0xFFDC2626)
@@ -1598,7 +1590,7 @@ private fun IfxPhoto2StyleNodeCard(
                             borderWidth = 1.dp
                         )
                         Text(
-                            text = localizeBuilderNodeLabel(node.label, bStrings),
+                            text = localizeBuilderNodeLabel(node.label, bStrings, appLanguage),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.5.sp,
@@ -1725,6 +1717,9 @@ private fun IfxDetailedAddStepSheet(
         connectFromId: String
     ) -> Unit
 ) {
+    val appLanguage = LocalIfxLanguage.current
+    val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
+    val inspectorText = remember(appLanguage) { builderInspectorStringsFor(appLanguage) }
     var selectedTypeIndex by remember { mutableIntStateOf(0) }
     var selectedService by remember { mutableStateOf(IfxServiceApp.NOTIFICATION) }
     var stepTitle by remember { mutableStateOf("") }
@@ -1739,9 +1734,9 @@ private fun IfxDetailedAddStepSheet(
     var connectMenuOpen by remember { mutableStateOf(false) }
 
     val stepTypes = listOf(
-        Triple("And do", "Action", "Run an app action"),
-        Triple("Check", "Condition", "Filter before next step"),
-        Triple("AI Step", "AI", "Summarize or extract with Gemini")
+        Triple("And do", "Action", IfxText.RUN_APP_ACTION.of(appLanguage)),
+        Triple("Check", "Condition", IfxText.FILTER_BEFORE_NEXT.of(appLanguage)),
+        Triple("AI Step", "AI", IfxText.SUMMARIZE_WITH_GEMINI.of(appLanguage))
     )
     val timingOptions = listOf("Immediately", "Wait 5 min", "Wait 15 min", "Weekdays only", "Ask confirmation")
     val failureOptions = listOf("Retry once", "Skip & continue", "Notify me")
@@ -1775,7 +1770,7 @@ private fun IfxDetailedAddStepSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "New Workflow Step",
+                        text = IfxText.NEW_STEP.of(appLanguage),
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp,
@@ -1832,7 +1827,7 @@ private fun IfxDetailedAddStepSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = tag,
+                                text = localizeBuilderRoleTag(tag, bStrings),
                                 fontFamily = Inter,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
@@ -1846,10 +1841,10 @@ private fun IfxDetailedAddStepSheet(
             // 2. Service Integration Dropdown
             Box(modifier = Modifier.fillMaxWidth()) {
                 SelectorInputRow(
-                    label = "App / Service",
-                    value = selectedService.displayName,
+                    label = inspectorText.appServiceLabel,
+                    value = localizeServiceName(selectedService.displayName, bStrings),
                     iconKind = selectedService.iconKind,
-                    actionHint = "Select ▾",
+                    actionHint = IfxText.SELECT.of(appLanguage),
                     onClick = { serviceMenuOpen = true }
                 )
                 DropdownMenu(
@@ -1867,7 +1862,7 @@ private fun IfxDetailedAddStepSheet(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     SparkGlyphVector(app.iconKind, fg, Modifier.size(16.dp))
-                                    Text(app.displayName, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg)
+                                    Text(localizeServiceName(app.displayName, bStrings), fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg)
                                 }
                             },
                             onClick = {
@@ -1886,8 +1881,8 @@ private fun IfxDetailedAddStepSheet(
                     stepTitle = it
                     stepError = null
                 },
-                label = { Text("What should this step do?", fontFamily = Inter) },
-                placeholder = { Text("e.g. Save summary into Notebook", fontFamily = Inter, color = Color(0xFF98A2B3)) },
+                label = { Text(IfxText.WHAT_SHOULD_STEP_DO.of(appLanguage), fontFamily = Inter) },
+                placeholder = { Text(IfxText.STEP_EXAMPLE.of(appLanguage), fontFamily = Inter, color = Color(0xFF98A2B3)) },
                 isError = stepError != null,
                 supportingText = stepError?.let { msg -> { Text(msg, fontFamily = Inter) } },
                 singleLine = true,
@@ -1913,8 +1908,8 @@ private fun IfxDetailedAddStepSheet(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     CompactDropdownSelector(
-                        label = "Timing",
-                        value = selectedTiming,
+                        label = inspectorText.timingLabel,
+                        value = localizeBuilderOption(selectedTiming, appLanguage),
                         onClick = { timingMenuOpen = true }
                     )
                     DropdownMenu(
@@ -1926,7 +1921,7 @@ private fun IfxDetailedAddStepSheet(
                     ) {
                         timingOptions.forEach { opt ->
                             DropdownMenuItem(
-                                text = { Text(opt, fontFamily = Inter, color = fg) },
+                                text = { Text(localizeBuilderOption(opt, appLanguage), fontFamily = Inter, color = fg) },
                                 onClick = {
                                     timingMenuOpen = false
                                     selectedTiming = opt
@@ -1938,8 +1933,8 @@ private fun IfxDetailedAddStepSheet(
 
                 Box(modifier = Modifier.weight(1f)) {
                     CompactDropdownSelector(
-                        label = "On failure",
-                        value = selectedFailure,
+                        label = inspectorText.onFailureLabel,
+                        value = localizeBuilderOption(selectedFailure, appLanguage),
                         onClick = { failureMenuOpen = true }
                     )
                     DropdownMenu(
@@ -1951,7 +1946,7 @@ private fun IfxDetailedAddStepSheet(
                     ) {
                         failureOptions.forEach { opt ->
                             DropdownMenuItem(
-                                text = { Text(opt, fontFamily = Inter, color = fg) },
+                                text = { Text(localizeBuilderOption(opt, appLanguage), fontFamily = Inter, color = fg) },
                                 onClick = {
                                     failureMenuOpen = false
                                     selectedFailure = opt
@@ -1967,8 +1962,8 @@ private fun IfxDetailedAddStepSheet(
                 val anchorNode = existingNodes.firstOrNull { it.id == connectFromId } ?: existingNodes.last()
                 Box(modifier = Modifier.fillMaxWidth()) {
                     CompactDropdownSelector(
-                        label = "Connect after",
-                        value = "${anchorNode.label}: ${anchorNode.title}",
+                        label = IfxText.CONNECT_AFTER.of(appLanguage),
+                        value = "${localizeBuilderNodeLabel(anchorNode.label, bStrings, appLanguage)}: ${anchorNode.title}",
                         onClick = { connectMenuOpen = true }
                     )
                     DropdownMenu(
@@ -1982,7 +1977,7 @@ private fun IfxDetailedAddStepSheet(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${candidate.label}: ${candidate.title}",
+                                        "${localizeBuilderNodeLabel(candidate.label, bStrings, appLanguage)}: ${candidate.title}",
                                         fontFamily = Inter,
                                         color = fg,
                                         maxLines = 1,
@@ -2003,7 +1998,7 @@ private fun IfxDetailedAddStepSheet(
                 onClick = {
                     val clean = stepTitle.trim()
                     if (clean.length < 3 || looksLikeGibberish(clean)) {
-                        stepError = "Enter a clear step description."
+                        stepError = IfxText.ENTER_CLEAR_STEP.of(appLanguage)
                         return@Button
                     }
                     val (roleLabel, roleTag, _) = stepTypes[selectedTypeIndex]
@@ -2017,7 +2012,7 @@ private fun IfxDetailedAddStepSheet(
                 contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Add step to workflow", fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Text(IfxText.ADD_STEP.of(appLanguage), fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
             }
         }
     }
@@ -2122,7 +2117,7 @@ private fun IfxDetailedNodeSheet(
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
-                                text = localizeBuilderNodeLabel(node.label, bStrings),
+                                text = localizeBuilderNodeLabel(node.label, bStrings, appLanguage),
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp,
@@ -2146,7 +2141,7 @@ private fun IfxDetailedNodeSheet(
                             }
                         }
                         Text(
-                            text = node.detailHint,
+                            text = localizeStepHint(node.detailHint, appLanguage),
                             fontFamily = Inter,
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp,
@@ -2186,8 +2181,8 @@ private fun IfxDetailedNodeSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     NodeMetaColumn(label = inspectorStrings.serviceLabel, value = localizeServiceName(node.serviceName, bStrings), modifier = Modifier.weight(1f))
-                    NodeMetaColumn(label = inspectorStrings.timingLabel, value = node.timingRule, modifier = Modifier.weight(1f))
-                    NodeMetaColumn(label = inspectorStrings.onFailureLabel, value = node.onFailureRule, modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = inspectorStrings.timingLabel, value = localizeBuilderOption(node.timingRule, appLanguage), modifier = Modifier.weight(1f))
+                    NodeMetaColumn(label = inspectorStrings.onFailureLabel, value = localizeBuilderOption(node.onFailureRule, appLanguage), modifier = Modifier.weight(1f))
                 }
             }
 
@@ -2279,7 +2274,7 @@ private fun IfxDetailedNodeSheet(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     SelectorInputRow(
                                         label = param.localizedLabel(appLanguage),
-                                        value = localizePresetParamValue(param.value, appLanguage),
+                                        value = localizeBuilderOption(param.value, appLanguage),
                                         iconKind = SparkIconKind.CALENDAR_EVENT,
                                         actionHint = "▾",
                                         onClick = { expanded = true }
@@ -2293,7 +2288,7 @@ private fun IfxDetailedNodeSheet(
                                     ) {
                                         dayOptions.forEach { option ->
                                             DropdownMenuItem(
-                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
+                                                text = { Text(localizeBuilderOption(option, appLanguage), fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                 onClick = {
                                                     expanded = false
                                                     onUpdateParam(param.key, option)
@@ -2302,7 +2297,7 @@ private fun IfxDetailedNodeSheet(
                                         }
                                         HorizontalDivider(color = if (isDark) Color(0xFF282E2A) else Color(0xFFE5E7EB))
                                         DropdownMenuItem(
-                                            text = { Text("Pick specific date...", fontFamily = Inter, fontWeight = FontWeight.Bold, color = if (isDark) IfxLime else IfxBlack) },
+                                            text = { Text(IfxText.PICK_DATE.of(appLanguage), fontFamily = Inter, fontWeight = FontWeight.Bold, color = if (isDark) IfxLime else IfxBlack) },
                                             onClick = {
                                                 expanded = false
                                                 val cal = Calendar.getInstance()
@@ -2357,7 +2352,7 @@ private fun IfxDetailedNodeSheet(
                                             },
                                             isError = isNumInvalid,
                                             supportingText = if (isNumInvalid) {
-                                                { Text("Numbers > 0 only", fontFamily = Inter) }
+                                                { Text(IfxText.NUMBERS_ONLY.of(appLanguage), fontFamily = Inter) }
                                             } else null,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
@@ -2384,7 +2379,7 @@ private fun IfxDetailedNodeSheet(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        text = unitText,
+                                                        text = localizeBuilderOption(unitText, appLanguage),
                                                         fontFamily = Inter,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 14.sp,
@@ -2403,7 +2398,7 @@ private fun IfxDetailedNodeSheet(
                                             ) {
                                                 unitOptions.forEach { u ->
                                                     DropdownMenuItem(
-                                                        text = { Text(u, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
+                                                        text = { Text(localizeBuilderOption(u, appLanguage), fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                         onClick = {
                                                             unitMenuOpen = false
                                                             unitText = u
@@ -2428,7 +2423,7 @@ private fun IfxDetailedNodeSheet(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     SelectorInputRow(
                                         label = param.localizedLabel(appLanguage),
-                                        value = localizePresetParamValue(param.value, appLanguage),
+                                        value = localizeBuilderOption(param.value, appLanguage),
                                         iconKind = SparkIconKind.NOTEBOOK_PAGE,
                                         actionHint = "▾",
                                         onClick = { expanded = true }
@@ -2442,7 +2437,7 @@ private fun IfxDetailedNodeSheet(
                                     ) {
                                         options.forEach { option ->
                                             DropdownMenuItem(
-                                                text = { Text(option, fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
+                                                text = { Text(localizeBuilderOption(option, appLanguage), fontFamily = Inter, fontWeight = FontWeight.Medium, color = fg) },
                                                 onClick = {
                                                     expanded = false
                                                     onUpdateParam(param.key, option)
@@ -2487,7 +2482,7 @@ private fun IfxDetailedNodeSheet(
                     Box(modifier = Modifier.fillMaxWidth()) {
                         SelectorInputRow(
                             label = inspectorStrings.appServiceLabel,
-                            value = node.serviceName,
+                            value = localizeServiceName(node.serviceName, bStrings),
                             iconKind = node.iconKind,
                             actionHint = "${inspectorStrings.changeAction} ▾",
                             onClick = { serviceMenuOpen = true }
@@ -2507,7 +2502,7 @@ private fun IfxDetailedNodeSheet(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             SparkGlyphVector(app.iconKind, fg, Modifier.size(16.dp))
-                                            Text(app.displayName, fontFamily = Inter, color = fg)
+                                            Text(localizeServiceName(app.displayName, bStrings), fontFamily = Inter, color = fg)
                                         }
                                     },
                                     onClick = {
@@ -2527,7 +2522,7 @@ private fun IfxDetailedNodeSheet(
                         Box(modifier = Modifier.weight(1f)) {
                             CompactDropdownSelector(
                                 label = inspectorStrings.timingLabel,
-                                value = node.timingRule,
+                                value = localizeBuilderOption(node.timingRule, appLanguage),
                                 onClick = { timingMenuOpen = true }
                             )
                             DropdownMenu(
@@ -2539,7 +2534,7 @@ private fun IfxDetailedNodeSheet(
                             ) {
                                 timingOptions.forEach { opt ->
                                     DropdownMenuItem(
-                                        text = { Text(opt, fontFamily = Inter, color = fg) },
+                                        text = { Text(localizeBuilderOption(opt, appLanguage), fontFamily = Inter, color = fg) },
                                         onClick = {
                                             timingMenuOpen = false
                                             onUpdateNode(node.copy(timingRule = opt))
@@ -2552,7 +2547,7 @@ private fun IfxDetailedNodeSheet(
                         Box(modifier = Modifier.weight(1f)) {
                             CompactDropdownSelector(
                                 label = inspectorStrings.onFailureLabel,
-                                value = node.onFailureRule,
+                                value = localizeBuilderOption(node.onFailureRule, appLanguage),
                                 onClick = { failureMenuOpen = true }
                             )
                             DropdownMenu(
@@ -2564,7 +2559,7 @@ private fun IfxDetailedNodeSheet(
                             ) {
                                 failureOptions.forEach { opt ->
                                     DropdownMenuItem(
-                                        text = { Text(opt, fontFamily = Inter, color = fg) },
+                                        text = { Text(localizeBuilderOption(opt, appLanguage), fontFamily = Inter, color = fg) },
                                         onClick = {
                                             failureMenuOpen = false
                                             onUpdateNode(node.copy(onFailureRule = opt))
@@ -2580,7 +2575,7 @@ private fun IfxDetailedNodeSheet(
                         Box(modifier = Modifier.fillMaxWidth()) {
                             CompactDropdownSelector(
                                 label = inspectorStrings.nextConnectedStepLabel,
-                                value = connectedNextNode?.let { "${it.label}: ${it.title}" } ?: inspectorStrings.notConnectedLabel,
+                                value = connectedNextNode?.let { "${localizeBuilderNodeLabel(it.label, bStrings, appLanguage)}: ${it.title}" } ?: inspectorStrings.notConnectedLabel,
                                 onClick = { nextStepMenuOpen = true }
                             )
                             DropdownMenu(
@@ -2591,7 +2586,7 @@ private fun IfxDetailedNodeSheet(
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("None (disconnect)", fontFamily = Inter, color = subFg) },
+                                    text = { Text(IfxText.NONE_DISCONNECT.of(appLanguage), fontFamily = Inter, color = subFg) },
                                     onClick = {
                                         nextStepMenuOpen = false
                                         onSetNextNode(null)

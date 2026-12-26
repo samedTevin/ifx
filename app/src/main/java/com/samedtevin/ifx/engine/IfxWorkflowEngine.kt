@@ -7,6 +7,10 @@ import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkIconKind
 import com.samedtevin.ifx.home.ui.SparkParamType
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import com.samedtevin.ifx.home.ui.localizedAbout
+import com.samedtevin.ifx.home.ui.localizedActions
+import com.samedtevin.ifx.home.ui.localizedTitle
+import com.samedtevin.ifx.home.ui.localizedTriggerText
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -246,6 +250,9 @@ object IfxWorkflowEngine {
         val parsedMinutes = parseMinutesFromLabel(durationParam, defaultMinutes = 45)
         val destinationParam = spark.params.firstOrNull { it.type == SparkParamType.DESTINATION }?.value ?: spark.topic.label
 
+        val shownTitle = spark.localizedTitle(context.language)
+        val shownActions = spark.localizedActions(context.language)
+
         rawActions.forEachIndexed { idx, rawOriginal ->
             val hasCalendarTag = rawOriginal.startsWith("[Calendar]", ignoreCase = true)
             val hasNotebookTag = rawOriginal.startsWith("[Notebook]", ignoreCase = true)
@@ -257,6 +264,7 @@ object IfxWorkflowEngine {
                 .removePrefix("[Notification]")
                 .trim()
             val lower = raw.lowercase()
+            val shownAction = if (spark.isOfficial) shownActions.getOrNull(idx) ?: raw else raw
 
             val mentionsCalendar = hasCalendarTag ||
                 lower.contains("calendar") ||
@@ -274,7 +282,7 @@ object IfxWorkflowEngine {
                 ?.let { " ($it)" }
                 .orEmpty()
             val calTitle = context.eventTitleOverride
-                ?: if (!spark.isOfficial) raw else "${spark.title}$keywordSuffix"
+                ?: if (!spark.isOfficial) raw else "$shownTitle$keywordSuffix"
 
             val noteTitle = buildNotebookTitle(spark, context)
             val noteBody = buildNotebookBody(spark, context, formattedTime)
@@ -310,8 +318,8 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.SEND_NOTIFICATION,
                         rawLabel = raw,
-                        title = spark.title,
-                        body = "$raw · ${spark.resolvedTriggerText()}",
+                        title = shownTitle,
+                        body = "$shownAction · ${spark.localizedTriggerText(context.language)}",
                         targetTagOrCalendar = destinationParam,
                         durationMinutes = parsedMinutes
                     )
@@ -356,8 +364,8 @@ object IfxWorkflowEngine {
                         stepNumber = result.size + 1,
                         kind = SparkActionKind.SEND_NOTIFICATION,
                         rawLabel = raw,
-                        title = spark.title,
-                        body = "$raw · ${spark.resolvedTriggerText()}",
+                        title = shownTitle,
+                        body = "$shownAction · ${spark.localizedTriggerText(context.language)}",
                         targetTagOrCalendar = destinationParam,
                         durationMinutes = parsedMinutes
                     )
@@ -448,8 +456,8 @@ object IfxWorkflowEngine {
             ?.takeIf { it.isNotBlank() && !it.equals("(No subject)", ignoreCase = true) }
         if (subjectLine != null) return subjectLine
 
-        val shortDate = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(context.referenceTimeMillis))
-        return "${spark.title} ($shortDate)"
+        val shortDate = SimpleDateFormat("d MMM", context.language.toJavaLocale()).format(Date(context.referenceTimeMillis))
+        return "${spark.localizedTitle(context.language)} ($shortDate)"
     }
 
     private fun buildNotebookBody(
@@ -466,7 +474,7 @@ object IfxWorkflowEngine {
                 if (incoming.isNotBlank()) {
                     append(incoming)
                 } else {
-                    append(spark.about)
+                    append(spark.localizedAbout(context.language))
                 }
                 append("\n\nSaved on ").append(formattedTime)
             }

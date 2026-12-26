@@ -98,13 +98,7 @@ fun AiSparkCreatorSheet(
     }
     val voiceInput = rememberIfxLivePromptDictation(
         appLanguage = appLanguage,
-        onTranscriptChunk = { chunk ->
-            prompt = if (prompt.isEmpty() || prompt.endsWith(" ") || chunk.startsWith(" ")) {
-                prompt + chunk
-            } else {
-                "$prompt$chunk"
-            }
-        }
+        onWords = { words -> prompt = "${prompt.trimEnd()} ${words.trim()}".trimStart() }
     )
     val isVoiceActive = voiceInput.isListening || voiceInput.isConnecting
 
@@ -156,7 +150,7 @@ fun AiSparkCreatorSheet(
                         )
                         if (currentSpark != null) {
                             Text(
-                                text = "${aiStrings.editingContextPrefix}: ${currentSpark.title}",
+                                text = "${IfxText.EDITING.of(appLanguage)}: ${currentSpark.localizedTitle(appLanguage)}",
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
@@ -187,9 +181,9 @@ fun AiSparkCreatorSheet(
                     subFg = subFg,
                     borderCol = borderCol,
                     stepLabels = listOf(
-                        aiStrings.buildStep1,
-                        aiStrings.buildStep2,
-                        aiStrings.buildStep3
+                        IfxText.BUILD_STEP_1.of(appLanguage),
+                        IfxText.BUILD_STEP_2.of(appLanguage),
+                        IfxText.BUILD_STEP_3.of(appLanguage)
                     )
                 )
             } else {
@@ -207,7 +201,7 @@ fun AiSparkCreatorSheet(
                         onValueChange = { prompt = it },
                         placeholder = {
                             Text(
-                                text = if (currentSpark != null) aiStrings.editingPlaceholder else aiStrings.placeholder,
+                                text = if (currentSpark != null) IfxText.EDITING_PLACEHOLDER.of(appLanguage) else aiStrings.placeholder,
                                 fontFamily = Inter,
                                 fontSize = 14.sp,
                                 color = Color(0xFF98A2B3),
@@ -351,7 +345,7 @@ fun AiSparkCreatorSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (currentSpark != null) aiStrings.applyButton else aiStrings.generateButton,
+                        text = if (currentSpark != null) IfxText.APPLY_WITH_AI.of(appLanguage) else aiStrings.generateButton,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
@@ -378,11 +372,7 @@ fun AiSparkCreatorSheet(
             },
             title = {
                 Text(
-                    text = when (appLanguage) {
-                        AppLanguage.TURKISH -> "Bu Spark oluşturulamadı"
-                        AppLanguage.ARABIC -> "لا يمكن إنشاء هذا Spark"
-                        else -> "Can't build that Spark"
-                    },
+                    text = IfxText.CANNOT_BUILD_SPARK.of(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 18.sp,
@@ -401,11 +391,7 @@ fun AiSparkCreatorSheet(
             confirmButton = {
                 TextButton(onClick = { rejectionDialogMessage = null }) {
                     Text(
-                        text = when (appLanguage) {
-                            AppLanguage.TURKISH -> "Tamam"
-                            AppLanguage.ARABIC -> "حسناً"
-                            else -> "Got it"
-                        },
+                        text = IfxText.GOT_IT.of(appLanguage),
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isDark) IfxLime else IfxBlack
@@ -607,13 +593,6 @@ private data class AiCreatorStrings(
     val placeholder: String,
     val cardColorLabel: String,
     val generateButton: String,
-    val applyButton: String = "Apply with AI  →",
-    val editingContextPrefix: String = "Editing",
-    val editingHint: String = "Tell me how to edit this Spark (change time, add a step, or delete it) — or describe a brand-new Spark.",
-    val editingPlaceholder: String = "e.g. Change time to 8:00 AM, add a Notebook step, or delete this Spark",
-    val buildStep1: String = "Step 1/3 · Understanding automation",
-    val buildStep2: String = "Step 2/3 · Building Trigger & Actions",
-    val buildStep3: String = "Step 3/3 · Validating workflow nodes",
     val draftingTitle: String,
     val draftingSubtitle: String
 )

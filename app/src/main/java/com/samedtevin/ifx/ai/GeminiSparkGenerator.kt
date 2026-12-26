@@ -7,6 +7,7 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.generationConfig
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkIconKind
 import com.samedtevin.ifx.home.ui.SparkParamType
@@ -56,7 +57,7 @@ object GeminiSparkGenerator {
 
     private val MODEL_CANDIDATES = listOf(
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash-lite"
+        "gemini-3.1-flash-lite"
     )
     private const val TIMEOUT_MS = 14_000L
 
@@ -235,17 +236,13 @@ object GeminiSparkGenerator {
             "DELETE" -> {
                 if (currentSpark == null) {
                     BuilderAiOutcome.Rejected(
-                        when (appLanguage) {
-                            AppLanguage.TURKISH -> "Silinecek açık bir Spark yok. Önce Builder'da bir Spark aç."
-                            AppLanguage.ARABIC -> "لا يوجد Spark مفتوح لحذفه حالياً."
-                            else -> "There is no active Spark open to delete."
-                        }
+                        IfxText.NO_OPEN_SPARK_TO_DELETE.of(appLanguage)
                     )
                 } else {
                     BuilderAiOutcome.Deleted(
                         sparkId = currentSpark.id,
                         sparkTitle = currentSpark.title,
-                        reply = reply.ifBlank { "Deleted \"${currentSpark.title}\"." },
+                        reply = reply.ifBlank { IfxText.SPARK_DELETED.of(appLanguage, currentSpark.title) },
                         generatedByGemini = true
                     )
                 }
@@ -268,7 +265,7 @@ object GeminiSparkGenerator {
                 }
                 BuilderAiOutcome.Updated(
                     spark = merged,
-                    reply = reply.ifBlank { "Updated \"${merged.title}\"." },
+                    reply = reply.ifBlank { IfxText.SPARK_UPDATED.of(appLanguage, merged.title) },
                     generatedByGemini = true
                 )
             }
@@ -277,7 +274,7 @@ object GeminiSparkGenerator {
                 val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt) ?: return null
                 BuilderAiOutcome.Created(
                     spark = parsed,
-                    reply = reply.ifBlank { "Built \"${parsed.title}\" for you." },
+                    reply = reply.ifBlank { IfxText.SPARK_BUILT.of(appLanguage, parsed.title) },
                     generatedByGemini = true
                 )
             }
@@ -286,7 +283,7 @@ object GeminiSparkGenerator {
                 val parsed = parseGeminiJsonToSpark(cleaned, originalPrompt) ?: return null
                 BuilderAiOutcome.Created(
                     spark = parsed,
-                    reply = "Built \"${parsed.title}\" for you.",
+                    reply = IfxText.SPARK_BUILT.of(appLanguage, parsed.title),
                     generatedByGemini = true
                 )
             }
@@ -303,11 +300,7 @@ object GeminiSparkGenerator {
             return BuilderAiOutcome.Deleted(
                 sparkId = currentSpark.id,
                 sparkTitle = currentSpark.title,
-                reply = when (appLanguage) {
-                    AppLanguage.TURKISH -> "\"${currentSpark.title}\" silindi."
-                    AppLanguage.ARABIC -> "تم حذف \"${currentSpark.title}\"."
-                    else -> "Deleted \"${currentSpark.title}\"."
-                },
+                reply = IfxText.SPARK_DELETED.of(appLanguage, currentSpark.title),
                 generatedByGemini = false
             )
         }
@@ -325,11 +318,7 @@ object GeminiSparkGenerator {
             )
             return BuilderAiOutcome.Updated(
                 spark = merged,
-                reply = when (appLanguage) {
-                    AppLanguage.TURKISH -> "\"${merged.title}\" güncellendi."
-                    AppLanguage.ARABIC -> "تم تحديث \"${merged.title}\"."
-                    else -> "Updated \"${merged.title}\"."
-                },
+                reply = IfxText.SPARK_UPDATED.of(appLanguage, merged.title),
                 generatedByGemini = false
             )
         }
@@ -343,40 +332,17 @@ object GeminiSparkGenerator {
         val created = draftSparkFromPrompt(clean)
         return BuilderAiOutcome.Created(
             spark = created,
-            reply = when (appLanguage) {
-                AppLanguage.TURKISH -> "\"${created.title}\" oluşturuldu."
-                AppLanguage.ARABIC -> "تم إنشاء \"${created.title}\"."
-                else -> "Built \"${created.title}\"."
-            },
+            reply = IfxText.SPARK_BUILT.of(appLanguage, created.title),
             generatedByGemini = false
         )
     }
 
-    private fun shortPromptRejection(lang: AppLanguage, hasCurrentSpark: Boolean): String = when (lang) {
-        AppLanguage.TURKISH -> if (hasCurrentSpark) {
-            "Biraz daha detay yazabilir misin? Örneğin \"saati 08:00 yap\", \"Not Defteri adımı ekle\" veya \"bu Spark'ı sil\"."
-        } else {
-            "Biraz daha detay yazabilir misin? Örneğin: \"Hafta içi 08:00'de su içmemi hatırlat ve Not Defteri'ne kaydet.\""
-        }
-        AppLanguage.ARABIC -> "يرجى كتابة تفاصيل أكثر، مثلاً: \"ذكّرني بشرب الماء كل صباح الساعة 8\"."
-        else -> if (hasCurrentSpark) {
-            "Please add a bit more detail — for example: \"change time to 8:00 AM\", \"add a Notebook step\", or \"delete this Spark\"."
-        } else {
-            "Please describe an automation in a full sentence — for example: \"Every weekday at 8:00 AM remind me to stretch and save a note.\""
-        }
-    }
+    private fun shortPromptRejection(lang: AppLanguage, hasCurrentSpark: Boolean): String =
+        (if (hasCurrentSpark) IfxText.MORE_DETAIL_TO_EDIT else IfxText.MORE_DETAIL_TO_CREATE).of(lang)
 
-    private fun offTopicRejection(lang: AppLanguage): String = when (lang) {
-        AppLanguage.TURKISH -> "Bu istek bir ifx otomasyonu değil. Yalnızca zamanlayıcı, hatırlatıcı, Takvim, Not Defteri, Odak veya E-posta anahtar kelime otomasyonları oluşturabilirim."
-        AppLanguage.ARABIC -> "هذا الطلب ليس أتمتة ifx. يمكنني فقط إنشاء أتمتة للجداول والتذكيرات والتقويم والدفتر والتركيز والبريد."
-        else -> "That isn't an ifx automation. I can only build or edit workflows using Schedules, Reminders, Calendar, Notebook, Focus, and Email keywords."
-    }
+    private fun offTopicRejection(lang: AppLanguage): String = IfxText.NOT_AN_AUTOMATION.of(lang)
 
-    private fun unsupportedFeatureRejection(lang: AppLanguage): String = when (lang) {
-        AppLanguage.TURKISH -> "ifx henüz bu harici uygulamayı/özelliği desteklemiyor. Zamanlayıcı, bildirim, Takvim, Not Defteri veya Odak adımlarıyla bir Spark oluşturabilirim."
-        AppLanguage.ARABIC -> "تطبيق ifx لا يدعم هذا التطبيق الخارجي حالياً. يمكنني بناء Spark باستخدام الجداول والإشعارات والتقويم والدفتر."
-        else -> "ifx doesn't support that external app yet. I can build automations using Schedules, Notifications, Calendar, Offline Notebook, Focus timers, and Email keywords."
-    }
+    private fun unsupportedFeatureRejection(lang: AppLanguage): String = IfxText.APP_NOT_SUPPORTED.of(lang)
 
     internal fun parseGeminiJsonToSpark(
         rawText: String,

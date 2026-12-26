@@ -812,7 +812,7 @@ fun HomeScreen(
             if (account != null) {
                 onAccountUpdated(account.copy(photoUri = uriStr))
             }
-            inAppNotice = "Profile" to "Profile photo updated"
+            inAppNotice = strings.navProfile to IfxText.PHOTO_UPDATED.of(appLanguage)
         }
     }
 
@@ -845,7 +845,8 @@ fun HomeScreen(
         }
         val nextSchedule = IfxSparkScheduler.syncSparkSchedule(context, updated)
         if (targetEnabled && nextSchedule != null) {
-            inAppNotice = updated.title to "Scheduled: $nextSchedule"
+            inAppNotice = updated.localizedTitle(appLanguage) to
+                IfxText.SCHEDULED.of(appLanguage, localizeSchedule(nextSchedule, appLanguage))
         }
     }
 
@@ -899,6 +900,7 @@ fun HomeScreen(
                             sparkId = spark.id,
                             mode = RunExecutionMode.MANUAL,
                             executionContext = SparkExecutionContext(
+                                language = appLanguage,
                                 sampleIncomingText = email.toIncomingTriggerText(aiSummary = aiSchedule?.summary),
                                 eventTitleOverride = aiSchedule?.eventTitle ?: email.subject,
                                 eventStartMillisOverride = aiSchedule?.startMillis,
@@ -909,22 +911,22 @@ fun HomeScreen(
                         platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
                             lastCalendarEventTimeMillis = ts
                         }
-                        inAppNotice = "${spark.title} · Gmail" to (
-                            "Matched \"${email.subject}\"" +
-                                if (outcome != null && outcome.actionsExecutedCount > 0) " (${outcome.actionsExecutedCount} steps)" else ""
-                            )
+                        inAppNotice = "${spark.localizedTitle(appLanguage)} · Gmail" to
+                            IfxText.EMAIL_MATCHED.of(appLanguage, email.subject)
                     }
                     is GmailScanResult.NoMatch -> {
                         localRepo.executeSpark(
                             sparkId = spark.id,
                             mode = RunExecutionMode.MANUAL,
                             executionContext = SparkExecutionContext(
+                                language = appLanguage,
                                 sampleIncomingText = "",
                                 enforceStrictTriggerMatch = true
                             ),
                             dispatcher = platformDispatcher
                         )
-                        inAppNotice = "${spark.title} · Gmail" to "No inbox emails matching \"$keyword\""
+                        inAppNotice = "${spark.localizedTitle(appLanguage)} · Gmail" to
+                            IfxText.NO_EMAIL_MATCHED.of(appLanguage, keyword)
                     }
                     is GmailScanResult.Error -> {
                         if (scan.unauthorized) {
@@ -954,7 +956,7 @@ fun HomeScreen(
                 if (targetSpark != null) {
                     executeEmailSparkWithToken(targetSpark, outcome.accessToken)
                 } else {
-                    inAppNotice = "Gmail" to "Inbox connected"
+                    inAppNotice = "Gmail" to IfxText.INBOX_CONNECTED.of(appLanguage)
                 }
             }
             is GmailAuthOutcome.Error -> {
@@ -976,7 +978,7 @@ fun HomeScreen(
                     if (spark != null) {
                         executeEmailSparkWithToken(spark, authOutcome.accessToken)
                     } else {
-                        inAppNotice = "Gmail" to "Inbox connected"
+                        inAppNotice = "Gmail" to IfxText.INBOX_CONNECTED.of(appLanguage)
                     }
                 }
                 is GmailAuthOutcome.NeedsConsent -> {
@@ -1004,13 +1006,14 @@ fun HomeScreen(
                 val outcome = localRepo.executeSpark(
                     sparkId = spark.id,
                     mode = RunExecutionMode.MANUAL,
+                    executionContext = SparkExecutionContext(language = appLanguage),
                     dispatcher = platformDispatcher
                 )
                 platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
                     lastCalendarEventTimeMillis = ts
                 }
                 if (outcome != null) {
-                    inAppNotice = spark.title to outcome.summary
+                    inAppNotice = spark.localizedTitle(appLanguage) to localizeRunText(outcome.summary, appLanguage)
                 }
             } finally {
                 if (runningSparkId == spark.id) {
@@ -1035,7 +1038,7 @@ fun HomeScreen(
         } else if (!allGranted) {
             Toast.makeText(
                 context,
-                "Grant the requested permissions to run this Spark's actions.",
+                IfxText.GRANT_PERMISSIONS.of(appLanguage),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -1063,6 +1066,32 @@ fun HomeScreen(
             runtimePermissionsLauncher.launch(requiredPermissions.toTypedArray())
         } else {
             executeSparkLive(spark)
+        }
+    }
+
+    fun deleteSpark(target: SparkRoutineItem) {
+        val remaining = sparks.filterNot { it.id == target.id }
+        IfxSparkScheduler.cancelSparkAlarm(context, target.id)
+        coroutineScope.launch {
+            localRepo.deleteSpark(target.id)
+        }
+        if (selectedSparkId == target.id) {
+            selectedSparkId = remaining.firstOrNull()?.id
+        }
+        if (detailSparkId == target.id) detailSparkId = null
+        if (editingSparkId == target.id) editingSparkId = null
+        if (remaining.isEmpty()) {
+            updateEmptyState(true)
+        }
+    }
+
+    fun restoreSpark(target: SparkRoutineItem) {
+        coroutineScope.launch {
+            localRepo.upsertSpark(target)
+        }
+        IfxSparkScheduler.syncSparkSchedule(context, target)
+        if (isEmptyState) {
+            updateEmptyState(false)
         }
     }
 
@@ -1105,7 +1134,7 @@ fun HomeScreen(
                 SparkNotificationItem(
                     id = "notif_${System.currentTimeMillis()}",
                     sparkTitle = newSpark.title,
-                    message = "New Spark '${newSpark.title}' is now active and watching.",
+                    message = IfxText.SPARK_IS_ACTIVE.of(appLanguage, newSpark.title),
                     timestamp = "Just now",
                     isRead = false,
                     iconRes = iconForPrompt
@@ -1137,7 +1166,7 @@ fun HomeScreen(
             onDisconnectGmail = {
                 GmailAuthManager.setConnected(context, false)
                 isGmailConnected = false
-                inAppNotice = "Gmail" to "Disconnected"
+                inAppNotice = "Gmail" to IfxText.DISCONNECTED.of(appLanguage)
             },
             modifier = modifier
         )
@@ -1184,6 +1213,15 @@ fun HomeScreen(
             onToggleSparkEnabled = { sparkId, enabled ->
                 toggleSparkEnabled(sparkId, enabled)
             },
+            onOpenSpark = { spark ->
+                showAssistantScreen = false
+                editingSparkId = null
+                selectedTab = HomeNavTab.HOME
+                detailSparkId = spark.id
+            },
+            onDeleteSpark = { spark -> deleteSpark(spark) },
+            onRestoreSpark = { spark -> restoreSpark(spark) },
+            onRunSpark = { spark -> requestAndExecuteSpark(spark) },
             onOpenSparkInBuilder = { spark ->
                 showAssistantScreen = false
                 detailSparkId = null
@@ -1261,7 +1299,7 @@ fun HomeScreen(
                             }
                             val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
                             if (nextLabel != null) {
-                                Toast.makeText(context, "Scheduled next run: $nextLabel", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, IfxText.NEXT_RUN.of(appLanguage, localizeSchedule(nextLabel, appLanguage)), Toast.LENGTH_SHORT).show()
                             }
                             selectedSparkId = toSave.id
                             editingSparkId = toSave.id
@@ -1548,7 +1586,7 @@ fun HomeScreen(
                                                 onSparkDuplicate = { target ->
                                                     val copy = target.copy(
                                                         id = "spark_${System.currentTimeMillis()}",
-                                                        title = "${target.localizedTitle(appLanguage)} (Copy)",
+                                                        title = IfxText.COPY_OF.of(appLanguage, target.localizedTitle(appLanguage)),
                                                         isOfficial = false,
                                                         enabled = false,
                                                         runsToday = 0,
@@ -1558,32 +1596,14 @@ fun HomeScreen(
                                                     coroutineScope.launch {
                                                         localRepo.upsertSpark(copy)
                                                     }
-                                                    inAppNotice = copy.title to "Duplicated"
+                                                    inAppNotice = copy.title to IfxText.DUPLICATED.of(appLanguage)
                                                 },
                                                 onSparkDelete = { target ->
-                                                    val remaining = sparks.filterNot { it.id == target.id }
-                                                    IfxSparkScheduler.cancelSparkAlarm(context, target.id)
-                                                    coroutineScope.launch {
-                                                        localRepo.deleteSpark(target.id)
-                                                    }
-                                                    if (selectedSparkId == target.id) {
-                                                        selectedSparkId = remaining.firstOrNull()?.id
-                                                    }
-                                                    if (remaining.isEmpty()) {
-                                                        updateEmptyState(true)
-                                                    }
+                                                    deleteSpark(target)
                                                     val swipeStrings = swipeStringsFor(appLanguage)
                                                     undoBanner = IfxUndoBannerState(
                                                         message = swipeStrings.itemDeleted(target.localizedTitle(appLanguage)),
-                                                        onUndo = {
-                                                            coroutineScope.launch {
-                                                                localRepo.upsertSpark(target)
-                                                            }
-                                                            IfxSparkScheduler.syncSparkSchedule(context, target)
-                                                            if (isEmptyState) {
-                                                                updateEmptyState(false)
-                                                            }
-                                                        }
+                                                        onUndo = { restoreSpark(target) }
                                                     )
                                                 },
                                                 onCreateCustomSparkClick = {
@@ -1618,7 +1638,7 @@ fun HomeScreen(
                                         }
                                         val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
                                         if (nextLabel != null) {
-                                            Toast.makeText(context, "Scheduled next run: $nextLabel", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, IfxText.NEXT_RUN.of(appLanguage, localizeSchedule(nextLabel, appLanguage)), Toast.LENGTH_SHORT).show()
                                         }
                                         selectedSparkId = toSave.id
                                         editingSparkId = null
@@ -1662,7 +1682,7 @@ fun HomeScreen(
                                         coroutineScope.launch {
                                             localRepo.saveNote(entry)
                                         }
-                                        inAppNotice = entry.title to "Saved to Notebook"
+                                        inAppNotice = entry.title to IfxText.SAVED_TO_NOTEBOOK.of(appLanguage)
                                     },
                                     onTogglePin = { noteId ->
                                         val swipeStrings = swipeStringsFor(appLanguage)
@@ -1749,7 +1769,7 @@ fun HomeScreen(
                                         selectedSparkId = "deadline_email"
                                         geminiSuggestionAdded = false
                                         updateEmptyState(false)
-                                        inAppNotice = "Sparks" to "Default Sparks restored"
+                                        inAppNotice = "Sparks" to IfxText.DEFAULTS_RESTORED.of(appLanguage)
                                     },
                                     onNavigateToHome = { selectedTab = HomeNavTab.HOME },
                                     onNavigateToNotebook = { selectedTab = HomeNavTab.NOTEBOOK },
@@ -1761,7 +1781,7 @@ fun HomeScreen(
                                         coroutineScope.launch {
                                             localRepo.clearRunHistory()
                                         }
-                                        inAppNotice = "Run history" to "History cleared"
+                                        inAppNotice = strings.runHistoryTab to IfxText.HISTORY_CLEARED.of(appLanguage)
                                     },
                                     onSwitchAccountClick = onSwitchAccountClick,
                                     onLogoutClick = onLogoutClick,
@@ -2057,8 +2077,8 @@ fun HomeScreen(
     if (showProfileSheet) {
         ProfileAndPreferencesSheet(
             displayName = customDisplayName,
-            email = if (isGuest) "Local guest profile" else account.email,
-            provider = if (isGuest) "Guest" else account.provider,
+            email = if (isGuest) IfxText.GUEST_PROFILE.of(appLanguage) else account.email,
+            provider = if (isGuest) IfxText.GUEST.of(appLanguage) else account.provider,
             initials = currentInitials.ifBlank { "AM" },
             photoUri = customPhotoUri,
             studioAvatarIndex = studioAvatarIndex,
@@ -2160,7 +2180,7 @@ fun HomeScreen(
                 selectedSparkId = newId
                 updateEmptyState(false)
                 showSparkBuilderSheet = false
-                inAppNotice = title to "Added to your Sparks"
+                inAppNotice = title to IfxText.ADDED_TO_SPARKS.of(appLanguage)
             },
             onResetToEmptyState = {
                 updateEmptyState(true)
@@ -3698,6 +3718,7 @@ private fun NotificationsCenterSheet(
     onClearAll: () -> Unit
 ) {
     val isDark = LocalIfxIsDark.current
+    val appLanguage = LocalIfxLanguage.current
     val sheetBg = if (isDark) Color(0xFF141816) else Color.White
     val fg = if (isDark) Color.White else IfxBlack
     val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
@@ -3764,7 +3785,7 @@ private fun NotificationsCenterSheet(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Close",
+                            contentDescription = IfxText.CLOSE.of(LocalIfxLanguage.current),
                             tint = fg,
                             modifier = Modifier.size(16.dp)
                         )
@@ -3894,14 +3915,14 @@ private fun NotificationsCenterSheet(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = item.sparkTitle,
+                                        text = localizeKnownSparkTitle(item.sparkTitle, appLanguage),
                                         fontFamily = Inter,
                                         fontWeight = if (item.isRead) FontWeight.SemiBold else FontWeight.Bold,
                                         fontSize = 14.5.sp,
                                         color = if (item.isRead) subFg else fg
                                     )
                                     Text(
-                                        text = item.timestamp,
+                                        text = if (item.timestamp == "Just now") strings.justNow else item.timestamp,
                                         fontFamily = Inter,
                                         fontWeight = FontWeight.Normal,
                                         fontSize = 12.sp,
@@ -3912,7 +3933,7 @@ private fun NotificationsCenterSheet(
                                 Spacer(modifier = Modifier.height(3.dp))
 
                                 Text(
-                                    text = item.message,
+                                    text = localizeRunText(item.message, appLanguage),
                                     fontFamily = Inter,
                                     fontWeight = FontWeight.Normal,
                                     fontSize = 13.sp,
@@ -4081,7 +4102,7 @@ private fun ProfileAndPreferencesSheet(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Close",
+                        contentDescription = IfxText.CLOSE.of(LocalIfxLanguage.current),
                         tint = fg,
                         modifier = Modifier.size(16.dp)
                     )
@@ -4327,6 +4348,7 @@ private fun SparkCustomizationSheet(
     onResetToEmptyState: () -> Unit,
     onRestoreDefaults: () -> Unit
 ) {
+    val appLanguage = LocalIfxLanguage.current
     val isDark = LocalIfxIsDark.current
     val sheetBg = if (isDark) Color(0xFF141816) else Color.White
     val fg = if (isDark) Color.White else IfxBlack
@@ -4335,10 +4357,10 @@ private fun SparkCustomizationSheet(
     var selectedIconIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val iconOptions = listOf(
-        R.drawable.ic_tile_mail to "Email",
-        R.drawable.ic_tile_bell to "Alert",
-        R.drawable.ic_tile_notebook to "Notes",
-        R.drawable.ic_tile_cal to "Calendar"
+        R.drawable.ic_tile_mail to IfxText.ICON_EMAIL.of(appLanguage),
+        R.drawable.ic_tile_bell to IfxText.ICON_ALERT.of(appLanguage),
+        R.drawable.ic_tile_notebook to IfxText.ICON_NOTES.of(appLanguage),
+        R.drawable.ic_tile_cal to IfxText.ICON_CALENDAR.of(appLanguage)
     )
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -4372,7 +4394,7 @@ private fun SparkCustomizationSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Customize Your Sparks",
+                    text = IfxText.CUSTOMIZE_SPARKS.of(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 21.sp,
@@ -4387,7 +4409,7 @@ private fun SparkCustomizationSheet(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Close",
+                        contentDescription = IfxText.CLOSE.of(LocalIfxLanguage.current),
                         tint = fg,
                         modifier = Modifier.size(18.dp)
                     )
@@ -4397,7 +4419,7 @@ private fun SparkCustomizationSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Choose Spark Icon",
+                text = IfxText.CHOOSE_ICON.of(appLanguage),
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
@@ -4457,7 +4479,7 @@ private fun SparkCustomizationSheet(
             OutlinedTextField(
                 value = newTitle,
                 onValueChange = { newTitle = it },
-                label = { Text("Spark Name (e.g. Flight Check-In)", fontFamily = Inter, fontSize = 13.sp) },
+                label = { Text(IfxText.SPARK_NAME_HINT.of(appLanguage), fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = fieldColors,
@@ -4469,7 +4491,7 @@ private fun SparkCustomizationSheet(
             OutlinedTextField(
                 value = newSubtitle,
                 onValueChange = { newSubtitle = it },
-                label = { Text("Trigger & Action (e.g. Adds boarding pass to Calendar)", fontFamily = Inter, fontSize = 13.sp) },
+                label = { Text(IfxText.SPARK_ACTION_HINT.of(appLanguage), fontFamily = Inter, fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = fieldColors,
@@ -4501,7 +4523,7 @@ private fun SparkCustomizationSheet(
                     .height(50.dp)
             ) {
                 Text(
-                    text = "+ Add Spark to Home",
+                    text = IfxText.ADD_SPARK_TO_HOME.of(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -4527,7 +4549,7 @@ private fun SparkCustomizationSheet(
                         .height(44.dp)
                 ) {
                     Text(
-                        text = "Load Default Sparks",
+                        text = IfxText.LOAD_DEFAULT_SPARKS.of(appLanguage),
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -4549,7 +4571,7 @@ private fun SparkCustomizationSheet(
                             .height(44.dp)
                     ) {
                         Text(
-                            text = "Switch to Empty State",
+                            text = IfxText.SWITCH_TO_EMPTY.of(appLanguage),
                             fontFamily = Inter,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp

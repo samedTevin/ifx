@@ -238,80 +238,22 @@ private data class GuestUpgradeCopy(
 private fun guestUpgradeCopyFor(
     feature: GuestLockedFeature,
     language: AppLanguage
-): GuestUpgradeCopy = when (language) {
-    AppLanguage.TURKISH -> {
-        val (title, msg) = when (feature) {
-            GuestLockedFeature.CREATE_AI_SPARK ->
-                "Özel AI Spark Oluştur" to "Yapay zeka ile kendi Spark'larını üretmek ve kaydetmek için ücretsiz bir hesap oluştur."
-            GuestLockedFeature.AI_ASSISTANT_LIMIT ->
-                "ifx AI Deneme Limitine Ulaştın" to "Misafir olarak 2 ücretsiz mesaj hakkını kullandın. Sınırsız sohbet ve sohbet geçmişi için giriş yap."
-            GuestLockedFeature.EMAIL_SPARK ->
-                "E-posta Spark'ları Hesap Gerektirir" to "Son Tarih E-postası, Fiş Takibi ve Fatura Uyarısı gibi e-posta otomasyonları için hesabını bağla."
-            GuestLockedFeature.ACTIVE_SPARK_LIMIT ->
-                "Misafir Limiti: En Fazla 2 Aktif Spark" to "Aynı anda sınırsız Spark çalıştırmak için ücretsiz bir hesapla devam et."
-            GuestLockedFeature.BUILDER_SAVE ->
-                "Görsel Oluşturucu Değişikliklerini Kaydet" to "Misafir modunda akışları inceleyebilir ve Dry-Run ile test edebilirsin. Değişiklikleri kaydetmek için giriş yap."
-            GuestLockedFeature.PROFILE_CUSTOMIZE ->
-                "Profilini Özelleştir" to "Profil fotoğrafı, isim güncelleme ve bulut yedekleme için ücretsiz bir hesap oluştur."
-        }
-        GuestUpgradeCopy(
-            badge = "ÜCRETSİZ HESAP",
-            title = title,
-            message = msg,
-            googleCta = "Google ile Devam Et",
-            emailCta = "E-posta ile Giriş Yap / Kayıt Ol",
-            trustNote = "Mevcut Spark'ların ve notların hesabına aktarılır.",
-            laterCta = "Belki sonra"
-        )
+): GuestUpgradeCopy {
+    val (title, message) = when (feature) {
+        GuestLockedFeature.CREATE_AI_SPARK -> IfxText.CREATE_AI_SPARKS to IfxText.CREATE_AI_SPARKS_WHY
+        GuestLockedFeature.AI_ASSISTANT_LIMIT -> IfxText.AI_LIMIT_REACHED to IfxText.AI_LIMIT_REACHED_WHY
+        GuestLockedFeature.EMAIL_SPARK -> IfxText.EMAIL_NEEDS_ACCOUNT to IfxText.EMAIL_NEEDS_ACCOUNT_WHY
+        GuestLockedFeature.ACTIVE_SPARK_LIMIT -> IfxText.GUEST_SPARK_LIMIT to IfxText.GUEST_SPARK_LIMIT_WHY
+        GuestLockedFeature.BUILDER_SAVE -> IfxText.SAVE_BUILDER_CHANGES to IfxText.SAVE_BUILDER_CHANGES_WHY
+        GuestLockedFeature.PROFILE_CUSTOMIZE -> IfxText.CUSTOMIZE_PROFILE to IfxText.CUSTOMIZE_PROFILE_WHY
     }
-    AppLanguage.ARABIC -> {
-        val (title, msg) = when (feature) {
-            GuestLockedFeature.CREATE_AI_SPARK ->
-                "أنشئ Spark مخصصاً بالذكاء الاصطناعي" to "أنشئ حساباً مجانياً لتوليد وحفظ أتمتة Spark الخاصة بك."
-            GuestLockedFeature.AI_ASSISTANT_LIMIT ->
-                "وصلت إلى حد تجربة ifx AI" to "لقد استخدمت رسالتين مجانيتين كضيف. سجّل الدخول لمحادثات غير محدودة وحفظ السجل."
-            GuestLockedFeature.EMAIL_SPARK ->
-                "أتمتة البريد تتطلب حساباً" to "اربط حسابك لتفعيل أتمتة البريد مثل المواعيد النهائية والإيصالات والفواتير."
-            GuestLockedFeature.ACTIVE_SPARK_LIMIT ->
-                "حد الضيف: Spark نشطان فقط" to "سجّل الدخول مجاناً لتشغيل عدد غير محدود من Sparks في نفس الوقت."
-            GuestLockedFeature.BUILDER_SAVE ->
-                "احفظ تعديلات المنشئ المرئي" to "يمكنك المعاينة والتجربة الآمنة كضيف. سجّل الدخول لحفظ تعديلاتك."
-            GuestLockedFeature.PROFILE_CUSTOMIZE ->
-                "خصّص ملفك الشخصي" to "أنشئ حساباً مجانياً لتخصيص صورتك واسمك والنسخ الاحتياطي."
-        }
-        GuestUpgradeCopy(
-            badge = "حساب مجاني",
-            title = title,
-            message = msg,
-            googleCta = "المتابعة باستخدام Google",
-            emailCta = "تسجيل الدخول بالبريد الإلكتروني",
-            trustNote = "تبقى ملاحظاتك وإعداداتك المحلية محفوظة عند الترقية.",
-            laterCta = "ربما لاحقاً"
-        )
-    }
-    else -> {
-        val (title, msg) = when (feature) {
-            GuestLockedFeature.CREATE_AI_SPARK ->
-                "Create Custom AI Sparks" to "Create a free account to generate, color-customize, and save your own AI Sparks."
-            GuestLockedFeature.AI_ASSISTANT_LIMIT ->
-                "You've Used Your 2 Free AI Messages" to "Sign in to unlock unlimited ifx AI chats and save all your conversations."
-            GuestLockedFeature.EMAIL_SPARK ->
-                "Email Sparks Require an Account" to "Connect a Google or Email account to activate inbox Sparks like Deadline Email, Receipt Tracker, and Bill Due Alert."
-            GuestLockedFeature.ACTIVE_SPARK_LIMIT ->
-                "Guest Limit: Up to 2 Active Sparks" to "Create a free account to run unlimited Sparks at the same time."
-            GuestLockedFeature.BUILDER_SAVE ->
-                "Save Visual Builder Changes" to "Guests can preview flows and test with Dry-Run. Sign in to save your custom edits."
-            GuestLockedFeature.PROFILE_CUSTOMIZE ->
-                "Customize Your Profile" to "Create a free account to set a custom photo, display name, and cloud backup."
-        }
-        GuestUpgradeCopy(
-            badge = "FREE ACCOUNT",
-            title = title,
-            message = msg,
-            googleCta = "Continue with Google",
-            emailCta = "Sign in / Create account with Email",
-            trustNote = "Your local Sparks & notes stay intact when you upgrade.",
-            laterCta = "Maybe later"
-        )
-    }
+    return GuestUpgradeCopy(
+        badge = IfxText.FREE_ACCOUNT.of(language),
+        title = title.of(language),
+        message = message.of(language),
+        googleCta = IfxText.WITH_GOOGLE.of(language),
+        emailCta = IfxText.WITH_EMAIL.of(language),
+        trustNote = IfxText.GUEST_DATA_STAYS.of(language),
+        laterCta = IfxText.MAYBE_LATER.of(language)
+    )
 }

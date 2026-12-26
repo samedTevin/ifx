@@ -255,6 +255,33 @@ class IfxVoiceAudioTest {
     }
 
     @Test
+    fun `the rest of a reply that the server cut off follows what was still to be heard`() {
+        val sink = FakeSink()
+        val player = LiveAudioPlayer(sink)
+        fun part(i: Int) = ByteArray(OUTPUT_SAMPLE_RATE / 1000 * 200 * 2).also { for (k in 0 until it.size / 2) putPcm16(it, k, 1_000 + i * 100) }
+        for (i in 0 until 8) player.enqueue(part(i))
+        waitUntil { sink.snapshot().size > 7_000 }
+        player.stopReply()
+        player.interrupt()
+        waitUntil { player.isIdle }
+        val before = sink.snapshot()
+
+        // It was only a noise. The rest is asked for, and arrives while the old part is still playing.
+        player.resumeReply()
+        waitUntil { player.isSpeaking }
+        player.endTurn()
+        player.expectRest()
+        player.forgetStoppedReply()
+        for (i in 8 until 11) player.enqueue(part(i))
+        player.endTurn()
+        waitUntil { player.isIdle }
+        val after = sink.snapshot().drop(before.size)
+        val stoppedIn = (before.max() - 1_000) / 100
+        for (i in stoppedIn + 1 until 11) assertTrue("part $i after part $stoppedIn", after.count { it.toInt() == 1_000 + i * 100 } >= 4_000)
+        player.release()
+    }
+
+    @Test
     fun `a stopped reply does not come back once the user got a new one`() {
         val sink = FakeSink()
         val player = LiveAudioPlayer(sink)

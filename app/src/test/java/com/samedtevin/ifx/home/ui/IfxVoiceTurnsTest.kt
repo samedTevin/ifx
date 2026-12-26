@@ -72,46 +72,28 @@ class IfxVoiceTurnsTest {
     }
 
     @Test
+    fun `a noise right at the beginning of the answer does not silence it for good`() {
+        val stopped = StoppedReply().apply { onUserWords(900) }
+        stopped.onNewReply()
+        stopped.onStopped(1_600)
+        val at = stopped.resumesAt(1_600, 20_000)
+        assertTrue("went on at $at", at ?: 0 in 3_700..4_000)
+    }
+
+    @Test
     fun `the server gets time to tell what it heard`() {
         val stopped = StoppedReply().apply { onStopped(1_000) }
         stopped.onHeardByServer(2_000)
         val at = stopped.resumesAt(2_000, 20_000)
-        assertTrue("went on at $at", at ?: 0 in 6_900..7_200)
+        assertTrue("went on at $at", at ?: 0 in 4_400..4_700)
     }
 
     @Test
-    fun `a stopped reply waits until the server can listen again`() {
-        val at = StoppedReply().apply { onStopped(1_000) }.resumesAt(1_000, 30_000, isReplying = { it < 6_000 })
-        assertTrue("went on at $at", at ?: 0 in 8_000..8_400)
-        assertTrue("not forever", StoppedReply().apply { onStopped(1_000) }.resumesAt(1_000, 30_000, isReplying = { true }) != null)
-    }
-
-    // ---- Words that never arrived ----
-
-    private fun MissedWords.repeatsAt(from: Long, until: Long, voice: LongRange, isReplying: (Long) -> Boolean = { false }) =
-        (from..until step 60).filter { shouldRepeat(it, it in voice, isReplying(it)) }
-
-    @Test
-    fun `a short word during a reply is repeated once the server can listen`() {
-        val at = MissedWords().repeatsAt(0, 30_000, voice = 1_000L..2_000L, isReplying = { it < 7_000 })
-        assertEquals(1, at.size)
-        assertTrue("repeated at $at", at.single() in 7_000..7_100)
-    }
-
-    @Test
-    fun `words without any reaction are repeated once`() {
-        val at = MissedWords().repeatsAt(0, 30_000, voice = 1_000L..2_000L)
-        assertEquals(1, at.size)
-        assertTrue("repeated at $at", at.single() in 4_900..5_200)
-    }
-
-    @Test
-    fun `words that arrived are not repeated`() {
-        val missed = MissedWords()
-        assertTrue(missed.repeatsAt(0, 2_900, voice = 1_000L..2_000L).isEmpty())
-        missed.onServerReaction()
-        assertTrue(missed.repeatsAt(2_900, 30_000, voice = 1_000L..2_000L).isEmpty())
-        assertFalse(missed.shouldRepeat(40_000, isHearingVoice = false, isServerReplying = false))
+    fun `a stopped reply waits until the server can listen again, but not for the whole of a long one`() {
+        val short = StoppedReply().apply { onStopped(1_000) }.resumesAt(1_000, 30_000, isReplying = { it < 2_500 })
+        assertTrue("went on at $short", short ?: 0 in 4_500..4_900)
+        val long = StoppedReply().apply { onStopped(1_000) }.resumesAt(1_000, 60_000, isReplying = { it < 40_000 })
+        assertTrue("went on at $long", long ?: 0 in 5_000..5_400)
     }
 
     // ---- Replies that break off ----
@@ -121,7 +103,7 @@ class IfxVoiceTurnsTest {
     @Test
     fun `a reply that ends in the middle of a sentence is asked for its rest, but not forever`() {
         val reply = BrokenReply()
-        for (round in 0 until 3) {
+        for (round in 0 until 5) {
             val t = 10_000L * round
             reply.says(t, "You can build")
             reply.says(t + 200, " your own Sparks and")
@@ -129,7 +111,7 @@ class IfxVoiceTurnsTest {
             assertTrue(reply.isDoubtful)
             assertNull("more may still come", reply.wordsToGoOnFrom(t + 600, isPlayerIdle = false))
             val words = reply.wordsToGoOnFrom(t + 1_100, isPlayerIdle = false)
-            assertEquals(if (round < 2) "You can build your own Sparks and" else null, words)
+            assertEquals(if (round < 4) "You can build your own Sparks and" else null, words)
             assertNull("only once for each reply", reply.wordsToGoOnFrom(t + 9_000, isPlayerIdle = true))
         }
     }
@@ -181,6 +163,72 @@ class IfxVoiceTurnsTest {
     }
 
     @Test
+    fun `a noise that makes the server drop the rest of a reply costs nothing of it`() {
+        val reply = BrokenReply()
+        reply.says(1_000, "You can build your own Sparks.")
+        reply.onStopped()
+        reply.onCutByServer()
+        reply.onTurnComplete(1_300)
+        assertNull("the user may be talking", reply.wordsToGoOnFrom(3_000, isPlayerIdle = true))
+        reply.onResumed(4_000)
+        assertTrue("nothing else may happen before the rest", reply.isDoubtful)
+        assertEquals("You can build your own Sparks.", reply.wordsToGoOnFrom(4_800, isPlayerIdle = false))
+        reply.says(5_500, " Then test them with a Dry-Run.")
+        reply.onGenerated()
+        reply.onTurnComplete(5_600)
+        assertNull(reply.wordsToGoOnFrom(60_000, isPlayerIdle = true))
+    }
+
+    @Test
+    fun `nothing is asked for if the whole reply had arrived, or the user did talk`() {
+        val whole = BrokenReply()
+        whole.says(1_000, "You can build your own Sparks.")
+        whole.onGenerated()
+        whole.onStopped()
+        whole.onCutByServer()
+        whole.onResumed(4_000)
+        whole.onTurnComplete(4_100)
+        assertNull(whole.wordsToGoOnFrom(60_000, isPlayerIdle = true))
+
+        val interrupted = BrokenReply()
+        interrupted.says(1_000, "You can build your own")
+        interrupted.onStopped()
+        interrupted.onCutByServer()
+        interrupted.onExplained()
+        interrupted.onResumed(4_000)
+        assertNull(interrupted.wordsToGoOnFrom(60_000, isPlayerIdle = true))
+
+        val answeredAnyway = BrokenReply()
+        answeredAnyway.says(1_000, "You can build your own")
+        answeredAnyway.onCutByServer()
+        answeredAnyway.says(2_000, "Okay, I'm listening.")
+        answeredAnyway.onTurnComplete(2_100)
+        assertNull(answeredAnyway.wordsToGoOnFrom(60_000, isPlayerIdle = true))
+    }
+
+    @Test
+    fun `a stopped reply that the server went on with is judged as a whole`() {
+        val reply = BrokenReply()
+        reply.says(1_000, "You can build your own")
+        reply.onStopped()
+        reply.says(1_200, " Sparks and")
+        reply.onTurnComplete(1_300)
+        assertNull(reply.wordsToGoOnFrom(3_000, isPlayerIdle = true))
+        reply.onResumed(3_500)
+        assertEquals("You can build your own Sparks and", reply.wordsToGoOnFrom(3_600, isPlayerIdle = false))
+    }
+
+    @Test
+    fun `an announced list without its items is not complete`() {
+        for (words in listOf("You can do these things:", "Here is how it works. 1.")) {
+            val reply = BrokenReply()
+            reply.says(1_000, words)
+            reply.onTurnComplete(1_100)
+            assertEquals(words, reply.wordsToGoOnFrom(2_000, isPlayerIdle = false))
+        }
+    }
+
+    @Test
     fun `a server that falls silent in the middle of a reply is noticed once everything was heard`() {
         val reply = BrokenReply()
         reply.says(1_000, "You can build your own")
@@ -188,6 +236,64 @@ class IfxVoiceTurnsTest {
         assertNull("may only be slow", reply.wordsToGoOnFrom(3_000, isPlayerIdle = true))
         assertEquals("You can build your own", reply.wordsToGoOnFrom(6_000, isPlayerIdle = true))
         assertNull(reply.wordsToGoOnFrom(12_000, isPlayerIdle = true))
+    }
+
+    // ---- What the user says ----
+
+    @Test
+    fun `the recording is written down, and Gemini Live only helps out`() {
+        val turns = SpokenTurns()
+        assertNull("nobody has spoken", turns.end())
+        turns.begin()
+        turns.onSound(byteArrayOf(1, 2))
+        turns.onSound(byteArrayOf(3, 4))
+        val first = turns.end()!!
+        assertNull("over already", turns.end())
+        assertEquals(listOf<Byte>(1, 2, 3, 4), turns.recordingOf(first)!!.toList())
+
+        assertFalse(turns.onLiveWords("No, a ver.")!!.hasFailed)
+        assertEquals("Ne haber?", turns.onWrittenDown(first, "Ne haber?"))
+        assertNull("known better", turns.onLiveWords(" Late"))
+
+        turns.begin()
+        val second = turns.end()!!
+        turns.onLiveWords(" Bana ifx'i")
+        assertEquals("Bana ifx'i", turns.onWrittenDown(second, null))
+        assertEquals("the rest is shown, too", " Bana ifx'i anlat.", turns.onLiveWords(" anlat.")!!.takeIf { it.hasFailed }?.liveWords.toString())
+
+        turns.begin()
+        assertEquals("a noise", "", turns.onWrittenDown(turns.end()!!.also { turns.onLiveWords("나이스 샷.") }, ""))
+        assertFalse(turns.isLatest(second))
+        assertEquals(3, turns.count)
+    }
+
+    @Test
+    fun `a recording that is too long is left to Gemini Live`() {
+        val turns = SpokenTurns()
+        turns.begin()
+        repeat(61) { turns.onSound(ByteArray(32_000)) }
+        assertNull(turns.recordingOf(turns.end()!!))
+    }
+
+    @Test
+    fun `a Spark is only deleted after the user has answered`() {
+        val confirmation = DeleteConfirmation()
+        assertFalse("asked first", confirmation.isConfirmed("water", turn = 4))
+        assertFalse("nobody has answered yet", confirmation.isConfirmed("water", turn = 4))
+        assertFalse("another one", confirmation.isConfirmed("bill", turn = 5))
+        assertTrue(confirmation.isConfirmed("water", turn = 5))
+        assertFalse("it counts once", confirmation.isConfirmed("water", turn = 5))
+        assertFalse("that was long ago", confirmation.isConfirmed("bill", turn = 9))
+        assertTrue(confirmation.isConfirmed("bill", turn = 11))
+    }
+
+    // ---- Transcripts ----
+
+    @Test
+    fun `the name of the app is written correctly, and nothing else is changed`() {
+        assertEquals("Bana ifx'i anlatsana.", withOwnName("Bana AFX'i anlatsana."))
+        for (heard in listOf("Hafix", "IFX", "İfix", "ifiks", "Afiks", "I.F.X", "FX", "Efiks", "İfex", "İfx")) assertEquals("ifx nedir?", withOwnName("$heard nedir?"))
+        for (text in listOf("If X happens, turn it on.", "Hafıza dolu", "Fix it", "Eksik mi?", "affix", "Netflix")) assertEquals(text, withOwnName(text))
     }
 
     // ---- Language ----

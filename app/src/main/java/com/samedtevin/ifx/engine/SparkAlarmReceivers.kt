@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.samedtevin.ifx.auth.FirebaseAuthService
+import com.samedtevin.ifx.data.UserPreferencesDataStore
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
@@ -11,10 +12,14 @@ import com.samedtevin.ifx.gmail.GmailAuthManager
 import com.samedtevin.ifx.gmail.GmailAuthOutcome
 import com.samedtevin.ifx.gmail.GmailInboxService
 import com.samedtevin.ifx.gmail.GmailScanResult
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkParamType
+import com.samedtevin.ifx.home.ui.localizeRunText
+import com.samedtevin.ifx.home.ui.localizedTitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -51,7 +56,9 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                 val triggerKind = IfxWorkflowEngine.classifyTrigger(sparkBeforeRun)
 
                 val dispatcher = IfxPlatformActionDispatcher(context = appContext)
+                val language = UserPreferencesDataStore.observePreferences(appContext).first().language
                 var executionContext = SparkExecutionContext(
+                    language = language,
                     enforceStrictTriggerMatch = action == IfxSparkScheduler.ACTION_EXECUTE_SCHEDULED_SPARK
                 )
                 var shouldExecute = true
@@ -81,6 +88,7 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                                         val aiSchedule = GmailInboxService.analyzeFullEmailWithAi(email)
                                         matchedEmailId = email.id
                                         executionContext = SparkExecutionContext(
+                                            language = language,
                                             sampleIncomingText = email.toIncomingTriggerText(aiSummary = aiSchedule?.summary),
                                             eventTitleOverride = aiSchedule?.eventTitle ?: email.subject,
                                             eventStartMillisOverride = aiSchedule?.startMillis,
@@ -120,8 +128,8 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                         dispatcher.sendNotification(
                             sparkId = "${sparkId}_done",
                             sparkTitle = sparkBeforeRun.title,
-                            title = "${sparkBeforeRun.title} executed",
-                            message = outcome.summary
+                            title = IfxText.SPARK_EXECUTED.of(language, sparkBeforeRun.localizedTitle(language)),
+                            message = localizeRunText(outcome.summary, language)
                         )
                     }
                 }

@@ -362,6 +362,9 @@ fun localizedAssistantActionLabel(
         }
     }
     is IfxAssistantAction.ShowSparkCard -> action.spark.localizedTitle(language)
+    is IfxAssistantAction.OpenSpark -> action.spark.localizedTitle(language)
+    is IfxAssistantAction.DeleteSpark -> action.spark.localizedTitle(language)
+    is IfxAssistantAction.RunSpark -> action.spark.localizedTitle(language)
     IfxAssistantAction.ClearConversation -> when (language) {
         AppLanguage.ENGLISH -> "Conversation cleared"
         AppLanguage.TURKISH -> "Konuşma temizlendi"

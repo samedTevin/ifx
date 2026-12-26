@@ -252,7 +252,7 @@ fun builderStringsForLanguage(language: AppLanguage): IfxBuilderAndDetailStrings
         fixNode = "Korrigieren",
         gotIt = "Verstanden",
         dismiss = "Schließen",
-        visualBuilderTitle = "Visueller Builder",
+        visualBuilderTitle = "Visueller Editor",
         visualBuilderSub = "Passe IFX-Sparks an oder baue eigene Abläufe.",
         createOwnSparkBtn = "+ Eigenen Spark erstellen",
         byIfxInputsTag = "VON IFX · EINGABEN ANPASSEN",
@@ -266,7 +266,7 @@ fun builderStringsForLanguage(language: AppLanguage): IfxBuilderAndDetailStrings
         aboutThisSpark = "Über diesen Spark",
         runNow = "▶ Jetzt starten",
         runningNow = "Läuft…",
-        openBuilderBtn = "Builder  →",
+        openBuilderBtn = "Editor  →",
         openGoogleCalendar = "Google Kalender öffnen  ↗",
         serviceCalendar = "Kalender",
         serviceNotebook = "Notizbuch",
@@ -414,7 +414,7 @@ fun builderStringsForLanguage(language: AppLanguage): IfxBuilderAndDetailStrings
         fixNode = "Correggi",
         gotIt = "Capito",
         dismiss = "Chiudi",
-        visualBuilderTitle = "Builder Visivo",
+        visualBuilderTitle = "Editor Visivo",
         visualBuilderSub = "Personalizza gli Spark ifx o crea i tuoi flussi.",
         createOwnSparkBtn = "+ Crea il tuo Spark",
         byIfxInputsTag = "DI IFX · PERSONALIZZA DATI",
@@ -428,7 +428,7 @@ fun builderStringsForLanguage(language: AppLanguage): IfxBuilderAndDetailStrings
         aboutThisSpark = "Informazioni su questo Spark",
         runNow = "▶ Avvia ora",
         runningNow = "In esecuzione…",
-        openBuilderBtn = "Builder  →",
+        openBuilderBtn = "Editor  →",
         openGoogleCalendar = "Apri Google Calendar  ↗",
         serviceCalendar = "Calendario",
         serviceNotebook = "Taccuino",
@@ -600,7 +600,12 @@ fun builderStringsForLanguage(language: AppLanguage): IfxBuilderAndDetailStrings
     )
 }
 
-fun localizeBuilderNodeLabel(rawLabel: String, b: IfxBuilderAndDetailStrings): String = when (rawLabel) {
+fun localizeBuilderNodeLabel(
+    rawLabel: String,
+    b: IfxBuilderAndDetailStrings,
+    language: AppLanguage
+): String = when (rawLabel) {
+    "AI Step" -> IfxText.AI_STEP.of(language)
     "If" -> b.ifLabel
     "Then do" -> b.thenDoLabel
     "And do" -> b.andDoLabel

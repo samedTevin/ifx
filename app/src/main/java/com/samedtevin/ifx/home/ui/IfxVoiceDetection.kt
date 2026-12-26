@@ -667,12 +667,21 @@ internal class LearnedEcho {
     /** For how long some of the assistant's voice can still arrive after playback has stopped. */
     var tailMs = 400
 
+    /** By how much too early it may seem to arrive, as nobody knows exactly when a sound is heard. */
+    var earlyMs = 120
+
+    /** How loud the user usually is in the microphone. 0 as long as nobody has spoken. */
+    var voiceRms = 0f
+
     /** How much of it was heard since the last time that it passed for a user. */
     var framesWithoutMistake = 0
 
     /** A single word is over before there is any proof. Trusted until that goes wrong once. */
     var trustsShortWords = true
 }
+
+/** Comes after the last frame of what somebody said. */
+internal val VOICE_ENDS = ByteArray(0)
 
 /**
  * Decides what the server hears for each microphone frame.
@@ -740,6 +749,49 @@ internal class LiveMicGate(
             get() = if (surplus == 0f) 0f else ln(surplus).coerceIn(-0.5f, 2.5f) * if (leftVoiced) 1f else 0.5f
     }
 
+    /** What is being sent. Most of it is for the log only: bad recordings explain misunderstandings. */
+    private class Words {
+        private var frames = 0
+        private var voiced = 0
+        private var energy = 0f
+        private var peak = 0
+        private var clipped = 0
+
+        /** Which of the latest frames were voiced. */
+        private var latest = 0
+
+        /** Whether there was a syllable. Knocking and rustling are loud, but have hardly any voice. */
+        var areSpoken = false
+            private set
+
+        fun begin() {
+            frames = 0
+            latest = 0
+            areSpoken = false
+            voiced = 0
+            energy = 0f
+            peak = 0
+            clipped = 0
+        }
+
+        fun add(frame: Frame) {
+            frames++
+            latest = (latest shl 1 or if (frame.voiced) 1 else 0) and (1 shl SYLLABLE_WINDOW) - 1
+            if (latest.countOneBits() >= SYLLABLE_FRAMES) areSpoken = true
+            if (frame.voiced) voiced++
+            energy += frame.rms * frame.rms
+            for (i in 0 until MIC_FRAME_BYTES / 2) {
+                val value = abs(pcm16At(frame.pcm, i))
+                peak = maxOf(peak, value)
+                if (value >= 32_000) clipped++
+            }
+        }
+
+        override fun toString() = "${frames * MIC_FRAME_MS} ms, voiced=${voiced * MIC_FRAME_MS} ms " +
+            "rms=${sqrt(energy / maxOf(1, frames)).toInt()} peak=$peak clipped=$clipped"
+    }
+
+    private val words = Words()
     private val detector = VoiceDetector()
     private val echo = EchoFinder(played, maxEchoDelayMs)
     private val canceller = EchoCanceller(played)
@@ -747,7 +799,16 @@ internal class LiveMicGate(
     private val recent = ArrayDeque<Frame>()
     private val lastBlock = ArrayDeque<Frame>()
     private val waiting = ArrayDeque<ByteArray>()
-    private val silence = ByteArray(MIC_FRAME_BYTES)
+
+    /** The beginning of what may be no more than a noise. */
+    private val untold = ArrayList<ByteArray>()
+
+    /** Whether the server knows that somebody is talking, and so waits for [VOICE_ENDS]. */
+    private var isTold = false
+    private var assistantHeardAtMs = Long.MIN_VALUE / 2
+
+    /** Takes the place of a frame that nobody should hear. */
+    val silence = ByteArray(MIC_FRAME_BYTES)
 
     /** Whether somebody's voice is being sent. */
     var isOpen = false
@@ -780,6 +841,7 @@ internal class LiveMicGate(
     private var nextProbeMs = 0L
     private var suspectedAtMs = 0L
     private var isShortWord = false
+    private var isAsLoudAsUser = false
     private var lastSimilarity = 0f
     private var lastDoubtMs = Long.MIN_VALUE / 2
 
@@ -804,24 +866,47 @@ internal class LiveMicGate(
 
     /**
      * @param startMs when the frame was recorded, on [audioClockMs].
-     * @return the frames to send, oldest first. Empty while they are held for a tool call.
+     * @return the frames to send, oldest first, and [VOICE_ENDS] once somebody has finished talking.
+     * Empty while they are held for a tool call.
      */
     fun process(pcm: ByteArray, startMs: Long, holdForToolCall: Boolean = false): List<ByteArray> {
-        val send = decide(pcm, startMs)
+        val send = tell(decide(pcm, startMs))
         if (holdForToolCall) {
             // Gemini can close the socket if audio arrives while a tool call is pending.
             send.filterTo(waiting) { it !== silence }
-            while (waiting.size > MAX_WAITING_FRAMES) waiting.removeFirst()
+            while (waiting.size > MAX_WAITING_FRAMES) waiting.removeAt(waiting.indexOfFirst { it !== VOICE_ENDS })
             return emptyList()
         }
         if (waiting.isEmpty()) return send
         return (waiting + send).also { waiting.clear() }
     }
 
+    /**
+     * The server answers whatever it is told about, and breaks off its reply for it. So it hears of
+     * nothing without a syllable in it, and of the end only when it is certain that nobody goes on.
+     */
+    private fun tell(frames: List<ByteArray>): List<ByteArray> = when {
+        isOpen && !isTold && !words.areSpoken -> {
+            untold += frames
+            while (untold.size > MAX_UNTOLD_FRAMES) untold.removeAt(0)
+            emptyList()
+        }
+        isOpen -> {
+            isTold = true
+            (untold + frames).also { untold.clear() }
+        }
+        isTold && !isProbing -> {
+            isTold = false
+            frames + VOICE_ENDS
+        }
+        else -> frames.also { untold.clear() }
+    }
+
     private fun decide(pcm: ByteArray, recordedAtMs: Long): List<ByteArray> {
         val startSample = follow(recordedAtMs * SAMPLES_PER_MS)
         val startMs = startSample / SAMPLES_PER_MS
-        val echoIsPossible = isHeard(startMs - if (pausesToListen) learned.tailMs else maxEchoDelayMs, startMs + MIC_FRAME_MS)
+        val echoIsPossible = if (pausesToListen) isAssistantHeard(startMs) else isHeard(startMs - maxEchoDelayMs, startMs + MIC_FRAME_MS)
+        if (echoIsPossible) assistantHeardAtMs = startMs
         detector.analyze(pcm, learnRoom = !echoIsPossible)
         val left = if (echoIsPossible) canceller.subtract(detector.samples, startSample) else detector.samples.copyOf()
         val frame = Frame(
@@ -873,7 +958,8 @@ internal class LiveMicGate(
             if (!pausesToListen) watchForNoEcho(startMs, hasSound)
         }
 
-        if (isOpen && pausesToListen && !frame.clean) {
+        // Not the reply that was just stopped for them: that is over.
+        if (isOpen && pausesToListen && !frame.clean && isHeard(startMs, startMs + MIC_FRAME_MS + learned.earlyMs)) {
             // A reply begins. Whoever is still talking gets to finish first.
             val isTalking = quietFrames <= STILL_TALKING_FRAMES
             close()
@@ -892,7 +978,7 @@ internal class LiveMicGate(
             val firstWord = when {
                 isProbing -> listen(frame)
                 echoIsPossible -> -1.also { if (startMs >= nextProbeMs && isSuspicious(startMs)) pauseToListen(suspectedAtMs) }
-                else -> startOfSpeech()
+                else -> startOfSpeech().let { if (it >= 0 && isLoudEnough(frame)) it else -1 }
             }
             return if (firstWord >= 0) open(firstWord, interrupting = isProbing) else listOf(silence)
         }
@@ -932,6 +1018,8 @@ internal class LiveMicGate(
         heardVoice = true
         quietFrames = 0
         level = levelOf(recent.last().rms)
+        words.begin()
+        recent.drop(firstVoice).forEach(words::add)
         gain = if (interrupting) (CLEAR_VOICE_RMS / recent.maxOf { if (it.voiced) it.rms else 1f }).coerceIn(1f, MAX_GAIN) else 1f
         // An interrupting user is sent with their softer syllables, although those contain echo.
         return recent.drop(maxOf(0, firstVoice - if (interrupting) 5 else PRE_ROLL_FRAMES))
@@ -943,6 +1031,10 @@ internal class LiveMicGate(
     private fun whileOpen(frame: Frame, hasSound: Boolean): ByteArray {
         val passes = frame.clean || isInterrupting
         val isUser = hasSound && frame.clean || isInterrupting && isUser(frame)
+        words.add(frame)
+        if (frame.voiced && frame.clean && !isInterrupting) {
+            learned.voiceRms += (frame.rms - learned.voiceRms) * if (learned.voiceRms == 0f) 1f else 0.05f
+        }
         quietFrames = if (isUser) 0 else quietFrames + 1
         level = if (hasSound && passes) levelOf(frame.rms) else 0f
         if (frame.voiced && frame.clean && ++voicedFrames == INTERRUPTING_FRAMES) onInterrupt()
@@ -971,6 +1063,7 @@ internal class LiveMicGate(
     }
 
     private fun close() {
+        log("Voice ends: $words background=${detector.floor.toInt()} usual=${learned.voiceRms.toInt()} interrupting=$isInterrupting")
         isOpen = false
         isInterrupting = false
         hush(false)
@@ -984,6 +1077,11 @@ internal class LiveMicGate(
         mistakes = minOf(mistakes + 2, MAX_MISTAKES)
         nextProbeMs = nextSample / SAMPLES_PER_MS + AFTER_FALSE_ALARM_MS
         if (isShortWord) learned.trustsShortWords = false else learned.tailMs = minOf(learned.tailMs + 150, MAX_TAIL_MS)
+    }
+
+    /** See [LiveMicCapture.onStoppedAtOnce]. Otherwise the answer to that would stop itself again. */
+    fun onStoppedAtOnce() {
+        learned.earlyMs = minOf(learned.earlyMs + 150, MAX_EARLY_MS)
     }
 
     private fun hush(on: Boolean) {
@@ -1002,14 +1100,18 @@ internal class LiveMicGate(
         // A phone that removes nothing drowns the user out, but its echo can be subtracted here.
         fun loudness(frame: Frame) = if (frame.hasEcho) frame.leftRms else frame.rms
         // Not the end of a word: that is only its echo in the room, which resembles nothing any more.
-        val quietest = maxOf(MIN_SUSPICIOUS_RMS, detector.floor * 2.5f, voice.maxOf(::loudness) * 0.3f)
+        val loudest = voice.maxOf(::loudness)
+        // What a phone fails to remove of the echo is far quieter than people talk to it.
+        if (loudest < learned.voiceRms * QUIETEST_INTERRUPTION) return false
+        val quietest = maxOf(MIN_SUSPICIOUS_RMS, detector.floor * 2.5f, loudest * 0.3f)
         fun isVoice(frame: Frame) = (if (frame.hasEcho) frame.leftVoiced else frame.voiced) && loudness(frame) >= quietest
         if (voice.count(::isVoice) < SUSPICIOUS_FRAMES || voice.takeLast(2).none(::isVoice)) return false
         val first = voice.first(::isVoice)
         val from = first.startMs - MIC_FRAME_MS
         val parts = voice.filter { it.startMs >= from }
         val similarity = matcher.similarity(
-            joined(parts) { if (it.hasEcho) it.left else it.heard }, parts.first().startMs * SAMPLES_PER_MS, learned.tailMs
+            joined(parts) { if (it.hasEcho) it.left else it.heard },
+            (parts.first().startMs + learned.earlyMs) * SAMPLES_PER_MS, learned.tailMs + learned.earlyMs
         )
         lastSimilarity = similarity
         if (similarity >= SAME_VOICE - 0.03f * mistakes) {
@@ -1020,9 +1122,25 @@ internal class LiveMicGate(
         return true
     }
 
+    /**
+     * Whether what is heard can be the user, going by how loud they usually are: right after the
+     * assistant it may be the rest of its echo. At other times nearly everything can be.
+     */
+    private fun isLoudEnough(frame: Frame): Boolean {
+        val loudest = recent.maxOf { if (it.voiced || it.loud) it.rms else 0f }
+        if (frame.startMs - assistantHeardAtMs < ECHO_FORGOTTEN_MS) {
+            return loudest >= maxOf(MIN_SUSPICIOUS_RMS, learned.voiceRms * QUIETEST_INTERRUPTION)
+        }
+        if (loudest >= learned.voiceRms * QUIETEST_VOICE) return true
+        // Somebody who goes on like that has moved away from the phone.
+        if (frame.voiced) learned.voiceRms *= 0.95f
+        return false
+    }
+
     private fun pauseToListen(suspectedAtMs: Long) {
         this.suspectedAtMs = suspectedAtMs
         log("Is the user talking? similarity=$lastSimilarity mistakes=$mistakes loudness=${recent.takeLast(SUSPICIOUS_WINDOW).map { it.rms.toInt() }}")
+        isAsLoudAsUser = learned.voiceRms > 0 && recent.takeLast(SUSPICIOUS_WINDOW).any { it.voiced && it.rms >= learned.voiceRms * 0.5f }
         isProbing = true
         hush(true)
     }
@@ -1035,7 +1153,8 @@ internal class LiveMicGate(
         val firstWord = recent.indexOfFirst { it.startMs >= suspectedAtMs }.coerceAtLeast(0)
         fun isClean(i: Int) = recent[i].clean && recent[i].startMs >= hushedAtMs
         isShortWord = false
-        if (firstWindow(OVER_ECHO_WINDOW, PROOF_FRAMES) { isClean(it) && recent[it].voiced } != null) return firstWord
+        fun isProof(i: Int) = isClean(i) && recent[i].voiced && recent[i].rms >= learned.voiceRms * QUIETEST_INTERRUPTION / 2
+        if (firstWindow(OVER_ECHO_WINDOW, PROOF_FRAMES, ::isProof) != null) return firstWord
         val listenedMs = frame.startMs + MIC_FRAME_MS - hushedAtMs - learned.tailMs
         val hearsSomething = recent.indices.any { isClean(it) && recent[it].voiced }
         if (listenedMs < if (hearsSomething) LISTEN_LONGER_MS else LISTEN_MS) return -1
@@ -1043,7 +1162,7 @@ internal class LiveMicGate(
         // A single word like "stop" is over by now. Whoever is not heard says it again.
         val isRepeated = suspectedAtMs - lastDoubtMs < REPEATED_WITHIN_MS
         isShortWord = learned.trustsShortWords && if (isRepeated) {
-            lastSimilarity < OTHER_WORD_AGAIN
+            lastSimilarity < OTHER_WORD_AGAIN || isAsLoudAsUser
         } else {
             lastSimilarity < OTHER_WORD && learned.framesWithoutMistake >= SHORT_WORD_LEARNING_FRAMES
         }
@@ -1113,7 +1232,8 @@ internal class LiveMicGate(
     /** The echo sounds different from now on, so what is left of it says nothing about a user yet. */
     private fun relearnWhatIsLeft() {
         leftFrames = 0
-        if (isProbing) endProbe()
+        // A paused assistant is silent, so [listen] needs no echo level. The user's own voice can look like a late echo.
+        if (isProbing && !pausesToListen) endProbe()
     }
 
     private fun endProbe() {
@@ -1148,7 +1268,7 @@ internal class LiveMicGate(
         frame.surplus = if (hasEcho && leftFrames >= ECHO_LEARNING_FRAMES) frame.leftRms / expected else 0f
         frame.clean = !hasEcho || frame.overEcho
         if (pausesToListen) {
-            frame.clean = !isHeard(frame.startMs - learned.tailMs, frame.startMs + MIC_FRAME_MS)
+            frame.clean = !isAssistantHeard(frame.startMs)
             frame.nearEcho = false
             // What the phone has already cleaned only gets worse.
             frame.hasEcho = frame.hasEcho && echoGain >= RAW_ECHO
@@ -1249,6 +1369,10 @@ internal class LiveMicGate(
 
     private fun isHeard(fromMs: Long, toMs: Long) = played.level(fromMs, toMs) > AUDIBLE_RMS
 
+    /** On a phone: whether a frame that began at [startMs] can contain the assistant's voice. */
+    private fun isAssistantHeard(startMs: Long) =
+        isHeard(startMs - learned.tailMs, startMs + MIC_FRAME_MS + learned.earlyMs)
+
     private fun levelOf(rms: Float) = (rms / 3_800f).coerceIn(0.14f, 1f)
 
     companion object {
@@ -1293,6 +1417,14 @@ internal class LiveMicGate(
         private const val SUSPICIOUS_WINDOW = 320 / MIC_FRAME_MS
         private const val SUSPICIOUS_FRAMES = 3
         private const val MIN_SUSPICIOUS_RMS = 200f
+
+        /** Of the user's usual loudness. Seen on a phone: 0.1 to 0.2 for echo, about 1 for the user. */
+        private const val QUIETEST_INTERRUPTION = 0.25f
+        private const val QUIETEST_VOICE = 0.05f
+        private const val ECHO_FORGOTTEN_MS = 2_000
+        private const val SYLLABLE_FRAMES = 3
+        private const val SYLLABLE_WINDOW = 8
+        private const val MAX_UNTOLD_FRAMES = 1_000 / MIC_FRAME_MS
         private const val SAME_VOICE = 0.28f
         private const val OTHER_WORD = 0.13f
         private const val OTHER_WORD_AGAIN = 0.18f
@@ -1303,6 +1435,7 @@ internal class LiveMicGate(
         private const val REPEATED_WITHIN_MS = 4_000
         private const val AFTER_FALSE_ALARM_MS = 4_000
         private const val MAX_TAIL_MS = 700
+        private const val MAX_EARLY_MS = 570
         private const val SHORT_WORD_LEARNING_FRAMES = 5_000 / MIC_FRAME_MS
         private const val FORGIVEN_AFTER_FRAMES = 15_000 / MIC_FRAME_MS
         private const val SAME_VOICE_FRAMES = 8

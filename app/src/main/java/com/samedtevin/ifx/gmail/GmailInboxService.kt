@@ -60,7 +60,7 @@ object GmailInboxService {
 
     private const val BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
     private const val TIMEOUT_MS = 10_000
-    private val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash-lite")
+    private val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
     suspend fun searchLatestMatchingEmail(
         accessToken: String,

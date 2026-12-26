@@ -110,6 +110,9 @@ internal fun liveSystemPrompt(
            - Switch app language & translate current chat -> call setLanguage(languageCode, translateConversation=true).
            - Open Home, Builder, Notebook, Profile, or New Spark Creator -> call navigateToScreen, but only when the user asks to go there. Explain things in words.
            - Turn a Spark on or off -> call toggleSpark.
+           - Go to a Spark, show or edit it -> call openSpark.
+           - Run, start or try a Spark now -> call runSpark.
+           - Delete a Spark -> call deleteSpark right away. It asks you to get a yes first; call it again once you have it. Never say that a Spark is deleted before the result says so.
            - End / close the voice conversation, stop listening, or a goodbye like "${phrases.goodbye}" -> ALWAYS call stopVoiceSession. Thanking you is not a goodbye. A mere "${phrases.stop}" or "${phrases.wait}" only means that you should stop talking: say "${phrases.listening}" and go on listening.
            - Delete / remove / clear the current conversation -> ALWAYS call clearConversation.
            - Start a new chat -> call startNewChat.

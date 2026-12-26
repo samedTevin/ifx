@@ -1679,7 +1679,7 @@ private fun ProfileTabRunHistoryCard(
             ) {
                 Text(
                     text = when {
-                        isFailed -> "FAILED"
+                        isFailed -> IfxText.FAILED.of(appLanguage)
                         isDryRun -> strings.filterDryRun.uppercase()
                         else -> strings.filterLive.uppercase()
                     },
@@ -1707,6 +1707,9 @@ private fun ProfileRunTraceDetailSheet(
     val fg = if (isDark) Color.White else IfxBlack
     val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     val isFailed = entry.status == RunExecutionStatus.FAILED
+    val appLanguage = LocalIfxLanguage.current
+    val strings = stringsForLanguage(appLanguage)
+    val modeLabel = if (entry.mode == RunExecutionMode.DRY_RUN) strings.filterDryRun else strings.filterLive
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1742,7 +1745,7 @@ private fun ProfileRunTraceDetailSheet(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = entry.sparkTitle,
+                            text = localizeKnownSparkTitle(entry.sparkTitle, appLanguage),
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp,
@@ -1752,7 +1755,7 @@ private fun ProfileRunTraceDetailSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${entry.mode.label} · ${formatRelativeTime(entry.timestampMillis)} · ${formatDurationShort(entry.durationMs)}",
+                            text = "$modeLabel · ${formatRelativeTimeLocalized(entry.timestampMillis, appLanguage, strings)} · ${formatDurationShort(entry.durationMs)}",
                             fontFamily = Inter,
                             fontSize = 12.5.sp,
                             color = subFg
@@ -1795,7 +1798,7 @@ private fun ProfileRunTraceDetailSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = entry.summary,
+                        text = localizeRunText(entry.summary, appLanguage),
                         fontFamily = Inter,
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
@@ -1812,7 +1815,7 @@ private fun ProfileRunTraceDetailSheet(
 
             if (entry.stepTrace.isNotEmpty()) {
                 Text(
-                    text = "EXECUTION TRACE",
+                    text = IfxText.EXECUTION_TRACE.of(appLanguage),
                     fontFamily = Inter,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
@@ -1844,7 +1847,7 @@ private fun ProfileRunTraceDetailSheet(
                                 )
                             }
                             Text(
-                                text = stepLine,
+                                text = localizeRunText(stepLine, appLanguage),
                                 fontFamily = Inter,
                                 fontSize = 13.5.sp,
                                 lineHeight = 19.sp,
@@ -1869,7 +1872,7 @@ private fun ProfileRunTraceDetailSheet(
                         .height(50.dp)
                 ) {
                     Text(
-                        text = "Open Spark  →",
+                        text = IfxText.OPEN_SPARK.of(appLanguage),
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
@@ -1893,7 +1896,7 @@ private fun ProfileRunTraceDetailSheet(
                             val viewIntent = Intent(Intent.ACTION_VIEW).setData(calUri)
                             ctx.startActivity(viewIntent)
                         } catch (_: Exception) {
-                            Toast.makeText(ctx, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, IfxText.NO_CALENDAR_APP.of(appLanguage), Toast.LENGTH_SHORT).show()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1907,7 +1910,7 @@ private fun ProfileRunTraceDetailSheet(
                         .height(50.dp)
                 ) {
                     Text(
-                        text = "Open Google Calendar  ↗",
+                        text = builderStringsForLanguage(appLanguage).openGoogleCalendar,
                         fontFamily = Inter,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
@@ -1969,7 +1972,7 @@ private fun HelpAndAboutSheet(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Close",
+                        contentDescription = IfxText.CLOSE.of(LocalIfxLanguage.current),
                         tint = fg,
                         modifier = Modifier.size(16.dp)
                     )
@@ -2028,7 +2031,7 @@ private fun HelpAndAboutSheet(
                                 }
                             }
                             Text(
-                                text = "Say It. See It. Test It. Run It.",
+                                text = IfxText.TAGLINE.of(appLang),
                                 fontFamily = Inter,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.5.sp,
@@ -2050,7 +2053,7 @@ private fun HelpAndAboutSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        listOf("Offline-First", "Gemini AI", "10 Languages").forEach { pill ->
+                        listOf(IfxText.OFFLINE_FIRST.of(appLang), "Gemini AI", IfxText.TEN_LANGUAGES.of(appLang)).forEach { pill ->
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -2081,9 +2084,9 @@ private fun HelpAndAboutSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val metaRows = listOf(
-                    (if (appLang == AppLanguage.TURKISH) "Geliştirici" else if (appLang == AppLanguage.ARABIC) "المطور" else "Built by") to "Samed Tevin",
-                    (if (appLang == AppLanguage.TURKISH) "Üniversite" else if (appLang == AppLanguage.ARABIC) "الجامعة" else "Institution") to "Altınbaş University",
-                    (if (appLang == AppLanguage.TURKISH) "Lisans" else if (appLang == AppLanguage.ARABIC) "الرخصة" else "License") to "MIT License"
+                    IfxText.BUILT_BY.of(appLang) to "Samed Tevin",
+                    IfxText.INSTITUTION.of(appLang) to "Altınbaş University",
+                    IfxText.LICENSE.of(appLang) to "MIT License"
                 )
                 Column(modifier = Modifier.fillMaxWidth()) {
                     metaRows.forEachIndexed { idx, (label, value) ->

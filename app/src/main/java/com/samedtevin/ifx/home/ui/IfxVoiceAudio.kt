@@ -243,14 +243,23 @@ private class OpenedMic(
  */
 internal class MicClock {
     private var recordedMs = 0L
-    private var offsetMs = Double.MAX_VALUE
+
+    /** How late the latest reads were. The smallest one counts. */
+    private val offsets = ArrayDeque<Long>()
 
     /** @return the start time of a frame of [frameMs] that was read just now. */
     fun startOf(frameMs: Int, nowMs: Long): Long {
         recordedMs += frameMs
-        // Creeps up slowly, to recover if the recorder dropped samples.
-        offsetMs = minOf(offsetMs + 0.5, (nowMs - recordedMs).toDouble())
-        return offsetMs.toLong() + recordedMs - frameMs
+        offsets.addLast(nowMs - recordedMs)
+        // Forgets the older ones, as they are wrong once the recorder has dropped samples: everything
+        // would seem to be recorded too early, and the assistant's voice to come from someone else.
+        while (offsets.size > PROMPT_WITHIN_MS / frameMs) offsets.removeFirst()
+        return offsets.min() + recordedMs - frameMs
+    }
+
+    private companion object {
+        /** Longer than the recorder can keep what was not read yet. */
+        const val PROMPT_WITHIN_MS = 2_000
     }
 }
 
@@ -294,8 +303,10 @@ internal class LiveMicCapture(
     @Volatile
     private var wasFalseAlarm = false
 
-    /** What was sent since somebody began to speak, up to [MAX_WORDS_FRAMES]. */
-    private val latestWords = ArrayList<ByteArray>()
+    @Volatile
+    private var wasStoppedAtOnce = false
+
+    private var upNext: ByteArray? = null
 
     val isRunning: Boolean get() = running
 
@@ -319,24 +330,25 @@ internal class LiveMicCapture(
         wasFalseAlarm = true
     }
 
-    /** Sends what was said last once more. */
-    fun repeatLatestWords() {
-        val words = synchronized(latestWords) { latestWords.toList() }
-        // A little silence first, as the server needs to hear where they begin.
-        repeat(PAUSE_FRAMES) { frames.trySend(ByteArray(MIC_FRAME_BYTES)) }
-        words.forEach { frames.trySend(it) }
+    /** A reply was stopped as soon as it could be heard: most likely by itself. */
+    fun onStoppedAtOnce() {
+        wasStoppedAtOnce = true
     }
 
-    private fun remember(sent: List<ByteArray>, isNew: Boolean) = synchronized(latestWords) {
-        if (isNew) latestWords.clear()
-        for (frame in sent) if (latestWords.size < MAX_WORDS_FRAMES) latestWords.add(frame)
-    }
-
-    /** The next audio to send, merging frames when catching up. Null once capture has ended. */
+    /**
+     * The next audio of somebody's voice, merging frames when catching up, or [VOICE_ENDS].
+     * Waits while nobody talks. Null once capture has ended.
+     */
     suspend fun nextPayload(): ByteArray? {
-        var payload = frames.receiveCatching().getOrNull() ?: return null
-        while (payload.size < MAX_PAYLOAD_BYTES) {
-            payload += frames.tryReceive().getOrNull() ?: break
+        var payload = upNext ?: frames.receiveCatching().getOrNull() ?: return null
+        upNext = null
+        while (payload !== VOICE_ENDS && payload.size < MAX_PAYLOAD_BYTES) {
+            val next = frames.tryReceive().getOrNull() ?: break
+            if (next === VOICE_ENDS) {
+                upNext = next
+                break
+            }
+            payload += next
         }
         return payload
     }
@@ -392,14 +404,16 @@ internal class LiveMicCapture(
                 filled = 0
 
                 val startMs = clock.startOf(MIC_FRAME_MS, audioClockMs())
-                val wasOpen = gate.isOpen
                 if (wasFalseAlarm) {
                     wasFalseAlarm = false
                     gate.onFalseAlarm()
                 }
+                if (wasStoppedAtOnce) {
+                    wasStoppedAtOnce = false
+                    gate.onStoppedAtOnce()
+                }
                 val sent = gate.process(buffer.copyOf(), startMs, holdForToolCall)
-                sent.forEach { frames.trySend(it) }
-                if (gate.isOpen) remember(sent, isNew = !wasOpen)
+                sent.forEach { if (gate.isOpen || it !== gate.silence) frames.trySend(it) }
                 heardVoice = gate.heardVoice
                 isHearingVoice = gate.isOpen
 
@@ -472,8 +486,6 @@ internal class LiveMicCapture(
     private companion object {
         const val MAX_BACKLOG_FRAMES = 15_000 / MIC_FRAME_MS
         const val MAX_PAYLOAD_BYTES = MIC_FRAME_BYTES * 3
-        const val MAX_WORDS_FRAMES = 3_000 / MIC_FRAME_MS
-        const val PAUSE_FRAMES = 200 / MIC_FRAME_MS
         const val MAX_FAILED_READS = 10
         const val MAX_ZERO_FRAMES = 2_000 / MIC_FRAME_MS
         const val MAX_SILENT_REOPENS = 2
@@ -596,6 +608,13 @@ internal class LiveAudioPlayer(
         private set
 
     @Volatile
+    private var speakingSinceMs = 0L
+
+    /** Whether the reply can only be heard for a moment so far: nobody reacts to it that quickly. */
+    val hasJustBegun: Boolean
+        get() = isSpeaking && System.currentTimeMillis() - speakingSinceMs < JUST_BEGUN_MS
+
+    @Volatile
     private var isBuffering = false
 
     @Volatile
@@ -683,6 +702,12 @@ internal class LiveAudioPlayer(
     fun forgetStoppedReply() {
         stopped = null
         if (isResumed && !isIdle) dropCurrent()
+        isResumed = false
+    }
+
+    /** The next reply is the rest of this one: both are heard, one after the other. */
+    @Synchronized
+    fun expectRest() {
         isResumed = false
     }
 
@@ -859,6 +884,7 @@ internal class LiveAudioPlayer(
                     started = true
                     writtenFrames = 0
                 }
+                if (isFirst) speakingSinceMs = System.currentTimeMillis()
                 isSpeaking = true
             }
             flowing = true
@@ -981,6 +1007,7 @@ internal class LiveAudioPlayer(
         private const val PREBUFFER_BYTES = OUTPUT_SAMPLE_RATE / 1000 * PREBUFFER_MS * 2
         private const val MAX_PREBUFFER_WAIT_MS = 300L
         private const val STALLED_TURN_MS = 1_200L
+        private const val JUST_BEGUN_MS = 700L
         private const val LOW_WATER_FRAMES = OUTPUT_SAMPLE_RATE / 1000 * 30
         private const val SLICE_BYTES = OUTPUT_SAMPLE_RATE / 1000 * 20 * 2
         private const val RESUME_BACK_BYTES = OUTPUT_SAMPLE_RATE * 2

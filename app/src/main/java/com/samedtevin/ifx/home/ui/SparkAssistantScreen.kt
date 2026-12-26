@@ -106,6 +106,7 @@ import com.samedtevin.ifx.data.IfxAiMode
 import com.samedtevin.ifx.data.IfxAiVoicePreset
 import com.samedtevin.ifx.data.UserPreferencesDataStore
 import com.samedtevin.ifx.data.UserSessionPreferences
+import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -121,7 +122,14 @@ private data class AssistantChatMessage(
     val isUser: Boolean,
     val text: String,
     val action: IfxAssistantAction = IfxAssistantAction.None
-)
+) {
+    /** The user has said something, but it is not known yet what. */
+    val isBeingWrittenDown get() = isUser && text == HEARD
+
+    companion object {
+        const val HEARD = "…"
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,7 +148,11 @@ fun SparkAssistantScreen(
     onSetLanguage: (AppLanguage) -> Unit = {},
     onOpenNewSparkCreator: () -> Unit = {},
     onToggleSparkEnabled: (String, Boolean) -> Unit,
+    onOpenSpark: (SparkRoutineItem) -> Unit,
     onOpenSparkInBuilder: (SparkRoutineItem) -> Unit,
+    onDeleteSpark: (SparkRoutineItem) -> Unit,
+    onRestoreSpark: (SparkRoutineItem) -> Unit,
+    onRunSpark: (SparkRoutineItem) -> Unit,
     onAddGeneratedSpark: (SparkRoutineItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -181,7 +193,6 @@ fun SparkAssistantScreen(
     var modePickerOpen by remember { mutableStateOf(false) }
 
     var inputText by remember { mutableStateOf("") }
-    var activeLiveUserMsgId by remember { mutableStateOf<String?>(null) }
     var activeLiveAssistantMsgId by remember { mutableStateOf<String?>(null) }
     var isThinking by remember { mutableStateOf(false) }
     var isBuildingSpark by remember { mutableStateOf(false) }
@@ -230,7 +241,7 @@ fun SparkAssistantScreen(
         val convId = activeConversationId ?: "conv_${System.currentTimeMillis()}".also {
             activeConversationId = it
         }
-        val persistedMsgs = messages.map { msg ->
+        val persistedMsgs = messages.filterNot { it.isBeingWrittenDown }.map { msg ->
             val encoded = SparkAssistantStore.encodeAction(msg.action)
             encoded.copy(
                 id = msg.id,
@@ -253,10 +264,16 @@ fun SparkAssistantScreen(
         SparkAssistantStore.save(context, ownerKey, nextList, convId)
     }
 
+    fun replaceAction(messageId: String, action: IfxAssistantAction) {
+        val index = messages.indexOfFirst { it.id == messageId }
+        if (index < 0) return
+        messages[index] = messages[index].copy(action = action)
+        persistCurrentMessages()
+    }
+
     fun startNewConversation(force: Boolean = false) {
         if (isThinking && !force) return
         activeConversationId = null
-        activeLiveUserMsgId = null
         activeLiveAssistantMsgId = null
         messages.clear()
         SparkAssistantStore.save(context, ownerKey, conversations, null)
@@ -264,7 +281,6 @@ fun SparkAssistantScreen(
 
     fun deleteConversationById(targetId: String?, force: Boolean = false) {
         if (isThinking && !force) return
-        activeLiveUserMsgId = null
         activeLiveAssistantMsgId = null
         if (targetId == null) {
             messages.clear()
@@ -305,7 +321,7 @@ fun SparkAssistantScreen(
             snapshot.forEachIndexed { idx, oldMsg ->
                 val liveIdx = messages.indexOfFirst { it.id == oldMsg.id }
                 val newText = translated.getOrNull(idx)
-                if (liveIdx >= 0 && !newText.isNullOrBlank()) {
+                if (liveIdx >= 0 && !newText.isNullOrBlank() && messages[liveIdx].text == oldMsg.text) {
                     messages[liveIdx] = messages[liveIdx].copy(text = newText)
                 }
             }
@@ -321,20 +337,19 @@ fun SparkAssistantScreen(
         voicePreset = selectedVoicePreset,
         shouldGreetOnConnect = isVoiceWelcomeDue,
         onGreeted = onVoiceWelcomed,
-        onUserTranscriptChunk = { chunk ->
+        onUserSpoke = { id ->
             activeLiveAssistantMsgId = null
-            val existingIdx = activeLiveUserMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
-            if (existingIdx >= 0) {
-                val prev = messages[existingIdx]
-                messages[existingIdx] = prev.copy(text = joinLiveTranscript(prev.text, chunk))
-            } else {
-                val newId = "live_u_${System.currentTimeMillis()}"
-                activeLiveUserMsgId = newId
-                messages.add(AssistantChatMessage(id = newId, isUser = true, text = chunk.trimStart()))
+            messages.add(AssistantChatMessage(id = id, isUser = true, text = AssistantChatMessage.HEARD))
+        },
+        onUserWords = { id, words ->
+            // It is gone if the chat was cleared in the meantime.
+            val index = messages.indexOfLast { it.id == id }
+            if (index >= 0) {
+                if (words.isEmpty()) messages.removeAt(index) else messages[index] = messages[index].copy(text = words)
+                persistCurrentMessages(firstUserPrompt = messages.firstOrNull { it.isUser && !it.isBeingWrittenDown }?.text)
             }
         },
         onAssistantTranscriptChunk = { chunk ->
-            activeLiveUserMsgId = null
             val existingIdx = activeLiveAssistantMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
             if (existingIdx >= 0) {
                 val prev = messages[existingIdx]
@@ -346,7 +361,6 @@ fun SparkAssistantScreen(
             }
         },
         onActionExecuted = { action, label ->
-            activeLiveUserMsgId = null
             val existingIdx = activeLiveAssistantMsgId?.let { id -> messages.indexOfLast { it.id == id } } ?: -1
             if (existingIdx >= 0) {
                 val prev = messages[existingIdx]
@@ -365,6 +379,9 @@ fun SparkAssistantScreen(
             }
             statusActionNote = when (action) {
                 is IfxAssistantAction.OpenPage -> "${aStrings.openingPrefix} ${localizedAssistantActionLabel(action, appLanguage)}"
+                is IfxAssistantAction.OpenSpark -> "${aStrings.openingPrefix} ${localizedAssistantActionLabel(action, appLanguage)}"
+                is IfxAssistantAction.DeleteSpark ->
+                    IfxText.SPARK_DELETED.of(appLanguage, localizedAssistantActionLabel(action, appLanguage))
                 is IfxAssistantAction.ShowSparkCard -> localizedAssistantActionLabel(action, appLanguage)
                 else -> label
             }
@@ -375,6 +392,10 @@ fun SparkAssistantScreen(
         onNavigateTab = onNavigateTab,
         onOpenNewSparkCreator = onOpenNewSparkCreator,
         onToggleSparkEnabled = onToggleSparkEnabled,
+        onOpenSpark = onOpenSpark,
+        onOpenSparkInBuilder = onOpenSparkInBuilder,
+        onDeleteSpark = onDeleteSpark,
+        onRunSpark = onRunSpark,
         onSetLanguage = onSetLanguage,
         onTranslateConversation = { targetLang -> translateCurrentConversationTo(targetLang) },
         onClearConversation = { deleteConversationById(activeConversationId, force = true) },
@@ -382,10 +403,9 @@ fun SparkAssistantScreen(
         onCloseAssistant = { onBack() },
         onCloseApp = { (context as? Activity)?.finishAffinity() },
         onSessionEnded = {
-            activeLiveUserMsgId = null
             activeLiveAssistantMsgId = null
             if (messages.isNotEmpty()) {
-                val firstUser = messages.firstOrNull { it.isUser }?.text
+                val firstUser = messages.firstOrNull { it.isUser && !it.isBeingWrittenDown }?.text
                 persistCurrentMessages(firstUserPrompt = firstUser)
             }
         }
@@ -421,6 +441,7 @@ fun SparkAssistantScreen(
             )
         }
         val historySnapshot = messages.map { it.isUser to it.text }
+        val sparkToConfirm = (messages.lastOrNull()?.action as? IfxAssistantAction.DeleteSpark)?.spark
         messages.add(
             AssistantChatMessage(
                 id = "u_${System.currentTimeMillis()}",
@@ -451,7 +472,7 @@ fun SparkAssistantScreen(
             } else {
                 null
             }
-            val reply = IfxAssistantEngine.respond(
+            var reply = IfxAssistantEngine.respond(
                 userMessage = clean,
                 sparks = sparks,
                 runHistory = runHistory,
@@ -481,6 +502,22 @@ fun SparkAssistantScreen(
                 }
                 is IfxAssistantAction.OpenPage -> {
                     statusActionNote = "${aStrings.openingPrefix} ${localizedAssistantActionLabel(act, appLanguage)}"
+                }
+                is IfxAssistantAction.OpenSpark -> {
+                    statusActionNote = "${aStrings.openingPrefix} ${localizedAssistantActionLabel(act, appLanguage)}"
+                }
+                is IfxAssistantAction.RunSpark -> {
+                    onRunSpark(act.spark)
+                    statusActionNote = localizedAssistantActionLabel(act, appLanguage)
+                }
+                is IfxAssistantAction.DeleteSpark -> if (act.spark.id == sparkToConfirm?.id) {
+                    // They were asked about it just before, and agreed.
+                    onDeleteSpark(act.spark)
+                    // The card moves down to the answer.
+                    messages.lastOrNull { it.action is IfxAssistantAction.DeleteSpark }?.let { replaceAction(it.id, IfxAssistantAction.None) }
+                    val text = IfxText.SPARK_DELETED.of(appLanguage, localizedAssistantActionLabel(act, appLanguage))
+                    reply = reply.copy(text = text)
+                    statusActionNote = text
                 }
                 IfxAssistantAction.ClearConversation -> {
                     deleteConversationById(activeConversationId, force = true)
@@ -1243,6 +1280,53 @@ fun SparkAssistantScreen(
                                         goLabel = "✓",
                                         isDarkApp = isDark,
                                         onGoClick = { onSetLanguage(act.language) }
+                                    )
+                                }
+
+                                is IfxAssistantAction.OpenSpark -> {
+                                    AssistantNavigationPillCard(
+                                        openingLabel = IfxText.OPENING_SPARK_HEADER.of(appLanguage),
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
+                                        goLabel = aStrings.goButton,
+                                        isDarkApp = isDark,
+                                        onGoClick = { onOpenSpark(act.spark) }
+                                    )
+                                }
+
+                                is IfxAssistantAction.RunSpark -> {
+                                    val run = runHistory.firstOrNull { it.sparkId == act.spark.id && it.timestampMillis >= act.startedAtMillis }
+                                    AssistantNavigationPillCard(
+                                        openingLabel = when (run?.status) {
+                                            null -> IfxText.SPARK_STARTED_HEADER.of(appLanguage)
+                                            RunExecutionStatus.FAILED -> IfxText.FAILED.of(appLanguage)
+                                            else -> aStrings.doneStatus.uppercase()
+                                        },
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
+                                        goLabel = aStrings.goButton,
+                                        isDarkApp = isDark,
+                                        onGoClick = { onOpenSpark(act.spark) }
+                                    )
+                                }
+
+                                is IfxAssistantAction.DeleteSpark -> {
+                                    val swipeStrings = swipeStringsFor(appLanguage)
+                                    val exists = sparks.any { it.id == act.spark.id }
+                                    AssistantNavigationPillCard(
+                                        openingLabel = (if (exists) IfxText.DELETE_SPARK_HEADER else IfxText.SPARK_DELETED_HEADER).of(appLanguage),
+                                        pageTitle = localizedAssistantActionLabel(act, appLanguage),
+                                        goLabel = if (exists) swipeStrings.delete else swipeStrings.undoButton,
+                                        isDarkApp = isDark,
+                                        // Only the button deletes, so that it does not happen by accident.
+                                        onCardClick = {},
+                                        onGoClick = {
+                                            if (exists) {
+                                                onDeleteSpark(act.spark)
+                                            } else {
+                                                onRestoreSpark(act.spark)
+                                                // Not the question again: it is one of their Sparks like before.
+                                                replaceAction(msg.id, IfxAssistantAction.ShowSparkCard(act.spark))
+                                            }
+                                        }
                                     )
                                 }
 
@@ -2233,10 +2317,11 @@ private fun AssistantNavigationPillCard(
     pageTitle: String,
     goLabel: String,
     isDarkApp: Boolean,
+    onCardClick: (() -> Unit)? = null,
     onGoClick: () -> Unit
 ) {
     Surface(
-        onClick = onGoClick,
+        onClick = onCardClick ?: onGoClick,
         shape = CircleShape,
         color = IfxBlack,
         border = if (isDarkApp) BorderStroke(1.dp, Color(0xFF2E3631)) else null,
@@ -2288,6 +2373,7 @@ private fun AssistantNavigationPillCard(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(IfxLime)
+                    .clickable(onClick = onGoClick)
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
                 Text(
@@ -2634,9 +2720,9 @@ internal fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = 
         tileCreateTitle = "Spark erstellen",
         tileCreateSub = "In einem Satz beschreiben",
         tileCreatePrompt = "Erinnere mich an E-Mails mit Fristen",
-        tileBuilderTitle = "Builder öffnen",
+        tileBuilderTitle = "Editor öffnen",
         tileBuilderSub = "Ablauf visuell bearbeiten",
-        tileBuilderPrompt = "Builder öffnen",
+        tileBuilderPrompt = "Editor öffnen",
         tileNotebookTitle = "Notizbuch",
         tileNotebookSub = "Deine gespeicherten Notizen",
         tileNotebookPrompt = "Notizbuch öffnen",
@@ -2688,9 +2774,9 @@ internal fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = 
         tileCreateTitle = "Crear un Spark",
         tileCreateSub = "Descríbelo en una frase",
         tileCreatePrompt = "Recuérdame los correos con fecha límite",
-        tileBuilderTitle = "Abrir Builder",
+        tileBuilderTitle = "Abrir el Editor",
         tileBuilderSub = "Edita un flujo visualmente",
-        tileBuilderPrompt = "Abrir Builder",
+        tileBuilderPrompt = "Abrir el Editor",
         tileNotebookTitle = "Cuaderno",
         tileNotebookSub = "Tus notas guardadas",
         tileNotebookPrompt = "Abrir el cuaderno",
@@ -2742,9 +2828,9 @@ internal fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = 
         tileCreateTitle = "Créer un Spark",
         tileCreateSub = "Décrivez-le en une phrase",
         tileCreatePrompt = "Rappelle-moi les e-mails avec une échéance",
-        tileBuilderTitle = "Ouvrir le Builder",
+        tileBuilderTitle = "Ouvrir l'Éditeur",
         tileBuilderSub = "Modifiez un flux visuellement",
-        tileBuilderPrompt = "Ouvrir le Builder",
+        tileBuilderPrompt = "Ouvrir l'Éditeur",
         tileNotebookTitle = "Carnet",
         tileNotebookSub = "Vos notes enregistrées",
         tileNotebookPrompt = "Ouvrir le carnet",
@@ -2796,9 +2882,9 @@ internal fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = 
         tileCreateTitle = "Crea uno Spark",
         tileCreateSub = "Descrivilo in una frase",
         tileCreatePrompt = "Ricordami le email con una scadenza",
-        tileBuilderTitle = "Apri il Builder",
+        tileBuilderTitle = "Apri l'Editor",
         tileBuilderSub = "Modifica un flusso visivamente",
-        tileBuilderPrompt = "Apri il Builder",
+        tileBuilderPrompt = "Apri l'Editor",
         tileNotebookTitle = "Taccuino",
         tileNotebookSub = "Le tue note salvate",
         tileNotebookPrompt = "Apri il taccuino",
@@ -2850,9 +2936,9 @@ internal fun assistantUiStringsFor(language: AppLanguage): AssistantUiStrings = 
         tileCreateTitle = "Criar um Spark",
         tileCreateSub = "Descreva em uma frase",
         tileCreatePrompt = "Lembre-me dos e-mails com prazo",
-        tileBuilderTitle = "Abrir o Builder",
+        tileBuilderTitle = "Abrir o Editor",
         tileBuilderSub = "Edite um fluxo visualmente",
-        tileBuilderPrompt = "Abrir o Builder",
+        tileBuilderPrompt = "Abrir o Editor",
         tileNotebookTitle = "Caderno",
         tileNotebookSub = "Suas notas salvas",
         tileNotebookPrompt = "Abrir o caderno",

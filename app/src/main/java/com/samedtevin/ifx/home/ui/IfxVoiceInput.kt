@@ -80,11 +80,12 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.Voice
-import com.google.firebase.ai.type.activityDetectionConfig
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.liveGenerationConfig
 import com.google.firebase.ai.type.realtimeInputConfig
 import com.samedtevin.ifx.ai.IfxAssistantAction
+import com.samedtevin.ifx.ai.IfxTranscriber
+import com.samedtevin.ifx.ai.findSparks
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.IfxAiMode
@@ -97,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -280,16 +282,12 @@ private fun sanitizeLiveTranscriptChunk(raw: String?): String {
 }
 
 /**
- * Server-side speech detection. The default prefix padding of 0 ms can clip the first syllable.
+ * [LiveMicGate] tells the server when somebody talks. Left to itself, the server now and then missed
+ * whole sentences and short words, or broke off its reply because of a noise.
  */
 @OptIn(PublicPreviewAPI::class)
 private fun liveSpeechDetection() = realtimeInputConfig {
-    automaticActivityDetection = activityDetectionConfig {
-        startSensitivity = ActivityDetectionConfig.Sensitivity.HIGH
-        endSensitivity = ActivityDetectionConfig.Sensitivity.LOW
-        prefixPaddingMs = 40
-        silenceDurationMs = 700
-    }
+    automaticActivityDetection = ActivityDetectionConfig.disabled()
 }
 
 /**
@@ -333,15 +331,33 @@ private suspend fun closeQuietly(session: LiveSession?) {
 }
 
 /**
- * Streams the microphone until capture ends, the session closes or sending keeps failing.
+ * Streams what people say until capture ends, the session closes or sending keeps failing.
  */
 @OptIn(PublicPreviewAPI::class)
-private suspend fun streamMicrophone(mic: LiveMicCapture, session: LiveSession) {
+private suspend fun streamMicrophone(
+    mic: LiveMicCapture,
+    session: LiveSession,
+    turns: SpokenTurns,
+    onSpoken: (SpokenTurns.Turn) -> Unit
+) {
     var consecutiveErrors = 0
+    var isTalking = false
     while (!session.isClosed() && consecutiveErrors < 4) {
         val payload = mic.nextPayload() ?: return
         try {
-            session.sendAudioRealtime(InlineData(payload, "audio/pcm;rate=$INPUT_SAMPLE_RATE"))
+            if (payload === VOICE_ENDS) {
+                turns.end()?.let(onSpoken)
+                if (isTalking) session.sendStopActivityRealtime()
+                isTalking = false
+            } else {
+                if (!isTalking) {
+                    turns.begin()
+                    session.sendStartActivityRealtime()
+                }
+                isTalking = true
+                turns.onSound(payload)
+                session.sendAudioRealtime(InlineData(payload, "audio/pcm;rate=$INPUT_SAMPLE_RATE"))
+            }
             consecutiveErrors = 0
         } catch (e: CancellationException) {
             throw e
@@ -356,13 +372,12 @@ private class LiveAudioPipeline(
     val mic: LiveMicCapture,
     val player: LiveAudioPlayer?,
     val routing: LiveAudioRouting,
+    val turns: SpokenTurns = SpokenTurns(),
     val afterReply: AfterReply = AfterReply(),
     val stoppedReply: StoppedReply = StoppedReply(),
-    val brokenReply: BrokenReply = BrokenReply(),
-    val missedWords: MissedWords = MissedWords()
+    val brokenReply: BrokenReply = BrokenReply()
 ) {
     fun onNewReply() {
-        missedWords.onServerReaction()
         stoppedReply.onNewReply()
         player?.forgetStoppedReply()
     }
@@ -376,22 +391,35 @@ private class LiveAudioPipeline(
 
 /** What was said since the user started talking, for the case that the connection has to be renewed. */
 private class LiveConversation {
-    private val turns = ArrayDeque<Pair<Boolean, StringBuilder>>()
+    /** @param turnId of the user, or null for the assistant. */
+    private class Part(val turnId: String?, var text: String)
+
+    private val parts = ArrayDeque<Part>()
 
     @Synchronized
-    fun add(isUser: Boolean, text: String) {
+    fun addReply(text: String) {
         if (text.isEmpty()) return
-        if (turns.lastOrNull()?.first != isUser) turns.addLast(isUser to StringBuilder())
-        turns.last().second.append(text)
-        while (turns.size > 16) turns.removeFirst()
+        if (parts.isEmpty() || parts.last().turnId != null) add(Part(null, ""))
+        parts.last().text += text
     }
 
     @Synchronized
-    fun lastAssistantWords(): String = turns.lastOrNull { !it.first }?.second?.trim()?.takeLast(300)?.toString().orEmpty()
+    fun setUserWords(turnId: String, text: String) {
+        val known = parts.lastOrNull { it.turnId == turnId }
+        if (known != null) known.text = text else add(Part(turnId, text))
+    }
+
+    private fun add(part: Part) {
+        parts.addLast(part)
+        while (parts.size > 16) parts.removeFirst()
+    }
 
     @Synchronized
-    fun transcript(): String = turns.joinToString("\n") { (isUser, text) ->
-        (if (isUser) "User: " else "You: ") + text.trim().take(600)
+    fun lastAssistantWords(): String = parts.lastOrNull { it.turnId == null }?.text?.trim()?.takeLast(300).orEmpty()
+
+    @Synchronized
+    fun transcript(): String = parts.filter { it.text.isNotBlank() }.joinToString("\n") {
+        (if (it.turnId != null) "User: " else "You: ") + it.text.trim().take(600)
     }
 }
 
@@ -408,11 +436,13 @@ class IfxLiveVoiceController(
 /**
  * Full bidirectional **Firebase AI Logic (Gemini Live API)** voice assistant controller for `ifx AI`.
  * - Connects via `Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(...)` with `ResponseModality.AUDIO`.
- * - Enables `inputAudioTranscription` and `outputAudioTranscription` via `AudioTranscriptionConfig()`
- *   so both user speech and assistant replies stream live into chat bubbles in the active language.
+ * - Shows the assistant's replies as they are transcribed, and what the user said as [IfxTranscriber] wrote it down.
  * - Streams 16 kHz microphone audio via [LiveMicCapture], which records from the moment the user taps the mic,
  *   and plays the 24 kHz Gemini voice via [LiveAudioPlayer] with barge-in interruption.
- * - Intercepts Function Calling tools (`setDarkMode`, `navigateToScreen`, `toggleSpark`, `setLanguage`).
+ * - Intercepts Function Calling tools (`setDarkMode`, `navigateToScreen`, `toggleSpark`, `deleteSpark`, `setLanguage` …).
+ *
+ * @param onUserSpoke the user has said something. The words follow shortly.
+ * @param onUserWords what it was, for the same id. Empty if there were no words.
  */
 @OptIn(PublicPreviewAPI::class)
 @Composable
@@ -424,13 +454,18 @@ fun rememberIfxLiveAssistantController(
     voicePreset: IfxAiVoicePreset = IfxAiVoicePreset.AOEDE,
     shouldGreetOnConnect: Boolean = false,
     onGreeted: () -> Unit = {},
-    onUserTranscriptChunk: (String) -> Unit,
+    onUserSpoke: (id: String) -> Unit,
+    onUserWords: (id: String, words: String) -> Unit,
     onAssistantTranscriptChunk: (String) -> Unit,
     onActionExecuted: (IfxAssistantAction, String) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onNavigateTab: (HomeNavTab) -> Unit,
     onOpenNewSparkCreator: () -> Unit,
     onToggleSparkEnabled: (String, Boolean) -> Unit,
+    onOpenSpark: (SparkRoutineItem) -> Unit,
+    onOpenSparkInBuilder: (SparkRoutineItem) -> Unit,
+    onDeleteSpark: (SparkRoutineItem) -> Unit,
+    onRunSpark: (SparkRoutineItem) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onTranslateConversation: (AppLanguage) -> Unit = {},
     onClearConversation: () -> Unit = {},
@@ -449,13 +484,18 @@ fun rememberIfxLiveAssistantController(
     val latestVoicePreset by rememberUpdatedState(voicePreset)
     val latestShouldGreet by rememberUpdatedState(shouldGreetOnConnect)
     val latestOnGreeted by rememberUpdatedState(onGreeted)
-    val latestOnUserChunk by rememberUpdatedState(onUserTranscriptChunk)
+    val latestOnUserSpoke by rememberUpdatedState(onUserSpoke)
+    val latestOnUserWords by rememberUpdatedState(onUserWords)
     val latestOnAssistantChunk by rememberUpdatedState(onAssistantTranscriptChunk)
     val latestOnAction by rememberUpdatedState(onActionExecuted)
     val latestOnSetTheme by rememberUpdatedState(onSetThemeMode)
     val latestOnNavigate by rememberUpdatedState(onNavigateTab)
     val latestOnOpenCreator by rememberUpdatedState(onOpenNewSparkCreator)
     val latestOnToggleSpark by rememberUpdatedState(onToggleSparkEnabled)
+    val latestOnOpenSpark by rememberUpdatedState(onOpenSpark)
+    val latestOnOpenSparkInBuilder by rememberUpdatedState(onOpenSparkInBuilder)
+    val latestOnDeleteSpark by rememberUpdatedState(onDeleteSpark)
+    val latestOnRunSpark by rememberUpdatedState(onRunSpark)
     val latestOnSetLanguage by rememberUpdatedState(onSetLanguage)
     val latestOnTranslateConversation by rememberUpdatedState(onTranslateConversation)
     val latestOnClearConversation by rememberUpdatedState(onClearConversation)
@@ -476,6 +516,7 @@ fun rememberIfxLiveAssistantController(
     var activeConversation by remember { mutableStateOf<LiveConversation?>(null) }
     var languageSetByVoice by remember { mutableStateOf<AppLanguage?>(null) }
     val manualStopRequested = remember { AtomicBoolean(false) }
+    val deleteConfirmation = remember { DeleteConfirmation() }
 
     LaunchedEffect(statusHint, isListening, isConnecting) {
         if (statusHint != null && !isListening && !isConnecting) {
@@ -549,6 +590,16 @@ fun rememberIfxLiveAssistantController(
         fun report(action: IfxAssistantAction, label: String = localizedAssistantActionLabel(action, latestLanguage)) {
             latestOnAction(action, label)
         }
+        fun withSpark(use: (SparkRoutineItem, title: String) -> FunctionResponsePart): FunctionResponsePart {
+            val query = textArg("sparkTitle")
+            val matches = findSparks(query, latestSparks, latestLanguage)
+            fun titlesOf(sparks: List<SparkRoutineItem>) = sparks.joinToString(", ") { "\"${it.localizedTitle(latestLanguage)}\"" }
+            return when (matches.size) {
+                1 -> use(matches.single(), matches.single().localizedTitle(latestLanguage))
+                0 -> response("not_found", "message" to JsonPrimitive("There is no Spark called \"$query\". There are: ${titlesOf(latestSparks.take(40))}"))
+                else -> response("unclear", "message" to JsonPrimitive("It could be ${titlesOf(matches)}. Ask which one they mean."))
+            }
+        }
 
         return when (call.name) {
             "setDarkMode" -> {
@@ -583,32 +634,52 @@ fun rememberIfxLiveAssistantController(
                 done("that you are taking them to $name now.", "opening" to JsonPrimitive(name))
             }
 
-            "toggleSpark" -> {
-                val query = textArg("sparkTitle")
+            "toggleSpark" -> withSpark { spark, title ->
                 val enabled = flagArg("enabled")
-                val match = latestSparks.firstOrNull {
-                    it.title.contains(query, ignoreCase = true) ||
-                        it.localizedTitle(latestLanguage).contains(query, ignoreCase = true)
+                scope.launch(Dispatchers.Main) {
+                    latestOnToggleSpark(spark.id, enabled)
+                    report(IfxAssistantAction.ShowSparkCard(spark = spark.copy(enabled = enabled), isNewlyCreated = false))
                 }
-                if (match != null) {
+                done(
+                    "that this Spark is ${if (enabled) "on" else "paused"}.",
+                    "sparkTitle" to JsonPrimitive(title),
+                    "enabled" to JsonPrimitive(enabled)
+                )
+            }
+
+            "openSpark" -> withSpark { spark, title ->
+                val isForEditing = call.args["edit"]?.jsonPrimitive?.booleanOrNull == true
+                afterReply {
+                    report(IfxAssistantAction.OpenSpark(spark))
+                    if (isForEditing) latestOnOpenSparkInBuilder(spark) else latestOnOpenSpark(spark)
+                }
+                done("that you are taking them to this Spark now.", "sparkTitle" to JsonPrimitive(title))
+            }
+
+            "runSpark" -> withSpark { spark, title ->
+                scope.launch(Dispatchers.Main) {
+                    report(IfxAssistantAction.RunSpark(spark, System.currentTimeMillis()))
+                    latestOnRunSpark(spark)
+                }
+                done("that you have started this Spark.", "sparkTitle" to JsonPrimitive(title))
+            }
+
+            "deleteSpark" -> withSpark { spark, title ->
+                if (deleteConfirmation.isConfirmed(spark.id, activePipeline?.turns?.count ?: 0)) {
                     scope.launch(Dispatchers.Main) {
-                        latestOnToggleSpark(match.id, enabled)
-                        val title = match.localizedTitle(latestLanguage)
-                        report(
-                            IfxAssistantAction.ShowSparkCard(
-                                spark = match.copy(enabled = enabled),
-                                isNewlyCreated = false
-                            ),
-                            if (enabled) "$title activated" else "$title paused"
-                        )
+                        latestOnDeleteSpark(spark)
+                        report(IfxAssistantAction.DeleteSpark(spark))
                     }
-                    done(
-                        "that this Spark is ${if (enabled) "on" else "paused"}.",
-                        "sparkTitle" to JsonPrimitive(match.title),
-                        "enabled" to JsonPrimitive(enabled)
-                    )
+                    done("that this Spark is deleted.", "sparkTitle" to JsonPrimitive(title))
                 } else {
-                    response("not_found", "message" to JsonPrimitive("No Spark matched \"$query\""))
+                    response(
+                        "not_deleted_yet",
+                        "sparkTitle" to JsonPrimitive(title),
+                        "instruction" to JsonPrimitive(
+                            "Ask now, in one short sentence, whether they really want to delete it. " +
+                                "If they say yes, call deleteSpark again. If not, keep it."
+                        )
+                    )
                 }
             }
 
@@ -723,10 +794,12 @@ fun rememberIfxLiveAssistantController(
                     played = played,
                     onHush = { on -> if (routing.route.pausesToListen) player?.pause(on) else player?.hush(on) },
                     onInterrupt = {
+                        val hadJustBegun = player?.hasJustBegun == true
                         if (player?.stopReply() == true) {
+                            if (hadJustBegun) activePipeline?.mic?.onStoppedAtOnce()
                             Log.d(LIVE_VOICE_TAG, "The user is talking: reply stopped")
                             stoppedReply.onStopped(System.currentTimeMillis())
-                            brokenReply.onExplained()
+                            brokenReply.onStopped()
                         }
                     },
                     onLevel = { level -> scope.launch(Dispatchers.Main) { micLevel = level } }
@@ -747,7 +820,7 @@ fun rememberIfxLiveAssistantController(
         }
 
         val mainJob = scope.launch {
-            val sparkSummary = latestSparks.take(12).joinToString(", ") {
+            val sparkSummary = latestSparks.take(40).joinToString(", ") {
                 "${it.localizedTitle(language)} (${if (it.enabled) "active" else "paused"})"
             }.ifBlank { "none yet" }
 
@@ -777,6 +850,24 @@ fun rememberIfxLiveAssistantController(
                                 "sparkTitle" to Schema.string("Name or partial title of the Spark."),
                                 "enabled" to Schema.boolean("True to activate the Spark, false to pause it.")
                             )
+                        ),
+                        FunctionDeclaration(
+                            name = "openSpark",
+                            description = "Takes the user to the page of one of their Sparks. Only when they ask to go to it, open it, see it or edit it.",
+                            parameters = mapOf(
+                                "sparkTitle" to Schema.string("Name or partial title of the Spark."),
+                                "edit" to Schema.boolean("True to open it in the Builder, because the user wants to change it (default false).")
+                            )
+                        ),
+                        FunctionDeclaration(
+                            name = "runSpark",
+                            description = "Runs one of the user's Sparks once, right now. Not for turning it on or off.",
+                            parameters = mapOf("sparkTitle" to Schema.string("Name or partial title of the Spark."))
+                        ),
+                        FunctionDeclaration(
+                            name = "deleteSpark",
+                            description = "Deletes one of the user's Sparks. The first call deletes nothing, but tells you to ask whether they are sure. Call it again after they have said yes.",
+                            parameters = mapOf("sparkTitle" to Schema.string("Name or partial title of the Spark."))
                         ),
                         FunctionDeclaration(
                             name = "setLanguage",
@@ -876,6 +967,31 @@ fun rememberIfxLiveAssistantController(
             // Between the first and the last piece of a reply.
             val isReplying = AtomicBoolean(false)
             val brokenReply = pipeline.brokenReply
+            /** Shows at once that something was heard, and what it was as soon as that is known. */
+            fun writeDown(turn: SpokenTurns.Turn) {
+                val lastReply = conversation.lastAssistantWords()
+                conversation.setUserWords(turn.id, turn.liveWords.toString())
+                synchronized(turnLock) {
+                    pendingUserTranscript.setLength(0)
+                    modelRespondedThisTurn.set(false)
+                    watchdogNudgedTurn.set(false)
+                }
+                // Not a job of the session: the last words before it ends are to be seen, too.
+                scope.launch {
+                    latestOnUserSpoke(turn.id)
+                    val words = pipeline.turns.wordsOf(turn, latestLanguage, latestSparks, lastReply)
+                    conversation.setUserWords(turn.id, words)
+                    latestOnUserWords(turn.id, words)
+                    if (words.isEmpty() || !pipeline.turns.isLatest(turn) || activeSession !== connected) return@launch
+                    synchronized(turnLock) {
+                        if (modelRespondedThisTurn.get()) return@launch
+                        pendingUserTranscript.setLength(0)
+                        pendingUserTranscript.append(words)
+                        lastUserTranscriptMs.set(System.currentTimeMillis())
+                    }
+                    pipeline.stoppedReply.onUserWords(System.currentTimeMillis())
+                }
+            }
             suspend fun askForTheRest(words: String) {
                 pipeline.afterReply.onReply(System.currentTimeMillis())
                 Log.w(LIVE_VOICE_TAG, "The reply broke off after '${words.takeLast(40)}': asking for the rest")
@@ -895,25 +1011,21 @@ fun rememberIfxLiveAssistantController(
                                 if (rawIn != null || rawOut != null) {
                                     Log.d(LIVE_VOICE_TAG, "Transcript | user='$rawIn' | model='$rawOut'")
                                 }
-                                val userText = sanitizeLiveTranscriptChunk(rawIn)
+                                val userText = withOwnName(sanitizeLiveTranscriptChunk(rawIn))
                                 val modelText = sanitizeLiveTranscriptChunk(rawOut)
                                 val now = System.currentTimeMillis()
-                                conversation.add(isUser = true, userText)
-                                conversation.add(isUser = false, modelText)
+                                // Null once it is known better what the user said.
+                                val liveTurn = if (userText.isEmpty()) null else pipeline.turns.onLiveWords(userText)
+                                liveTurn?.let { conversation.setUserWords(it.id, it.liveWords.toString()) }
+                                conversation.addReply(modelText)
                                 if (userText.isNotEmpty()) {
                                     brokenReply.onExplained()
-                                    pipeline.missedWords.onServerReaction()
                                     pipeline.stoppedReply.onUserWords(now)
                                     pipeline.player?.forgetStoppedReply()
+                                    lastUserTranscriptMs.set(now)
                                     synchronized(turnLock) {
-                                        if (modelRespondedThisTurn.get()) {
-                                            pendingUserTranscript.setLength(0)
-                                        }
-                                        pendingUserTranscript.append(userText)
+                                        if (liveTurn != null && !modelRespondedThisTurn.get()) pendingUserTranscript.append(userText)
                                     }
-                                    lastUserTranscriptMs.set(System.currentTimeMillis())
-                                    modelRespondedThisTurn.set(false)
-                                    watchdogNudgedTurn.set(false)
                                 }
                                 if (modelText.isNotEmpty()) {
                                     modelRespondedThisTurn.set(true)
@@ -921,19 +1033,20 @@ fun rememberIfxLiveAssistantController(
                                     if (isReplying.compareAndSet(false, true)) pipeline.onNewReply()
                                     pipeline.afterReply.onReply(now)
                                 }
-                                if (userText.isNotEmpty() || modelText.isNotEmpty()) {
+                                if (liveTurn?.hasFailed == true || modelText.isNotEmpty()) {
                                     withContext(Dispatchers.Main) {
-                                        if (userText.isNotEmpty()) latestOnUserChunk(userText)
+                                        if (liveTurn?.hasFailed == true) latestOnUserWords(liveTurn.id, liveTurn.liveWords.toString().trim())
                                         if (modelText.isNotEmpty()) latestOnAssistantChunk(modelText)
                                     }
                                 }
 
                                 if (message.interrupted) {
-                                    brokenReply.onExplained()
+                                    brokenReply.onCutByServer()
                                     Log.d(LIVE_VOICE_TAG, "Gemini stopped replying: it heard the user")
                                     isReplying.set(false)
-                                    if (pipeline.player?.isIdle == false) pipeline.stoppedReply.onStopped(now)
-                                    pipeline.missedWords.onServerReaction()
+                                    if (pipeline.player?.isIdle == false || brokenReply.isRestMissing) {
+                                        pipeline.stoppedReply.onStopped(now)
+                                    }
                                     pipeline.stoppedReply.onHeardByServer(now)
                                     pipeline.player?.interrupt()
                                 } else {
@@ -958,6 +1071,7 @@ fun rememberIfxLiveAssistantController(
                                     pipeline.player?.endTurn()
                                     pipeline.afterReply.onReplyOver(now)
                                 }
+                                if (message.generationComplete) brokenReply.onGenerated()
                                 if (message.turnComplete) brokenReply.onTurnComplete(now)
                             }
 
@@ -966,7 +1080,6 @@ fun rememberIfxLiveAssistantController(
                                 if (calls.isNotEmpty()) {
                                     modelRespondedThisTurn.set(true)
                                     brokenReply.onExplained()
-                                    pipeline.missedWords.onServerReaction()
                                     pipeline.mic.holdForToolCall = true
                                     try {
                                         val alreadySpoke = isReplying.get()
@@ -1035,14 +1148,14 @@ fun rememberIfxLiveAssistantController(
             // 2. Microphone job. If it stops while the session is still open the assistant would be deaf,
             //    so close the session: the receive job above then reconnects with a fresh microphone.
             val micJob = launch(Dispatchers.IO) {
-                streamMicrophone(pipeline.mic, connected)
+                streamMicrophone(pipeline.mic, connected, pipeline.turns, ::writeDown)
                 if (activeSession === connected && !connected.isClosed()) {
                     Log.w(LIVE_VOICE_TAG, "Microphone stream stopped; restarting the session")
                     runCatching { connected.close() }
                 }
             }
 
-            // 3. Silent-turn watchdog: if user spoke clearly and Gemini's server VAD stalled >5s with zero output,
+            // 3. Silent-turn watchdog: if user spoke clearly and Gemini stalled >5s with zero output,
             //    nudge once with the transcribed utterance so the user NEVER gets dead silence!
             val watchdogJob = launch(Dispatchers.IO) {
                 while (isActive && activeSession === connected && !connected.isClosed()) {
@@ -1075,6 +1188,7 @@ fun rememberIfxLiveAssistantController(
                     brokenReply.wordsToGoOnFrom(now, pipeline.player?.isIdle != false)?.let { words ->
                         isReplying.set(false)
                         pipeline.player?.endTurn()
+                        pipeline.player?.expectRest()
                         askForTheRest(words)
                     }
                     if (!brokenReply.isDoubtful) {
@@ -1084,14 +1198,11 @@ fun rememberIfxLiveAssistantController(
                     }
                     val isHearingVoice = pipeline.mic.isHearingVoice
                     val isServerReplying = pipeline.player?.isReceiving == true
-                    if (pipeline.missedWords.shouldRepeat(now, isHearingVoice, isServerReplying)) {
-                        Log.d(LIVE_VOICE_TAG, "Gemini did not hear the user: repeating their words")
-                        pipeline.mic.repeatLatestWords()
-                    }
                     if (pipeline.stoppedReply.shouldResume(now, isHearingVoice, isServerReplying)) {
                         Log.d(LIVE_VOICE_TAG, "Nobody said anything: the reply goes on")
                         pipeline.mic.onFalseAlarm()
                         pipeline.player?.resumeReply()
+                        brokenReply.onResumed(now)
                     }
                 }
             }
@@ -1187,20 +1298,41 @@ fun rememberIfxLiveAssistantController(
     )
 }
 
+/** What was said in [turn], or else what Gemini Live made of it. Empty if there were no words. */
+private suspend fun SpokenTurns.wordsOf(
+    turn: SpokenTurns.Turn,
+    language: AppLanguage,
+    sparks: List<SparkRoutineItem>,
+    lastReply: String
+): String {
+    val startedAt = System.currentTimeMillis()
+    val words = recordingOf(turn)?.let { sound ->
+        withContext(Dispatchers.IO) {
+            IfxTranscriber.transcribe(sound, language, sparks.take(40).map { it.localizedTitle(language) }, lastReply)
+        }
+    }
+    val live = turn.liveWords.toString().trim()
+    return onWrittenDown(turn, words?.let(::withOwnName)).also {
+        Log.d(LIVE_VOICE_TAG, "Written down after ${System.currentTimeMillis() - startedAt} ms | user='$words' | live='$live'")
+    }
+}
+
 /**
  * Live voice prompt dictation controller for the AI Spark Creator sheet, powered by
- * **Firebase AI Logic (Gemini Live API)** `inputAudioTranscription`.
+ * **Firebase AI Logic (Gemini Live API)** and [IfxTranscriber].
+ *
+ * @param onWords what was said, one sentence or more at a time.
  */
 @OptIn(PublicPreviewAPI::class)
 @Composable
 fun rememberIfxLivePromptDictation(
     appLanguage: AppLanguage,
-    onTranscriptChunk: (String) -> Unit
+    onWords: (String) -> Unit
 ): IfxLiveVoiceController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestLanguage by rememberUpdatedState(appLanguage)
-    val latestOnChunk by rememberUpdatedState(onTranscriptChunk)
+    val latestOnWords by rememberUpdatedState(onWords)
 
     var isListening by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
@@ -1219,6 +1351,16 @@ fun rememberIfxLivePromptDictation(
         }
     }
 
+    var writing by remember { mutableStateOf<Job?>(null) }
+    fun writeDown(turn: SpokenTurns.Turn, turns: SpokenTurns) {
+        val before = writing
+        writing = scope.launch {
+            val words = async { turns.wordsOf(turn, latestLanguage, emptyList(), "") }
+            before?.join()
+            words.await().takeIf { it.isNotEmpty() }?.let { latestOnWords(it) }
+        }
+    }
+
     fun terminateSession() {
         val jobs = sessionJobs
         sessionJobs = emptyList()
@@ -1227,6 +1369,8 @@ fun rememberIfxLivePromptDictation(
         val pipeline = activePipeline
         activePipeline = null
         pipeline?.release()
+        // Whoever taps the microphone right after the last word has not been given the time to finish.
+        pipeline?.turns?.let { turns -> turns.end()?.let { writeDown(it, turns) } }
 
         val session = activeSession
         activeSession = null
@@ -1312,10 +1456,10 @@ fun rememberIfxLivePromptDictation(
                             if (rawIn != null) {
                                 Log.d(LIVE_VOICE_TAG, "Creator live transcript | user='$rawIn'")
                             }
-                            val userText = sanitizeLiveTranscriptChunk(rawIn)
-                            if (userText.isNotEmpty()) {
+                            val userText = withOwnName(sanitizeLiveTranscriptChunk(rawIn))
+                            if (userText.isNotEmpty() && pipeline.turns.onLiveWords(userText)?.hasFailed == true) {
                                 withContext(Dispatchers.Main) {
-                                    latestOnChunk(userText)
+                                    latestOnWords(userText)
                                 }
                             }
                         }
@@ -1335,7 +1479,9 @@ fun rememberIfxLivePromptDictation(
             }
 
             val micJob = launch(Dispatchers.IO) {
-                streamMicrophone(pipeline.mic, connected)
+                streamMicrophone(pipeline.mic, connected, pipeline.turns) { turn ->
+                    scope.launch { writeDown(turn, pipeline.turns) }
+                }
                 if (activeSession === connected) runCatching { connected.close() }
             }
 

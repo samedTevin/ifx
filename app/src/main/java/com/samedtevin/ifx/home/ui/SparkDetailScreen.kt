@@ -144,7 +144,7 @@ fun SparkDetailScreen(
                                     putExtra(Intent.EXTRA_SUBJECT, spark.title)
                                     putExtra(Intent.EXTRA_TEXT, shareBody)
                                 }
-                                context.startActivity(Intent.createChooser(intent, "Share Spark"))
+                                context.startActivity(Intent.createChooser(intent, IfxText.SHARE_SPARK.of(appLanguage)))
                             },
                         contentAlignment = Alignment.CenterEnd
                     ) {
@@ -340,7 +340,7 @@ fun SparkDetailScreen(
                             .build()
                         context.startActivity(Intent(Intent.ACTION_VIEW).setData(calUri))
                     } catch (_: Exception) {
-                        Toast.makeText(context, "No Calendar app found", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, IfxText.NO_CALENDAR_APP.of(appLanguage), Toast.LENGTH_SHORT).show()
                     }
                 },
                 shape = CircleShape,

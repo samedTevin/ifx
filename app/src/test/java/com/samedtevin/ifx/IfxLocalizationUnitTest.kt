@@ -1,6 +1,10 @@
 package com.samedtevin.ifx
 
 import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.engine.IfxWorkflowEngine
+import com.samedtevin.ifx.engine.SparkExecutionContext
+import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkCategory
 import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkParamType
@@ -10,6 +14,10 @@ import com.samedtevin.ifx.home.ui.canonicalizeNotebookTag
 import com.samedtevin.ifx.home.ui.connectedAppsStringsFor
 import com.samedtevin.ifx.home.ui.formatRelativeTimeLocalized
 import com.samedtevin.ifx.home.ui.localizeNotebookTag
+import com.samedtevin.ifx.home.ui.localizeBuilderOption
+import com.samedtevin.ifx.home.ui.localizeRunText
+import com.samedtevin.ifx.home.ui.localizeSchedule
+import com.samedtevin.ifx.home.ui.localizeStepHint
 import com.samedtevin.ifx.home.ui.localizedAbout
 import com.samedtevin.ifx.home.ui.localizedActions
 import com.samedtevin.ifx.home.ui.localizedLabel
@@ -19,6 +27,7 @@ import com.samedtevin.ifx.home.ui.localizedTriggerText
 import com.samedtevin.ifx.home.ui.stringsForLanguage
 import com.samedtevin.ifx.home.ui.swipeStringsFor
 import com.samedtevin.ifx.home.ui.validateNotebookTagsInput
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -192,5 +201,72 @@ class IfxLocalizationUnitTest {
         assertNotNull(validateNotebookTagsInput("Çalışma,", AppLanguage.TURKISH))
         assertNotNull(validateNotebookTagsInput("Study Work Personal", AppLanguage.ENGLISH))
         assertNotNull(validateNotebookTagsInput("a, b, c, d, e, f, g, h, i", AppLanguage.ENGLISH))
+    }
+
+    @Test
+    fun shortTexts_areTranslatedAndKeepTheirPlaceholders() {
+        val placeholder = Regex("""\{\d\}""")
+        // Names, and words that are the same in some languages.
+        val sameInSome = 5
+        IfxText.entries.forEach { text ->
+            val expected = placeholder.findAll(text.en).map { it.value }.toSet()
+            val shown = AppLanguage.entries.associateWith { text.of(it) }
+            shown.forEach { (language, value) ->
+                assertTrue("$text $language", value.isNotBlank())
+                assertEquals("$text $language", expected, placeholder.findAll(value).map { it.value }.toSet())
+            }
+            val english = shown.filter { (language, value) -> language != AppLanguage.ENGLISH && value == text.en }.keys
+            assertTrue("$text is still English in $english", english.size < sameInSome)
+            listOf(AppLanguage.TURKISH, AppLanguage.ARABIC, AppLanguage.RUSSIAN, AppLanguage.JAPANESE).forEach {
+                assertFalse("$text $it", it in english)
+            }
+        }
+    }
+
+    @Test
+    fun runResults_areShownInTheLanguageOfTheApp() = runBlocking {
+        val spark = SparkRoutineItem(
+            id = "morning_briefing",
+            title = "Morning Briefing",
+            subtitle = "",
+            isOfficial = true,
+            triggerTitle = "Clock hits 08:00 AM",
+            actions = listOf("Send daily briefing notification")
+        )
+        val run = IfxWorkflowEngine.execute(spark, RunExecutionMode.MANUAL)
+        val dryRun = IfxWorkflowEngine.execute(spark, RunExecutionMode.DRY_RUN)
+        (AppLanguage.entries - AppLanguage.ENGLISH).forEach { language ->
+            assertNotEquals("$language", run.summary, localizeRunText(run.summary, language))
+            assertNotEquals("$language", dryRun.summary, localizeRunText(dryRun.summary, language))
+        }
+        assertEquals("\"Sabah Özeti\" çalıştı: 1 eylem tamamlandı.", localizeRunText(run.summary, AppLanguage.TURKISH).replace("Sabah Brifingi", "Sabah Özeti"))
+        assertEquals(
+            "3. [Yapıldı] \"Gym\" bildirimi gönderildi",
+            localizeRunText("3. [Executed] Sent Android notification \"Gym\"", AppLanguage.TURKISH)
+        )
+        assertEquals("My own words", localizeRunText("My own words", AppLanguage.GERMAN))
+        assertEquals("Heute · 08:00 AM", localizeSchedule("Today · 08:00 AM", AppLanguage.GERMAN))
+        assertEquals("20 sn sonra", localizeSchedule("in 20s", AppLanguage.TURKISH))
+        assertEquals("Pazartesi · 08:00 AM", localizeSchedule("Mon · 08:00 AM", AppLanguage.TURKISH))
+        assertEquals("Einmal wiederholen", localizeBuilderOption("Retry once", AppLanguage.GERMAN))
+        assertEquals("Hemen", localizeStepHint("Gmail · Immediately", AppLanguage.TURKISH).substringAfter(" · "))
+    }
+
+    @Test
+    fun notifications_areInTheLanguageOfTheApp() {
+        val spark = SparkRoutineItem(
+            id = "morning_briefing",
+            title = "Morning Briefing",
+            subtitle = "",
+            isOfficial = true,
+            triggerTitle = "Clock hits 08:00 AM",
+            actions = listOf("Send daily briefing notification")
+        )
+        val english = IfxWorkflowEngine.parseActions(spark).single()
+        val turkish = IfxWorkflowEngine.parseActions(spark, SparkExecutionContext(language = AppLanguage.TURKISH)).single()
+        assertEquals(english.kind, turkish.kind)
+        assertEquals("Morning Briefing", english.title)
+        assertEquals(spark.localizedTitle(AppLanguage.TURKISH), turkish.title)
+        assertFalse(turkish.body, "Send" in turkish.body || "Clock" in turkish.body)
     }
 }

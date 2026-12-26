@@ -315,29 +315,13 @@ fun IfxFloatingAiOverlay(
     var posX by remember { mutableFloatStateOf(0f) }
     var posY by remember { mutableFloatStateOf(0f) }
     val tooltipVariants = remember(appLanguage) {
-        when (appLanguage) {
-            AppLanguage.TURKISH -> listOf(
-                "Yardım mı lazım? " to "ifx AI'a sor.",
-                "Rutin mi kuracaksın? " to "Spark oluştur.",
-                "Karanlık mod mu? " to "Söyle yeter.",
-                "Son çalışmalara bak? " to "ifx AI'a sor.",
-                "Dil mi değiştireceksin? " to "Hemen yapayım."
-            )
-            AppLanguage.ARABIC -> listOf(
-                "تحتاج مساعدة؟ " to "اسأل ifx AI.",
-                "تريد أتمتة روتين؟ " to "أنشئ Spark.",
-                "تبديل الوضع الداكن؟ " to "اطلب فقط.",
-                "مراجعة آخر التشغيلات؟ " to "اسأل ifx AI.",
-                "تغيير اللغة؟ " to "أخبرني فقط."
-            )
-            else -> listOf(
-                "Need a hand? " to "Ask ifx AI.",
-                "Automate a routine? " to "Draft a Spark.",
-                "Want Dark Mode? " to "Just ask.",
-                "Check recent runs? " to "Ask ifx AI.",
-                "Switch language? " to "Say the word."
-            )
-        }
+        listOf(
+            IfxText.NEED_A_HAND to IfxText.ASK_IFX_AI,
+            IfxText.AUTOMATE_A_ROUTINE to IfxText.DRAFT_A_SPARK,
+            IfxText.WANT_DARK_MODE to IfxText.JUST_ASK,
+            IfxText.CHECK_RECENT_RUNS to IfxText.ASK_IFX_AI,
+            IfxText.SWITCH_LANGUAGE to IfxText.SAY_THE_WORD
+        ).map { (question, answer) -> "${question.of(appLanguage)} " to answer.of(appLanguage) }
     }
     var tooltipIndex by remember { mutableIntStateOf((tooltipVariants.indices).random()) }
     var showTooltip by rememberSaveable { mutableStateOf(true) }
@@ -352,16 +336,8 @@ fun IfxFloatingAiOverlay(
     }
 
     val (tooltipPrefix, tooltipAccent) = tooltipVariants[tooltipIndex % tooltipVariants.size]
-    val dragHint = when (appLanguage) {
-        AppLanguage.TURKISH -> "Sabitlemek için kenara sürükle"
-        AppLanguage.ARABIC -> "اسحب إلى الحافة للتثبيت"
-        else -> "Drag to an edge to dock"
-    }
-    val hideLabel = when (appLanguage) {
-        AppLanguage.TURKISH -> "ŞİMDİLİK GİZLE"
-        AppLanguage.ARABIC -> "إخفاء الآن"
-        else -> "HIDE FOR NOW"
-    }
+    val dragHint = IfxText.DRAG_TO_DOCK.of(appLanguage)
+    val hideLabel = IfxText.HIDE_FOR_NOW.of(appLanguage)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val maxW = constraints.maxWidth.toFloat().coerceAtLeast(buttonSizePx)

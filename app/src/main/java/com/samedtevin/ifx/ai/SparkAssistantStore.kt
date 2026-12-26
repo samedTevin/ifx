@@ -233,6 +233,28 @@ object SparkAssistantStore {
                 actionSparkId = action.spark.id,
                 actionIsNewlyCreated = action.isNewlyCreated
             )
+            is IfxAssistantAction.OpenSpark -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "OPEN_SPARK",
+                actionSparkId = action.spark.id
+            )
+            is IfxAssistantAction.DeleteSpark -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "DELETE_SPARK",
+                actionSparkId = action.spark.id
+            )
+            is IfxAssistantAction.RunSpark -> PersistedAssistantMessage(
+                id = "",
+                isUser = false,
+                text = "",
+                actionType = "RUN_SPARK",
+                actionSparkId = action.spark.id,
+                actionLabel = action.startedAtMillis.toString()
+            )
             IfxAssistantAction.ClearConversation -> PersistedAssistantMessage(
                 id = "",
                 isUser = false,
@@ -295,6 +317,10 @@ object SparkAssistantStore {
                 IfxAssistantAction.None
             }
         }
+        "OPEN_SPARK" -> sparks.firstOrNull { it.id == msg.actionSparkId }?.let { IfxAssistantAction.OpenSpark(it) } ?: IfxAssistantAction.None
+        "DELETE_SPARK" -> sparks.firstOrNull { it.id == msg.actionSparkId }?.let { IfxAssistantAction.DeleteSpark(it) } ?: IfxAssistantAction.None
+        "RUN_SPARK" -> sparks.firstOrNull { it.id == msg.actionSparkId }
+            ?.let { IfxAssistantAction.RunSpark(it, msg.actionLabel?.toLongOrNull() ?: 0L) } ?: IfxAssistantAction.None
         "CLEAR_CONVERSATION" -> IfxAssistantAction.ClearConversation
         "NEW_CHAT" -> IfxAssistantAction.StartNewChat
         "CLOSE_ASSISTANT" -> IfxAssistantAction.CloseAssistant

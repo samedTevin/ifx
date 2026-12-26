@@ -12,6 +12,7 @@ import com.samedtevin.ifx.data.IfxAiMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.home.ui.HomeNavTab
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import com.samedtevin.ifx.home.ui.draftSparkFromPrompt
 import com.samedtevin.ifx.home.ui.localizedTitle
@@ -31,6 +32,10 @@ sealed interface IfxAssistantAction {
     data class SwitchTheme(val mode: AppThemeMode, val label: String) : IfxAssistantAction
     data class SwitchLanguage(val language: AppLanguage, val label: String) : IfxAssistantAction
     data class ShowSparkCard(val spark: SparkRoutineItem, val isNewlyCreated: Boolean = false) : IfxAssistantAction
+    data class OpenSpark(val spark: SparkRoutineItem) : IfxAssistantAction
+    /** Asks whether to delete it as long as it exists, and offers to bring it back afterwards. */
+    data class DeleteSpark(val spark: SparkRoutineItem) : IfxAssistantAction
+    data class RunSpark(val spark: SparkRoutineItem, val startedAtMillis: Long) : IfxAssistantAction
     data object ClearConversation : IfxAssistantAction
     data object StartNewChat : IfxAssistantAction
     data object CloseAssistant : IfxAssistantAction
@@ -57,7 +62,7 @@ object IfxAssistantEngine {
 
     private val MODEL_CANDIDATES = listOf(
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash-lite"
+        "gemini-3.1-flash-lite"
     )
     private const val TIMEOUT_MS = 14_000L
 
@@ -116,10 +121,16 @@ object IfxAssistantEngine {
     )
     private val openWords = listOf("öffn", "открой", "открыть", "開")
     private val openStarts = listOf("open ", "go to ", "show ", "abrir ", "abre ", "abra ", "ouvrir ", "ouvre ", "ouvrez ", "apri ")
-    private val builderWords = listOf("builder", "oluşturucu", "المنشئ", "конструктор", "ビルダー")
+    private val builderWords = listOf("builder", "oluşturucu", "editor", "éditeur", "المنشئ", "конструктор", "ビルダー")
     private val notebookWords = listOf(
         "notebook", "defter", "الدفتر", "notizbuch", "cuaderno", "carnet", "taccuino", "caderno", "блокнот", "ノート"
     )
+    private val deleteWords = listOf(
+        "delete", "remove", "clear", "temizle", "lösche", "borra", "elimina", "efface", "supprime", "cancella",
+        "exclu", "apaga", "удали", "امسح", "احذف", "削除"
+    )
+    private val turkishDelete = Regex("(?<!\\p{L})sil(?!en)")
+    private fun wantsDelete(lower: String) = deleteWords.any { it in lower } || turkishDelete.containsMatchIn(lower)
     private val profileWords = listOf("profil", "الملف", "perfil", "профил", "プロフィール")
 
     private val systemPrompt = """
@@ -133,6 +144,7 @@ object IfxAssistantEngine {
            - Respond warmly and naturally to friendly everyday greetings & polite small talk ("hi", "hello", "how are you", "good morning", "thanks", "merhaba nasılsın", "hallo wie geht's", etc.). Answer thanks and goodbyes with one short phrase only: never two phrases with the same meaning, and no offer after it.
            - Answer questions about ifx, its creator Samed Tevin / Altınbaş University graduation project background, and how its pages or features work.
            - Finding or creating Sparks (personal automations: Trigger -> Condition -> Actions).
+           - Opening, running or deleting one of their Sparks (OPEN_SPARK, RUN_SPARK, DELETE_SPARK, always with matchedSparkId). DELETE_SPARK does not delete it yet: the app asks the user first. When they agree to that question, answer with DELETE_SPARK for that Spark again. When they do not, answer with NONE. If it is not clear which Spark they mean, ask with NONE.
            - Navigating to ifx pages, switching Dark/Light mode (pay close attention to negation like "disable dark mode" -> SET_LIGHT_MODE!), or switching the app's language (SET_LANGUAGE).
            - Managing the chat and app lifecycle: deleting/clearing the current conversation (CLEAR_CONVERSATION), starting a new chat (NEW_CHAT), closing the assistant / going back (CLOSE_ASSISTANT), or closing/exiting the app (CLOSE_APP).
            - Translating your own ifx replies or explaining ifx in ANY language the user requests (e.g., "translate it to Turkish" -> translate your previous reply into natural Turkish!).
@@ -148,9 +160,9 @@ object IfxAssistantEngine {
         5. Always respond ONLY with valid JSON (no markdown fences):
         {
           "reply": "Short natural reply in the app's language",
-          "action": "NONE | OPEN_HOME | OPEN_BUILDER | OPEN_NOTEBOOK | OPEN_PROFILE | OPEN_RUN_HISTORY | SET_DARK_MODE | SET_LIGHT_MODE | SET_LANGUAGE | MATCH_SPARK | CREATE_SPARK | CLEAR_CONVERSATION | NEW_CHAT | CLOSE_ASSISTANT | CLOSE_APP",
+          "action": "NONE | OPEN_HOME | OPEN_BUILDER | OPEN_NOTEBOOK | OPEN_PROFILE | OPEN_RUN_HISTORY | SET_DARK_MODE | SET_LIGHT_MODE | SET_LANGUAGE | MATCH_SPARK | OPEN_SPARK | RUN_SPARK | DELETE_SPARK | CREATE_SPARK | CLEAR_CONVERSATION | NEW_CHAT | CLOSE_ASSISTANT | CLOSE_APP",
           "languageCode": "en|tr|ar|de|es|fr|it|pt|ru|ja when action=SET_LANGUAGE, else null",
-          "matchedSparkId": "existing spark id when action=MATCH_SPARK, else null",
+          "matchedSparkId": "existing spark id when action is MATCH_SPARK, OPEN_SPARK, RUN_SPARK or DELETE_SPARK, else null",
           "newSpark": {
             "title": "2-4 word Spark name",
             "about": "1 sentence summary",
@@ -348,7 +360,7 @@ object IfxAssistantEngine {
         runHistory: List<RunHistoryEntry>,
         appLanguage: AppLanguage
     ): String {
-        val sparkSummary = sparks.take(10).joinToString("; ") { s ->
+        val sparkSummary = sparks.take(40).joinToString("; ") { s ->
             "${s.id}:${s.localizedTitle(appLanguage)}(${if (s.enabled) "on" else "off"})"
         }
         val lastRun = runHistory.firstOrNull()
@@ -398,6 +410,8 @@ object IfxAssistantEngine {
         if (replyText.isBlank()) return null
 
         val actionName = json.optString("action", "NONE").trim().uppercase()
+        val matchedSpark = json.optString("matchedSparkId").trim().let { id -> sparks.firstOrNull { it.id == id } }
+        if (actionName == "DELETE_SPARK" && matchedSpark != null) return askToDelete(matchedSpark, appLanguage, byGemini = true)
         val action: IfxAssistantAction = when (actionName) {
             "OPEN_HOME" -> IfxAssistantAction.OpenPage(HomeNavTab.HOME, pageLabel(HomeNavTab.HOME, false, appLanguage))
             "OPEN_BUILDER" -> IfxAssistantAction.OpenPage(HomeNavTab.BUILDER, pageLabel(HomeNavTab.BUILDER, false, appLanguage))
@@ -417,11 +431,9 @@ object IfxAssistantEngine {
                     IfxAssistantAction.None
                 }
             }
-            "MATCH_SPARK" -> {
-                val id = json.optString("matchedSparkId").trim()
-                val found = sparks.firstOrNull { it.id == id }
-                if (found != null) IfxAssistantAction.ShowSparkCard(found, isNewlyCreated = false) else IfxAssistantAction.None
-            }
+            "MATCH_SPARK" -> matchedSpark?.let { IfxAssistantAction.ShowSparkCard(it, isNewlyCreated = false) } ?: IfxAssistantAction.None
+            "OPEN_SPARK" -> matchedSpark?.let { IfxAssistantAction.OpenSpark(it) } ?: IfxAssistantAction.None
+            "RUN_SPARK" -> matchedSpark?.let { IfxAssistantAction.RunSpark(it, System.currentTimeMillis()) } ?: IfxAssistantAction.None
             "CREATE_SPARK" -> {
                 val newSparkObj = json.optJSONObject("newSpark")
                 val parsed = newSparkObj?.let {
@@ -443,6 +455,13 @@ object IfxAssistantEngine {
             blockedByGuardrail = false
         )
     }
+
+    /** In fixed words, so that it never sounds as if the Spark were gone already. */
+    private fun askToDelete(spark: SparkRoutineItem, language: AppLanguage, byGemini: Boolean) = IfxAssistantReply(
+        text = IfxText.DELETE_SPARK_QUESTION.of(language, spark.localizedTitle(language)),
+        action = IfxAssistantAction.DeleteSpark(spark),
+        generatedByGemini = byGemini
+    )
 
     private fun sanitizeOutgoingReply(reply: IfxAssistantReply, appLanguage: AppLanguage): IfxAssistantReply {
         val lower = reply.text.lowercase()
@@ -472,10 +491,7 @@ object IfxAssistantEngine {
             lower.contains("konuşma") || lower.contains("sohbet") ||
             lower.contains("unterhaltung") || lower.contains("conversación") ||
             lower.contains("المحادثة") || lower.contains("history") || lower.contains("mesaj")
-        val wantsDelete = lower.contains("delete") || lower.contains("remove") || lower.contains("clear") ||
-            lower.contains("sil") || lower.contains("temizle") || lower.contains("löschen") ||
-            lower.contains("borrar") || lower.contains("effacer") || lower.contains("امسح")
-        if (mentionsChatTarget && wantsDelete) {
+        if (mentionsChatTarget && wantsDelete(lower)) {
             return IfxAssistantReply(
                 text = replies.conversationCleared,
                 action = IfxAssistantAction.ClearConversation
@@ -665,6 +681,7 @@ object IfxAssistantEngine {
             lower.contains(s.title.lowercase()) || lower.contains(s.localizedTitle(appLanguage).lowercase())
         }
         if (matched != null) {
+            if (wantsDelete(lower)) return askToDelete(matched, appLanguage, byGemini = false)
             return IfxAssistantReply(
                 text = replies.foundSpark,
                 action = IfxAssistantAction.ShowSparkCard(matched, isNewlyCreated = false)

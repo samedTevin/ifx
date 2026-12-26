@@ -1,5 +1,6 @@
 package com.samedtevin.ifx.engine
 
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
@@ -35,7 +36,9 @@ data class SparkExecutionContext(
     val eventTitleOverride: String? = null,
     val eventStartMillisOverride: Long? = null,
     val referenceTimeMillis: Long = System.currentTimeMillis(),
-    val enforceStrictTriggerMatch: Boolean = false
+    val enforceStrictTriggerMatch: Boolean = false,
+    /** Of the notifications, events and notes that the user gets to see. */
+    val language: AppLanguage = AppLanguage.ENGLISH
 )
 
 /**

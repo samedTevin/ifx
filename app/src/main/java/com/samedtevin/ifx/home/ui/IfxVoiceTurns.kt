@@ -321,6 +321,78 @@ internal class SpokenTurns {
     }
 }
 
+/**
+ * What the user dictates into a text field. Tapping the microphone again adds to what is there already, or
+ * replaces it if they [startOver]. That can be changed at any time, so nothing they said gets lost.
+ */
+internal data class DictatedPrompt(
+    /** What was there before the microphone was tapped the last time. */
+    val before: String = "",
+    val spoken: String = "",
+    val startOver: Boolean = false
+) {
+    /** Typed text stays as it is, also the space at its end: the next word follows it. */
+    val text: String get() = if (startOver || before.isBlank()) spoken else join(before, spoken)
+
+    /** Whether there is something to choose: older words and a newer recording. */
+    val hasChoice: Boolean get() = before.isNotBlank()
+
+    fun onMicrophone() = DictatedPrompt(before = text)
+
+    /** @param isLate they belong to the recording before the current one. */
+    fun onWords(words: String, isLate: Boolean = false) =
+        if (isLate) copy(before = join(before, words)) else copy(spoken = join(spoken, words))
+
+    fun onTyped(newText: String) = if (startOver) copy(spoken = newText) else DictatedPrompt(before = "", spoken = newText)
+
+    private fun join(first: String, second: String) = "${first.trimEnd()} ${second.trim()}".trim()
+}
+
+/** What was said in a chat, for the instructions of a new session: Gemini Live itself remembers nothing. */
+internal class LiveConversation(earlier: List<Triple<String, Boolean, String>> = emptyList()) {
+    /** @param turnId of the user, or null for the assistant. */
+    private class Part(val turnId: String?, var text: String, val isEarlier: Boolean = false)
+
+    private val parts = ArrayDeque<Part>()
+
+    init {
+        earlier.filter { it.third.isNotBlank() }.takeLast(MAX_PARTS)
+            .forEach { (id, isUser, text) -> parts.addLast(Part(id.takeIf { isUser }, text, isEarlier = true)) }
+    }
+
+    val isEmpty: Boolean @Synchronized get() = parts.isEmpty()
+
+    @Synchronized
+    fun addReply(text: String) {
+        if (text.isEmpty()) return
+        if (parts.isEmpty() || parts.last().let { it.turnId != null || it.isEarlier }) add(Part(null, ""))
+        parts.last().text += text
+    }
+
+    @Synchronized
+    fun setUserWords(turnId: String, text: String) {
+        val known = parts.lastOrNull { it.turnId == turnId }
+        if (known != null) known.text = text else add(Part(turnId, text))
+    }
+
+    private fun add(part: Part) {
+        parts.addLast(part)
+        while (parts.size > MAX_PARTS) parts.removeFirst()
+    }
+
+    @Synchronized
+    fun lastAssistantWords(): String = parts.lastOrNull { it.turnId == null }?.text?.trim()?.takeLast(300).orEmpty()
+
+    @Synchronized
+    fun transcript(): String = parts.filter { it.text.isNotBlank() }.joinToString("\n") {
+        (if (it.turnId != null) "User: " else "You: ") + it.text.trim().take(600)
+    }
+
+    private companion object {
+        const val MAX_PARTS = 16
+    }
+}
+
 /** Nothing is deleted by voice before the user has said something after being asked about it. */
 internal class DeleteConfirmation {
     private val askedAtTurn = HashMap<String, Int>()
@@ -333,6 +405,10 @@ internal class DeleteConfirmation {
         askedAtTurn[id] = turn
         return false
     }
+
+    /** The turns are counted from the start again. */
+    @Synchronized
+    fun clear() = askedAtTurn.clear()
 
     private companion object {
         /** A cough may come before the answer. */

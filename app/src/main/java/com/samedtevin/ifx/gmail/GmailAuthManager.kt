@@ -40,16 +40,21 @@ object GmailAuthManager {
             .apply()
     }
 
-    fun getLastProcessedMessageId(context: Context, sparkId: String): String? =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("last_msg_$sparkId", null)
+    fun isProcessed(context: Context, sparkId: String, messageId: String): Boolean =
+        messageId in processed(context, sparkId)
 
-    fun setLastProcessedMessageId(context: Context, sparkId: String, messageId: String) {
+    /** More than the last one is kept: when a newer email is no longer found, the one before it is not new again. */
+    fun markProcessed(context: Context, sparkId: String, messageId: String) {
+        val ids = (listOf(messageId) + processed(context, sparkId)).distinct().take(30)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString("last_msg_$sparkId", messageId)
+            .putString("last_msg_$sparkId", ids.joinToString(","))
             .apply()
     }
+
+    private fun processed(context: Context, sparkId: String): List<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("last_msg_$sparkId", null)?.split(",").orEmpty()
 
     suspend fun authorize(context: Context, accountEmail: String? = null): GmailAuthOutcome = withContext(Dispatchers.IO) {
         try {

@@ -171,11 +171,15 @@ object IfxAssistantEngine {
             "actionIcon": "BELL_ALERT|CALENDAR_EVENT|NOTEBOOK_PAGE|HABIT_ROUTINE|SILENT_DND|WALLET_VAULT",
             "triggerTitle": "Trigger condition",
             "actions": ["Action 1", "Action 2"],
-            "time": "optional HH:MM AM/PM or null",
-            "keyword": "optional keyword or null",
+            "time": "HH:MM AM/PM or null",
+            "inMinutes": "number of minutes from now or null",
+            "day": "which days or which date, or null",
+            "minutesBefore": "number of minutes before each calendar event, or null",
+            "keyword": "for an email Spark: the word that the email has to contain, exactly as the user said it, any word is fine; null for every email",
             "destination": "optional destination or null"
           }
         }
+        ${SparkTiming.RULES}
         Set "newSpark" to null unless action is "CREATE_SPARK". Never use "CREATE_SPARK" when the user is just asking a question.
     """.trimIndent()
 
@@ -258,6 +262,7 @@ object IfxAssistantEngine {
         }
         val prompt = """
             Current App UI Language: ${appLanguage.englishName} (${appLanguage.code})
+            Now: ${SparkTiming.now()}
             $modeGuidance
             Safe App Context:
             $safeContext
@@ -437,8 +442,8 @@ object IfxAssistantEngine {
             "CREATE_SPARK" -> {
                 val newSparkObj = json.optJSONObject("newSpark")
                 val parsed = newSparkObj?.let {
-                    GeminiSparkGenerator.parseGeminiJsonToSpark(it.toString(), originalPrompt)
-                } ?: draftSparkFromPrompt(originalPrompt)
+                    GeminiSparkGenerator.parseGeminiJsonToSpark(it.toString(), originalPrompt, language = appLanguage)
+                } ?: draftSparkFromPrompt(originalPrompt, appLanguage)
                 IfxAssistantAction.ShowSparkCard(parsed, isNewlyCreated = true)
             }
             "CLEAR_CONVERSATION" -> IfxAssistantAction.ClearConversation

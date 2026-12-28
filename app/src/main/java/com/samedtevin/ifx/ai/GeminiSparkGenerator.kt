@@ -7,6 +7,7 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.generationConfig
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.engine.IfxSparkScheduler
 import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkIconKind
@@ -161,6 +162,7 @@ object GeminiSparkGenerator {
             - title: "${currentSpark.title}"
             - trigger: "${currentSpark.resolvedTriggerText()}"
             - actions: ${currentSpark.resolvedActions().joinToString(" | ")}
+            - runs: ${currentSpark.params.filter { it.type == SparkParamType.TIME || it.type == SparkParamType.DAY || it.key == LEAD_TIME_KEY }.joinToString(", ") { it.value }.ifEmpty { "no time set" }}
             - isOfficial: ${currentSpark.isOfficial}
             """.trimIndent()
         } else {
@@ -170,7 +172,7 @@ object GeminiSparkGenerator {
         return """
             You are the strict workflow builder AI inside IFX, an offline-first Android personal automation app.
             SUPPORTED IFX CAPABILITIES ONLY:
-            - Triggers: Clock/Time schedules, Daily/Weekday/Weekly alarms, Email keyword alerts (deadline/receipt/bill), Calendar event reminders, Focus/Study timers, Night wind-down.
+            - Triggers: Clock/Time schedules, Daily/Weekday/Weekly alarms, Emails that arrive with any word that the user names, such as "deadline", "invoice" or "hi" (put that word in "keyword", exactly as the user said it), or every email (then "keyword" is null), Calendar event reminders, Focus/Study timers, Night wind-down.
             - Actions: Smart Notifications/Reminders, Save notes to Offline Notebook, Add Calendar reminder, Silent/Focus mode reminder.
             UNSUPPORTED (MUST REJECT):
             - General Q&A, trivia, politics, people facts (e.g. "who is Obama"), essays, jokes, single filler words ("also", "ok").
@@ -181,6 +183,10 @@ object GeminiSparkGenerator {
             - If a Spark is currently open AND the user asks to delete/remove it -> intent = "DELETE".
             - If a Spark is currently open AND the user asks to edit/change/update/add a step/rename/adjust time on it -> intent = "UPDATE" (return the complete updated spark merging existing + requested changes).
             - If the user describes a new/different automation -> intent = "CREATE".
+            - The prompt may have been dictated in several goes. Take it as one request. Where a later part changes or contradicts an earlier one, only the later one counts.
+            - ${SparkTiming.RULES}
+
+            NOW: ${SparkTiming.now()}
 
             $currentContext
 
@@ -196,8 +202,11 @@ object GeminiSparkGenerator {
                 "actionIcon": "BELL_ALERT|CALENDAR_EVENT|NOTEBOOK_PAGE|HABIT_ROUTINE|SILENT_DND|WALLET_VAULT",
                 "triggerTitle": "Clear trigger condition in ${appLanguage.englishName}",
                 "actions": ["1 to 3 concrete IFX action steps in ${appLanguage.englishName}"],
-                "time": "12-hour time like 07:30 AM if mentioned, else null",
-                "keyword": "Short keyword if mentioned, else null",
+                "time": "12-hour time like 07:30 AM or null",
+                "inMinutes": "number of minutes from now or null",
+                "day": "which days or which date, or null",
+                "minutesBefore": "number of minutes before each calendar event, or null",
+                "keyword": "The word that the email has to contain, exactly as the user said it, else null",
                 "destination": "Notebook or Calendar name if mentioned, else null"
               }
             }
@@ -249,10 +258,11 @@ object GeminiSparkGenerator {
             }
             "UPDATE" -> {
                 val sparkObj = json.optJSONObject("spark") ?: return null
-                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt) ?: return null
+                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt, language = appLanguage) ?: return null
                 val merged = if (currentSpark != null) {
                     parsed.copy(
                         id = currentSpark.id,
+                        params = parsed.params + keptTiming(currentSpark, parsed),
                         isOfficial = currentSpark.isOfficial,
                         enabled = currentSpark.enabled,
                         totalRunsCount = currentSpark.totalRunsCount,
@@ -271,7 +281,7 @@ object GeminiSparkGenerator {
             }
             "CREATE" -> {
                 val sparkObj = json.optJSONObject("spark") ?: return null
-                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt) ?: return null
+                val parsed = parseGeminiJsonToSpark(sparkObj.toString(), originalPrompt, language = appLanguage) ?: return null
                 BuilderAiOutcome.Created(
                     spark = parsed,
                     reply = reply.ifBlank { IfxText.SPARK_BUILT.of(appLanguage, parsed.title) },
@@ -280,7 +290,7 @@ object GeminiSparkGenerator {
             }
             else -> {
                 // Backward compatibility if JSON has direct spark fields without intent wrapper
-                val parsed = parseGeminiJsonToSpark(cleaned, originalPrompt) ?: return null
+                val parsed = parseGeminiJsonToSpark(cleaned, originalPrompt, language = appLanguage) ?: return null
                 BuilderAiOutcome.Created(
                     spark = parsed,
                     reply = IfxText.SPARK_BUILT.of(appLanguage, parsed.title),
@@ -289,6 +299,15 @@ object GeminiSparkGenerator {
             }
         }
     }
+
+    /** When [current] runs, as far as the change did not say anything about it. */
+    private fun keptTiming(current: SparkRoutineItem, changed: SparkRoutineItem): List<SparkEditableParam> =
+        current.params.filter { old ->
+            (old.type == SparkParamType.TIME || old.type == SparkParamType.DAY || old.key == LEAD_TIME_KEY || old.key == "calendar") &&
+                changed.params.none { it.type == old.type } &&
+                !(old.type == SparkParamType.TIME && changed.params.any { it.key == LEAD_TIME_KEY }) &&
+                !(old.type == SparkParamType.DAY && IfxSparkScheduler.isOver(current))
+        }
 
     private fun offlineBuilderFallback(
         clean: String,
@@ -310,7 +329,7 @@ object GeminiSparkGenerator {
                 lower.contains("değiştir") || lower.contains("ekle") || lower.contains("güncelle")
             )
         if (looksLikeEdit && currentSpark != null) {
-            val drafted = draftSparkFromPrompt(clean)
+            val drafted = draftSparkFromPrompt(clean, appLanguage)
             val merged = currentSpark.copy(
                 triggerTitle = if (drafted.params.any { it.type == SparkParamType.TIME }) drafted.triggerTitle else currentSpark.triggerTitle,
                 actions = (currentSpark.resolvedActions() + drafted.actions).distinct().take(3),
@@ -329,7 +348,7 @@ object GeminiSparkGenerator {
         if (!hasAutomationSignal) {
             return BuilderAiOutcome.Rejected(offTopicRejection(appLanguage))
         }
-        val created = draftSparkFromPrompt(clean)
+        val created = draftSparkFromPrompt(clean, appLanguage)
         return BuilderAiOutcome.Created(
             spark = created,
             reply = IfxText.SPARK_BUILT.of(appLanguage, created.title),
@@ -347,7 +366,8 @@ object GeminiSparkGenerator {
     internal fun parseGeminiJsonToSpark(
         rawText: String,
         originalPrompt: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        language: AppLanguage = AppLanguage.ENGLISH
     ): SparkRoutineItem? {
         val cleaned = rawText
             .trim()
@@ -381,23 +401,36 @@ object GeminiSparkGenerator {
         }.take(3).ifEmpty { listOf("Send smart notification") }
 
         val topic = enumOrDefault(json.optString("topic"), SparkTopic.CUSTOM)
-        val primaryIcon = enumOrDefault(json.optString("triggerIcon"), SparkIconKind.GEMINI_AGENT)
+        val written = SparkTiming.from(json, nowMillis)
+        // Before each event of the calendar, not at a time.
+        val minutesBefore = json.optInt("minutesBefore", 0).takeIf { it > 0 }
+        val timing = if (minutesBefore != null) SparkTiming(time = null, day = written.day) else written
+        val keywordVal = json.optNullableString("keyword")
+        val primaryIcon = enumOrDefault(json.optString("triggerIcon"), SparkIconKind.GEMINI_AGENT).let { icon ->
+            // The icon decides what the engine waits for: "remind me of the receipt at 9" is not about an email.
+            if (minutesBefore != null) SparkIconKind.CALENDAR_EVENT
+            else if (timing.isOnce || (timing.time != null && keywordVal == null)) SparkIconKind.CLOCK_TRIGGER
+            // In other languages than English, only the icon tells the engine that it is about emails.
+            else if (timing.time == null && icon != SparkIconKind.RECEIPT_DOC && (topic == SparkTopic.EMAIL || keywordVal != null)) SparkIconKind.MAIL_DEADLINE
+            else icon
+        }
         val actionIcon = enumOrDefault(json.optString("actionIcon"), SparkIconKind.BELL_ALERT)
+            .let { if (minutesBefore != null && it == SparkIconKind.CALENDAR_EVENT) SparkIconKind.BELL_ALERT else it }
 
         val params = buildList {
-            val timeVal = json.optNullableString("time")
-            if (timeVal != null) {
+            addAll(timing.params)
+            if (minutesBefore != null) {
                 add(
                     SparkEditableParam(
-                        key = "time",
-                        label = "Time",
-                        value = timeVal,
-                        type = SparkParamType.TIME,
-                        appliesToTrigger = true
+                        key = LEAD_TIME_KEY,
+                        label = "Alert before",
+                        value = "$minutesBefore min before",
+                        type = SparkParamType.DURATION,
+                        appliesToTrigger = true,
+                        presets = listOf("5 min before", "15 min before", "30 min before")
                     )
                 )
             }
-            val keywordVal = json.optNullableString("keyword")
             if (keywordVal != null) {
                 add(
                     SparkEditableParam(
@@ -437,12 +470,14 @@ object GeminiSparkGenerator {
             isOfficial = false,
             totalRunsCount = 0,
             about = about,
-            triggerTitle = triggerTitle,
+            triggerTitle = timing.triggerTitle(triggerTitle, language),
             actions = actions,
             sparkCode = "AI-${(1000..9999).random()}",
             params = params
         )
     }
+
+    private const val LEAD_TIME_KEY = "lead_time"
 
     private fun JSONObject.optNullableString(key: String): String? {
         if (isNull(key)) return null

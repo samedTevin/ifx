@@ -1,6 +1,8 @@
 package com.samedtevin.ifx.home.ui
 
 import com.samedtevin.ifx.data.AppLanguage
+import com.samedtevin.ifx.engine.parseRuleDate
+import java.text.SimpleDateFormat
 
 data class IfxBuilderAndDetailStrings(
     val save: String,
@@ -875,7 +877,7 @@ private fun officialSparkTranslation(sparkId: String, language: AppLanguage): Of
             AppLanguage.TURKISH -> OfficialSparkTranslation(
                 "Toplantı Uyarısı",
                 "Takvim etkinlikleri başlamadan önce sizi uyarır ve not almak için hızlı bir sayfa açar.",
-                "{calendar} etkinliği {lead_time} başlıyor",
+                "{calendar} takvimdeki etkinlikten {lead_time}",
                 listOf("Uyarı gönder ve hazırlık notu aç")
             )
             AppLanguage.ARABIC -> OfficialSparkTranslation(
@@ -1258,6 +1260,10 @@ fun SparkEditableParam.localizedLabel(language: AppLanguage): String {
     }
 }
 
+private val minutesBefore = Regex("""\d{1,3} min before""")
+
+private operator fun Regex.contains(text: String): Boolean = matches(text)
+
 fun localizePresetParamValue(raw: String, language: AppLanguage): String {
     if (language == AppLanguage.ENGLISH) return raw
     return when (raw) {
@@ -1309,7 +1315,7 @@ fun localizePresetParamValue(raw: String, language: AppLanguage): String {
             AppLanguage.JAPANESE -> "3日前"
             AppLanguage.ENGLISH -> raw
         }
-        "5 min before", "15 min before", "30 min before" -> {
+        in minutesBefore -> {
             val mins = raw.substringBefore(" ")
             when (language) {
                 AppLanguage.TURKISH -> "$mins dk önce"
@@ -1420,6 +1426,19 @@ fun localizePresetParamValue(raw: String, language: AppLanguage): String {
             AppLanguage.JAPANESE -> "メイン"
             AppLanguage.ENGLISH -> raw
         }
+        "Work" -> IfxText.CALENDAR_WORK.of(language)
+        "University" -> when (language) {
+            AppLanguage.TURKISH -> "Üniversite"
+            AppLanguage.ARABIC -> "الجامعة"
+            AppLanguage.GERMAN -> "Universität"
+            AppLanguage.SPANISH -> "Universidad"
+            AppLanguage.FRENCH -> "Université"
+            AppLanguage.ITALIAN -> "Università"
+            AppLanguage.PORTUGUESE -> "Universidade"
+            AppLanguage.RUSSIAN -> "Университет"
+            AppLanguage.JAPANESE -> "大学"
+            AppLanguage.ENGLISH -> raw
+        }
         "Expenses" -> when (language) {
             AppLanguage.TURKISH -> "Harcamalar"
             AppLanguage.ARABIC -> "المصروفات"
@@ -1432,7 +1451,7 @@ fun localizePresetParamValue(raw: String, language: AppLanguage): String {
             AppLanguage.JAPANESE -> "経費"
             AppLanguage.ENGLISH -> raw
         }
-        else -> raw
+        else -> parseRuleDate(raw)?.let { SimpleDateFormat("d MMM yyyy", language.toJavaLocale()).format(it.time) } ?: raw
     }
 }
 

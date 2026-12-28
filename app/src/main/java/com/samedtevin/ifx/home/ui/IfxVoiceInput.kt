@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -389,40 +390,6 @@ private class LiveAudioPipeline(
     }
 }
 
-/** What was said since the user started talking, for the case that the connection has to be renewed. */
-private class LiveConversation {
-    /** @param turnId of the user, or null for the assistant. */
-    private class Part(val turnId: String?, var text: String)
-
-    private val parts = ArrayDeque<Part>()
-
-    @Synchronized
-    fun addReply(text: String) {
-        if (text.isEmpty()) return
-        if (parts.isEmpty() || parts.last().turnId != null) add(Part(null, ""))
-        parts.last().text += text
-    }
-
-    @Synchronized
-    fun setUserWords(turnId: String, text: String) {
-        val known = parts.lastOrNull { it.turnId == turnId }
-        if (known != null) known.text = text else add(Part(turnId, text))
-    }
-
-    private fun add(part: Part) {
-        parts.addLast(part)
-        while (parts.size > 16) parts.removeFirst()
-    }
-
-    @Synchronized
-    fun lastAssistantWords(): String = parts.lastOrNull { it.turnId == null }?.text?.trim()?.takeLast(300).orEmpty()
-
-    @Synchronized
-    fun transcript(): String = parts.filter { it.text.isNotBlank() }.joinToString("\n") {
-        (if (it.turnId != null) "User: " else "You: ") + it.text.trim().take(600)
-    }
-}
-
 class IfxLiveVoiceController(
     val isListening: Boolean,
     val isConnecting: Boolean,
@@ -430,7 +397,11 @@ class IfxLiveVoiceController(
     val micLevel: Float,
     val statusHint: String?,
     val toggleLiveVoice: () -> Unit,
-    val stopLiveVoice: () -> Unit
+    val stopLiveVoice: () -> Unit,
+    /** Whether the assistant knows what was said in this chat before. */
+    val continuesChat: Boolean = false,
+    /** To be called when the user has opened another chat, or cleared this one. */
+    val onChatChanged: () -> Unit = {}
 )
 
 /**
@@ -441,6 +412,7 @@ class IfxLiveVoiceController(
  *   and plays the 24 kHz Gemini voice via [LiveAudioPlayer] with barge-in interruption.
  * - Intercepts Function Calling tools (`setDarkMode`, `navigateToScreen`, `toggleSpark`, `deleteSpark`, `setLanguage` …).
  *
+ * @param earlierMessages what is in the chat already (id, whether the user said it, text). Tapping the microphone goes on from there.
  * @param onUserSpoke the user has said something. The words follow shortly.
  * @param onUserWords what it was, for the same id. Empty if there were no words.
  */
@@ -454,6 +426,7 @@ fun rememberIfxLiveAssistantController(
     voicePreset: IfxAiVoicePreset = IfxAiVoicePreset.AOEDE,
     shouldGreetOnConnect: Boolean = false,
     onGreeted: () -> Unit = {},
+    earlierMessages: () -> List<Triple<String, Boolean, String>> = { emptyList() },
     onUserSpoke: (id: String) -> Unit,
     onUserWords: (id: String, words: String) -> Unit,
     onAssistantTranscriptChunk: (String) -> Unit,
@@ -484,6 +457,7 @@ fun rememberIfxLiveAssistantController(
     val latestVoicePreset by rememberUpdatedState(voicePreset)
     val latestShouldGreet by rememberUpdatedState(shouldGreetOnConnect)
     val latestOnGreeted by rememberUpdatedState(onGreeted)
+    val latestEarlierMessages by rememberUpdatedState(earlierMessages)
     val latestOnUserSpoke by rememberUpdatedState(onUserSpoke)
     val latestOnUserWords by rememberUpdatedState(onUserWords)
     val latestOnAssistantChunk by rememberUpdatedState(onAssistantTranscriptChunk)
@@ -517,6 +491,8 @@ fun rememberIfxLiveAssistantController(
     var languageSetByVoice by remember { mutableStateOf<AppLanguage?>(null) }
     val manualStopRequested = remember { AtomicBoolean(false) }
     val deleteConfirmation = remember { DeleteConfirmation() }
+    var continuesChat by remember { mutableStateOf(false) }
+    var chatChanges by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(statusHint, isListening, isConnecting) {
         if (statusHint != null && !isListening && !isConnecting) {
@@ -723,6 +699,7 @@ fun rememberIfxLiveAssistantController(
                 afterReply {
                     latestOnClearConversation()
                     report(IfxAssistantAction.ClearConversation)
+                    chatChanges++
                 }
                 done("that you are clearing the conversation.")
             }
@@ -731,6 +708,7 @@ fun rememberIfxLiveAssistantController(
                 afterReply {
                     latestOnStartNewChat()
                     report(IfxAssistantAction.StartNewChat)
+                    chatChanges++
                 }
                 done("that you are opening a new chat.")
             }
@@ -761,7 +739,7 @@ fun rememberIfxLiveAssistantController(
     fun startLiveSession(
         carryOverPrompt: String? = null,
         reconnectAttempt: Int = 0,
-        conversation: LiveConversation = LiveConversation()
+        conversation: LiveConversation = LiveConversation(latestEarlierMessages())
     ) {
         val runningAudio = activePipeline?.takeIf { reconnectAttempt > 0 && it.mic.isRunning }
         terminateSession(notifyEnd = false, keepAudio = runningAudio != null)
@@ -774,6 +752,7 @@ fun rememberIfxLiveAssistantController(
         micLevel = 0f
         statusHint = if (reconnectAttempt == 0) vStrings.connecting else null
 
+        if (runningAudio == null) deleteConfirmation.clear()
         val pipeline = runningAudio ?: run {
             // Record right away: connecting can take seconds, and people start talking when they tap.
             val played = PlayedAudio()
@@ -812,6 +791,7 @@ fun rememberIfxLiveAssistantController(
         }
         activePipeline = pipeline
         activeConversation = conversation
+        if (reconnectAttempt == 0) continuesChat = !conversation.isEmpty
         pipeline.brokenReply.onExplained()
         if (runningAudio == null && !pipeline.mic.start()) {
             terminateSession(notifyEnd = false)
@@ -1249,6 +1229,15 @@ fun rememberIfxLiveAssistantController(
         sessionJobs = listOf(mainJob)
     }
 
+    // Another chat is another conversation: the session must not know what was said in the old one.
+    LaunchedEffect(chatChanges) {
+        if (chatChanges == 0 || !(isConnecting || activeSession != null)) return@LaunchedEffect
+        Log.d(LIVE_VOICE_TAG, "Another chat: starting a new session")
+        val conversation = LiveConversation(latestEarlierMessages())
+        continuesChat = !conversation.isEmpty
+        startLiveSession(reconnectAttempt = 1, conversation = conversation)
+    }
+
     // The instructions of a session cannot be changed, and the old ones insist on the old language.
     LaunchedEffect(appLanguage) {
         val conversation = activeConversation?.takeIf { isConnecting || activeSession != null } ?: return@LaunchedEffect
@@ -1294,6 +1283,8 @@ fun rememberIfxLiveAssistantController(
         micLevel = micLevel,
         statusHint = statusHint,
         toggleLiveVoice = toggle,
+        continuesChat = continuesChat,
+        onChatChanged = { chatChanges++ },
         stopLiveVoice = { terminateSession(notifyEnd = true) }
     )
 }
@@ -1321,17 +1312,20 @@ private suspend fun SpokenTurns.wordsOf(
  * Live voice prompt dictation controller for the AI Spark Creator sheet, powered by
  * **Firebase AI Logic (Gemini Live API)** and [IfxTranscriber].
  *
- * @param onWords what was said, one sentence or more at a time.
+ * @param onStarted the user has tapped the microphone and can talk.
+ * @param onWords what was said, one sentence or more at a time, and whether it comes late: from before the current recording.
  */
 @OptIn(PublicPreviewAPI::class)
 @Composable
 fun rememberIfxLivePromptDictation(
     appLanguage: AppLanguage,
-    onWords: (String) -> Unit
+    onStarted: () -> Unit,
+    onWords: (words: String, isLate: Boolean) -> Unit
 ): IfxLiveVoiceController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestLanguage by rememberUpdatedState(appLanguage)
+    val latestOnStarted by rememberUpdatedState(onStarted)
     val latestOnWords by rememberUpdatedState(onWords)
 
     var isListening by remember { mutableStateOf(false) }
@@ -1357,7 +1351,9 @@ fun rememberIfxLivePromptDictation(
         writing = scope.launch {
             val words = async { turns.wordsOf(turn, latestLanguage, emptyList(), "") }
             before?.join()
-            words.await().takeIf { it.isNotEmpty() }?.let { latestOnWords(it) }
+            words.await().takeIf { it.isNotEmpty() }?.let {
+                latestOnWords(it, activePipeline.let { current -> current != null && current.turns !== turns })
+            }
         }
     }
 
@@ -1414,6 +1410,7 @@ fun rememberIfxLivePromptDictation(
             statusHint = vStrings.micUnavailable
             return
         }
+        latestOnStarted()
 
         val mainJob = scope.launch {
             val langName = latestLanguage.liveLanguageName()
@@ -1459,7 +1456,7 @@ fun rememberIfxLivePromptDictation(
                             val userText = withOwnName(sanitizeLiveTranscriptChunk(rawIn))
                             if (userText.isNotEmpty() && pipeline.turns.onLiveWords(userText)?.hasFailed == true) {
                                 withContext(Dispatchers.Main) {
-                                    latestOnWords(userText)
+                                    latestOnWords(userText, false)
                                 }
                             }
                         }
@@ -1528,6 +1525,27 @@ fun rememberIfxLivePromptDictation(
         toggleLiveVoice = toggle,
         stopLiveVoice = { terminateSession() }
     )
+}
+
+/** One of a few short answers next to the microphone. */
+@Composable
+internal fun IfxChoiceChip(text: String, isSelected: Boolean, isDark: Boolean, onClick: () -> Unit) {
+    val outline = if (isDark) Color(0xFF343B36) else Color(0xFFD0D5DD)
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (isSelected) IfxLime else Color.Transparent,
+        border = BorderStroke(1.2.dp, if (isSelected) IfxLime else outline)
+    ) {
+        Text(
+            text = text,
+            fontFamily = Inter,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.5.sp,
+            color = if (isSelected || !isDark) IfxBlack else Color.White,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        )
+    }
 }
 
 /**

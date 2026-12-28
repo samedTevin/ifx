@@ -1,8 +1,10 @@
 package com.samedtevin.ifx.engine
 
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkIconKind
 import com.samedtevin.ifx.home.ui.SparkParamType
@@ -27,6 +29,7 @@ object IfxWorkflowEngine {
 
     private val time12hRegex = Regex("""^(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)$""", RegexOption.IGNORE_CASE)
     private val time24hRegex = Regex("""^([01]?\d|2[0-3]):[0-5]\d$""")
+    private const val LONG_EMAIL_CHARS = 600
     private val numberPrefixRegex = Regex("""^\d+""")
 
     suspend fun execute(
@@ -95,9 +98,11 @@ object IfxWorkflowEngine {
         // 4. Parse & Execute (or Simulate) Actions
         val parsedActions = parseActions(spark, context)
         var executedCount = 0
+        var skippedReason: String? = null
 
         for (action in parsedActions) {
             val stepNumber = trace.size + 1
+            val sourceKey = context.emailId?.let { "${spark.id}_${it}_${action.stepNumber}" }
             if (mode == RunExecutionMode.DRY_RUN) {
                 val simDetail = when (action.kind) {
                     SparkActionKind.SEND_NOTIFICATION ->
@@ -110,6 +115,20 @@ object IfxWorkflowEngine {
                 trace.add("$stepNumber. $simDetail")
                 executedCount++
             } else {
+                val eventStart = if (action.kind == SparkActionKind.ADD_CALENDAR_EVENT) eventStartMillis(spark, context) else null
+                if (action.kind == SparkActionKind.ADD_CALENDAR_EVENT) {
+                    val reason = when {
+                        eventStart == null && context.emailNamesNoDate -> IfxText.EMAIL_WITHOUT_DATE.en
+                        eventStart == null -> IfxText.EMAIL_NOT_READ.en
+                        context.emailId != null && eventStart < startOfDay(context.referenceTimeMillis) -> IfxText.EMAIL_DATE_PASSED.en
+                        else -> null
+                    }
+                    if (reason != null) {
+                        trace.add("$stepNumber. [Skipped] $reason")
+                        skippedReason = reason
+                        continue
+                    }
+                }
                 val dispatchResult = when (action.kind) {
                     SparkActionKind.SEND_NOTIFICATION -> dispatcher.sendNotification(
                         sparkId = spark.id,
@@ -120,20 +139,18 @@ object IfxWorkflowEngine {
                     SparkActionKind.ADD_CALENDAR_EVENT -> dispatcher.addCalendarEvent(
                         title = action.title,
                         description = action.body,
-                        startMillis = context.eventStartMillisOverride ?: computeSuggestedEventStartMillis(
-                            spark = spark,
-                            nowMillis = context.referenceTimeMillis,
-                            incomingText = context.sampleIncomingText
-                        ),
+                        startMillis = eventStart ?: context.referenceTimeMillis,
                         durationMinutes = action.durationMinutes,
-                        reminderMinutes = action.reminderMinutes
+                        reminderMinutes = action.reminderMinutes,
+                        sourceKey = sourceKey
                     )
                     SparkActionKind.SAVE_NOTEBOOK_ENTRY -> dispatcher.saveNotebookNote(
                         sparkId = spark.id,
                         sparkTitle = spark.title,
                         title = action.title,
                         content = action.body,
-                        tags = listOf(spark.topic.label, action.targetTagOrCalendar).distinct()
+                        tags = listOf(spark.topic.label, action.targetTagOrCalendar).distinct(),
+                        sourceKey = sourceKey
                     )
                 }
 
@@ -159,13 +176,13 @@ object IfxWorkflowEngine {
         val summary = if (mode == RunExecutionMode.DRY_RUN) {
             "Dry-run simulated $executedCount action${if (executedCount == 1) "" else "s"} cleanly with zero side effects."
         } else {
-            "Completed $executedCount action${if (executedCount == 1) "" else "s"} for \"${spark.title}\"."
+            skippedReason ?: "Completed $executedCount action${if (executedCount == 1) "" else "s"} for \"${spark.title}\"."
         }
 
         return buildOutcome(
             spark = spark,
             mode = mode,
-            status = RunExecutionStatus.PASSED,
+            status = if (executedCount == 0 && skippedReason != null) RunExecutionStatus.SKIPPED else RunExecutionStatus.PASSED,
             triggerKind = triggerKind,
             startedNano = startedNano,
             summary = summary,
@@ -243,7 +260,7 @@ object IfxWorkflowEngine {
     ): List<ParsedSparkAction> {
         val rawActions = spark.resolvedActions().ifEmpty { listOf("Send notification for ${spark.title}") }
         val result = mutableListOf<ParsedSparkAction>()
-        val formattedTime = SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH)
+        val formattedTime = SimpleDateFormat("EEE, d MMM · HH:mm", context.language.toJavaLocale())
             .format(Date(context.referenceTimeMillis))
 
         val durationParam = spark.params.firstOrNull { it.type == SparkParamType.DURATION }?.value ?: "45 min"
@@ -252,6 +269,21 @@ object IfxWorkflowEngine {
 
         val shownTitle = spark.localizedTitle(context.language)
         val shownActions = spark.localizedActions(context.language)
+
+        // Before a calendar event, the notification is about that event.
+        val eventStart = context.eventStartMillisOverride
+            ?.takeIf { classifyTrigger(spark) == SparkTriggerKind.CALENDAR_UPCOMING }
+        fun notificationText(action: String): String = if (context.emailId != null) {
+            // Which email it is says more than what the Spark waits for.
+            val sender = cleanEmailSenderName(emailHeader(context, "From:"))
+            "$action\n${listOf(sender, emailHeader(context, "Subject:")).filter { it.isNotBlank() }.joinToString(": ")}"
+        } else if (eventStart == null) {
+            "$action · ${spark.localizedTriggerText(context.language)}"
+        } else {
+            val event = context.eventTitleOverride ?: shownTitle
+            val text = CalendarWatch.announcement(event, eventStart, context.referenceTimeMillis, context.language)
+            if (spark.isOfficial) text else "$text\n$action"
+        }
 
         rawActions.forEachIndexed { idx, rawOriginal ->
             val hasCalendarTag = rawOriginal.startsWith("[Calendar]", ignoreCase = true)
@@ -319,7 +351,7 @@ object IfxWorkflowEngine {
                         kind = SparkActionKind.SEND_NOTIFICATION,
                         rawLabel = raw,
                         title = shownTitle,
-                        body = "$shownAction · ${spark.localizedTriggerText(context.language)}",
+                        body = notificationText(shownAction),
                         targetTagOrCalendar = destinationParam,
                         durationMinutes = parsedMinutes
                     )
@@ -365,7 +397,7 @@ object IfxWorkflowEngine {
                         kind = SparkActionKind.SEND_NOTIFICATION,
                         rawLabel = raw,
                         title = shownTitle,
-                        body = "$shownAction · ${spark.localizedTriggerText(context.language)}",
+                        body = notificationText(shownAction),
                         targetTagOrCalendar = destinationParam,
                         durationMinutes = parsedMinutes
                     )
@@ -374,6 +406,25 @@ object IfxWorkflowEngine {
         }
         return result
     }
+
+    /** An email has to say itself when its event is, unless the user has chosen a time. Null if it does not. Never a guess. */
+    private fun eventStartMillis(spark: SparkRoutineItem, context: SparkExecutionContext): Long? {
+        context.eventStartMillisOverride?.let { return it }
+        if (context.emailId != null && spark.params.none { it.type == SparkParamType.TIME }) return null
+        return computeSuggestedEventStartMillis(
+            spark = spark,
+            nowMillis = context.referenceTimeMillis,
+            incomingText = context.sampleIncomingText.takeIf { context.emailId == null }
+        )
+    }
+
+    private fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     private fun evaluateTrigger(
         spark: SparkRoutineItem,
@@ -384,9 +435,13 @@ object IfxWorkflowEngine {
             return null
         }
 
-        if (triggerKind == SparkTriggerKind.EMAIL_KEYWORD) {
+        // Gmail has looked for the keyword in the whole email. The text here is only its beginning.
+        if (triggerKind == SparkTriggerKind.EMAIL_KEYWORD && context.emailId == null) {
             val keyword = spark.params.firstOrNull { it.type == SparkParamType.KEYWORD }?.value?.trim().orEmpty()
             val sample = context.sampleIncomingText?.trim().orEmpty()
+            if (context.enforceStrictTriggerMatch && context.sampleIncomingText != null && sample.isEmpty()) {
+                return IfxText.NO_EMAIL_MATCHED.of(AppLanguage.ENGLISH, keyword)
+            }
             if (keyword.isNotEmpty() && sample.isNotEmpty() && !sample.contains(keyword, ignoreCase = true)) {
                 return "Incoming text did not contain keyword \"$keyword\"."
             }
@@ -405,6 +460,15 @@ object IfxWorkflowEngine {
     ): ConditionCheck {
         val dayParam = spark.params.firstOrNull { it.type == SparkParamType.DAY }?.value?.trim()
             ?: return ConditionCheck()
+
+        if (parseRuleDate(dayParam) != null) {
+            val today = formatRuleDate(context.referenceTimeMillis)
+            return if (context.enforceStrictTriggerMatch && !dayParam.equals(today, ignoreCase = true)) {
+                ConditionCheck(blockedReason = "Skipped because today is $today (expects $dayParam).")
+            } else {
+                ConditionCheck(passedNote = "Day rule: $dayParam")
+            }
+        }
 
         val activeDay = context.sampleDayOfWeek ?: run {
             if (!context.enforceStrictTriggerMatch) return ConditionCheck(passedNote = "Schedule rule \"$dayParam\" active")
@@ -441,20 +505,24 @@ object IfxWorkflowEngine {
         }
     }
 
+    private fun emailHeader(context: SparkExecutionContext, name: String): String =
+        context.sampleIncomingText.orEmpty().lineSequence().firstOrNull { it.startsWith(name) }?.substringAfter(":")?.trim().orEmpty()
+
+    fun usesCalendar(spark: SparkRoutineItem): Boolean = parseActions(spark).any { it.kind == SparkActionKind.ADD_CALENDAR_EVENT }
+
     private fun buildNotebookTitle(
         spark: SparkRoutineItem,
         context: SparkExecutionContext
     ): String {
-        val overrideTitle = context.eventTitleOverride?.trim()?.takeIf { it.isNotBlank() }
-        if (overrideTitle != null) return overrideTitle
-
         val incoming = context.sampleIncomingText?.trim().orEmpty()
         val subjectLine = incoming.lineSequence()
             .firstOrNull { it.startsWith("Subject:", ignoreCase = true) }
             ?.substringAfter(":")
             ?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("(No subject)", ignoreCase = true) }
-        if (subjectLine != null) return subjectLine
+        val overrideTitle = context.eventTitleOverride?.trim()?.takeIf { it.isNotBlank() }
+        // The note keeps the title of the email. The one that AI has made up is for the calendar.
+        (if (context.emailId != null) subjectLine ?: overrideTitle else overrideTitle ?: subjectLine)?.let { return it }
 
         val shortDate = SimpleDateFormat("d MMM", context.language.toJavaLocale()).format(Date(context.referenceTimeMillis))
         return "${spark.localizedTitle(context.language)} ($shortDate)"
@@ -476,7 +544,7 @@ object IfxWorkflowEngine {
                 } else {
                     append(spark.localizedAbout(context.language))
                 }
-                append("\n\nSaved on ").append(formattedTime)
+                append("\n\n").append(IfxText.NOTE_SAVED_ON.of(context.language, formattedTime))
             }
         }
 
@@ -488,47 +556,47 @@ object IfxWorkflowEngine {
         val aiSummary = lines.firstOrNull { it.startsWith("Summary:", ignoreCase = true) }
             ?.substringAfter(":")?.trim().orEmpty()
 
-        // Extract the plain email body (everything after the header block)
-        val bodyBlock = incoming.substringAfter("\n\n", missingDelimiterValue = "")
+        // The email in its own words (everything after the header block)
+        val emailText = unwrapLines(incoming.substringAfter("\n\n", missingDelimiterValue = ""))
             .replace(Regex("[ \\t]+"), " ")
             .replace(Regex("\\n{3,}"), "\n\n")
             .trim()
+        val subject = lines.firstOrNull { it.startsWith("Subject:", ignoreCase = true) }
+            ?.substringAfter(":")?.trim().orEmpty()
 
-        val mainExplanation = when {
-            aiSummary.isNotBlank() -> aiSummary
-            bodyBlock.isNotBlank() -> bodyBlock.take(320).let {
-                if (bodyBlock.length > 320) "$it…" else it
-            }
-            else -> spark.about
-        }
-
-        val dueMillis = context.eventStartMillisOverride
-        val dueFormatted = dueMillis?.let {
-            SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH).format(Date(it))
+        val dueFormatted = context.eventStartMillisOverride?.let {
+            SimpleDateFormat("EEE, d MMM · HH:mm", context.language.toJavaLocale()).format(Date(it))
         }
 
         return buildString {
-            append(mainExplanation)
-            if (aiSummary.isNotBlank() && bodyBlock.isNotBlank()) {
-                val normalizedSummary = aiSummary.lowercase()
-                val normalizedBody = bodyBlock.lowercase()
-                // Only add extra details if the email body has meaningful info beyond the summary
-                if (!normalizedBody.startsWith(normalizedSummary.take(40)) && bodyBlock.length > aiSummary.length + 25) {
-                    val cleanSnippet = bodyBlock.take(260).let {
-                        if (bodyBlock.length > 260) "$it…" else it
-                    }
-                    append("\n\nDetails:\n").append(cleanSnippet)
-                }
+            // Only a long email needs a summary. A short one is read as fast as its summary.
+            if (aiSummary.isNotBlank() && emailText.length > LONG_EMAIL_CHARS) {
+                append(IfxText.NOTE_SUMMARY.of(context.language, aiSummary)).append("\n\n")
             }
+            append(emailText.ifBlank { subject.ifBlank { spark.localizedAbout(context.language) } })
 
             val metaLines = mutableListOf<String>()
-            if (!dueFormatted.isNullOrBlank()) metaLines.add("When: $dueFormatted")
-            if (cleanSender.isNotBlank()) metaLines.add("From: $cleanSender")
+            if (!dueFormatted.isNullOrBlank()) metaLines.add(IfxText.NOTE_WHEN.of(context.language, dueFormatted))
+            if (cleanSender.isNotBlank()) metaLines.add(IfxText.NOTE_FROM.of(context.language, cleanSender))
             if (metaLines.isNotEmpty()) {
                 append("\n\n")
                 append(metaLines.joinToString("\n"))
             }
         }.trim()
+    }
+
+    /** Emails break their lines after about 75 characters, wherever that is. Such a line goes on in the next one. */
+    internal fun unwrapLines(text: String): String {
+        val lines = text.lines()
+        return buildString {
+            lines.forEachIndexed { index, line ->
+                append(line)
+                val next = lines.getOrNull(index + 1) ?: return@forEachIndexed
+                val nextWord = next.substringBefore(' ')
+                val isFull = line.length <= 80 && line.length + 1 + nextWord.length > 72
+                append(if (isFull && line.length > 40 && nextWord.isNotBlank()) ' ' else '\n')
+            }
+        }
     }
 
     private fun cleanEmailSenderName(rawFrom: String): String {
@@ -541,7 +609,7 @@ object IfxWorkflowEngine {
         }
     }
 
-    private fun parseMinutesFromLabel(raw: String, defaultMinutes: Int): Int {
+    internal fun parseMinutesFromLabel(raw: String, defaultMinutes: Int): Int {
         val lower = raw.lowercase()
         val num = numberPrefixRegex.find(lower.trim())?.value?.toIntOrNull() ?: return defaultMinutes
         return when {

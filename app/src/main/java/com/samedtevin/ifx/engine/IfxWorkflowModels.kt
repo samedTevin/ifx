@@ -35,6 +35,10 @@ data class SparkExecutionContext(
     val sampleDayOfWeek: String? = null,
     val eventTitleOverride: String? = null,
     val eventStartMillisOverride: Long? = null,
+    /** The email that the Spark runs for. What it has added for this email before is not added again. */
+    val emailId: String? = null,
+    /** The email was read, and there is no date in it. If this is false and there is no date, AI could not read it. */
+    val emailNamesNoDate: Boolean = false,
     val referenceTimeMillis: Long = System.currentTimeMillis(),
     val enforceStrictTriggerMatch: Boolean = false,
     /** Of the notifications, events and notes that the user gets to see. */
@@ -66,6 +70,8 @@ data class ActionDispatchResult(
  * while powering real Android execution in Steps 2.2–2.4.
  */
 interface IfxActionDispatcher {
+    // A [sourceKey] stands for what an event or a note is made from: with the same key, it is made only once.
+
     suspend fun sendNotification(
         sparkId: String,
         sparkTitle: String,
@@ -78,7 +84,8 @@ interface IfxActionDispatcher {
         description: String,
         startMillis: Long,
         durationMinutes: Int,
-        reminderMinutes: Int
+        reminderMinutes: Int,
+        sourceKey: String? = null
     ): ActionDispatchResult
 
     suspend fun saveNotebookNote(
@@ -86,7 +93,8 @@ interface IfxActionDispatcher {
         sparkTitle: String,
         title: String,
         content: String,
-        tags: List<String>
+        tags: List<String>,
+        sourceKey: String? = null
     ): ActionDispatchResult
 }
 
@@ -109,7 +117,8 @@ object DryRunNoOpDispatcher : IfxActionDispatcher {
         description: String,
         startMillis: Long,
         durationMinutes: Int,
-        reminderMinutes: Int
+        reminderMinutes: Int,
+        sourceKey: String?
     ): ActionDispatchResult = ActionDispatchResult(
         succeeded = true,
         detail = "Simulated Calendar event \"$title\" (${durationMinutes}m, reminder ${reminderMinutes}m before)"
@@ -120,7 +129,8 @@ object DryRunNoOpDispatcher : IfxActionDispatcher {
         sparkTitle: String,
         title: String,
         content: String,
-        tags: List<String>
+        tags: List<String>,
+        sourceKey: String?
     ): ActionDispatchResult = ActionDispatchResult(
         succeeded = true,
         detail = "Simulated offline Notebook entry \"$title\""

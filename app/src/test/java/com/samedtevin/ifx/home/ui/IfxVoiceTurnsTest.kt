@@ -313,4 +313,64 @@ class IfxVoiceTurnsTest {
             }
         }
     }
+
+    @Test
+    fun dictatingAgain_addsToTheTextOrReplacesIt() {
+        val first = DictatedPrompt().onMicrophone().onWords("Her sabah 8'de su hatırlat.")
+        assertFalse(first.hasChoice)
+        val again = first.onMicrophone().onWords("Saat 9 olsun.")
+        assertTrue(again.hasChoice)
+        assertEquals("Her sabah 8'de su hatırlat. Saat 9 olsun.", again.text)
+        val fresh = again.copy(startOver = true)
+        assertEquals("Saat 9 olsun.", fresh.text)
+        assertEquals("Saat 9 olsun. Teşekkürler.", fresh.onWords("Teşekkürler.").text)
+        assertEquals(again.text, fresh.copy(startOver = false).text)
+        assertEquals("Saat 9 olsun. Bir de not al.", fresh.onMicrophone().onWords("Bir de not al.").text)
+    }
+
+    @Test
+    fun wordsThatComeLate_belongToTheOldText() {
+        val again = DictatedPrompt().onMicrophone().onWords("Bir.").onMicrophone().onWords("Üç.").onWords("İki.", isLate = true)
+        assertEquals("Bir. İki. Üç.", again.text)
+        assertEquals("Üç.", again.copy(startOver = true).text)
+    }
+
+    @Test
+    fun typedText_isKeptAndCanBeAddedTo() {
+        val typed = DictatedPrompt().onTyped("Su iç")
+        assertEquals("Su iç", typed.text)
+        assertEquals("Su iç her saat", typed.onMicrophone().onWords("her saat").text)
+        assertEquals("Çay iç", typed.onMicrophone().onWords("her saat").onTyped("Çay iç").text)
+    }
+
+    @Test
+    fun typingLetterByLetter_keepsTheSpaces() {
+        fun DictatedPrompt.type(words: String) = words.fold(this) { prompt, letter -> prompt.onTyped(prompt.text + letter) }
+        assertEquals("Her gün 10:00 da su iç ", DictatedPrompt().type("Her gün 10:00 da su iç ").text)
+        val dictated = DictatedPrompt().onMicrophone().onWords("Su iç")
+        assertEquals("Su iç her saat", dictated.type(" her saat").text)
+        assertEquals("Su iç her saat", dictated.onMicrophone().type(" her saat").text)
+        assertEquals("Çay iç", dictated.onMicrophone().copy(startOver = true).type("Çay iç").text)
+    }
+
+    @Test
+    fun newSession_knowsWhatWasSaidInTheChat() {
+        val chat = LiveConversation(listOf(Triple("u1", true, "Adım Ece."), Triple("a1", false, "Memnun oldum."), Triple("a2", false, "")))
+        assertFalse(chat.isEmpty)
+        chat.addReply("Hoş ")
+        chat.addReply("geldin.")
+        chat.setUserWords("u2", "Adım ne?")
+        assertEquals("User: Adım Ece.\nYou: Memnun oldum.\nYou: Hoş geldin.\nUser: Adım ne?", chat.transcript())
+        assertEquals("Hoş geldin.", chat.lastAssistantWords())
+        assertTrue(LiveConversation().isEmpty)
+    }
+
+    @Test
+    fun deletionAskedInAnOldSession_isNotConfirmedByTheNewOne() {
+        val confirmation = DeleteConfirmation()
+        assertFalse(confirmation.isConfirmed("a", 1))
+        confirmation.clear()
+        assertFalse(confirmation.isConfirmed("a", 2))
+        assertTrue(confirmation.isConfirmed("a", 3))
+    }
 }

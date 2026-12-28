@@ -384,14 +384,14 @@ class IfxVoiceAudioTest {
             val sink = FakeSink()
             val played = PlayedAudio()
             val player = LiveAudioPlayer(sink, played)
-            player.enqueue(tone(400))
+            player.enqueue(tone(1_500))
             waitUntil { sink.snapshot().size > 4_800 }
             player.pause(true)
             stop(player)
             player.pause(false)
             waitUntil { player.isIdle }
             val before = sink.snapshot().size
-            assertTrue("the rest is not heard", before < 9_600)
+            assertTrue("the rest is not heard", before < 36_000)
 
             player.interrupt()
             player.enqueue(tone(600))

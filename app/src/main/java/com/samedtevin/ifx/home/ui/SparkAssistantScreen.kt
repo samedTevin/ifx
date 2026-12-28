@@ -154,6 +154,8 @@ fun SparkAssistantScreen(
     onRestoreSpark: (SparkRoutineItem) -> Unit,
     onRunSpark: (SparkRoutineItem) -> Unit,
     onAddGeneratedSpark: (SparkRoutineItem) -> Unit,
+    /** Adds it without leaving the chat. Returns when it runs, in words. */
+    onSaveGeneratedSpark: (SparkRoutineItem) -> String,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -337,6 +339,7 @@ fun SparkAssistantScreen(
         voicePreset = selectedVoicePreset,
         shouldGreetOnConnect = isVoiceWelcomeDue,
         onGreeted = onVoiceWelcomed,
+        earlierMessages = { messages.filterNot { it.isBeingWrittenDown }.map { Triple(it.id, it.isUser, it.text) } },
         onUserSpoke = { id ->
             activeLiveAssistantMsgId = null
             messages.add(AssistantChatMessage(id = id, isUser = true, text = AssistantChatMessage.HEARD))
@@ -506,6 +509,9 @@ fun SparkAssistantScreen(
                 is IfxAssistantAction.OpenSpark -> {
                     statusActionNote = "${aStrings.openingPrefix} ${localizedAssistantActionLabel(act, appLanguage)}"
                 }
+                is IfxAssistantAction.ShowSparkCard -> if (act.isNewlyCreated) {
+                    reply = reply.copy(text = "${reply.text}\n${onSaveGeneratedSpark(act.spark)}")
+                }
                 is IfxAssistantAction.RunSpark -> {
                     onRunSpark(act.spark)
                     statusActionNote = localizedAssistantActionLabel(act, appLanguage)
@@ -577,7 +583,7 @@ fun SparkAssistantScreen(
         }
     }
 
-    LaunchedEffect(messages.size, isThinking) {
+    LaunchedEffect(messages.size, isThinking, isListening) {
         if (messages.isNotEmpty()) {
             val targetIdx = if (isThinking) messages.size else messages.lastIndex
             listState.animateScrollToItem(targetIdx.coerceAtLeast(0))
@@ -797,6 +803,7 @@ fun SparkAssistantScreen(
                                 onClick = {
                                     headerMenuExpanded = false
                                     startNewConversation()
+                                    liveVoice.onChatChanged()
                                 }
                             )
                             HorizontalDivider(color = if (isDark) borderCol else Color(0xFFE4E9DA))
@@ -924,7 +931,7 @@ fun SparkAssistantScreen(
                         }
                         else -> {
                             Surface(
-                                onClick = { startNewConversation() },
+                                onClick = { startNewConversation(); liveVoice.onChatChanged() },
                                 shape = CircleShape,
                                 color = surfaceBg,
                                 border = BorderStroke(2.dp, headerOutline),
@@ -1230,22 +1237,24 @@ fun SparkAssistantScreen(
 
                             when (val act = msg.action) {
                                 is IfxAssistantAction.ShowSparkCard -> {
-                                    val liveSpark = sparks.firstOrNull { it.id == act.spark.id } ?: act.spark
+                                    val savedSpark = sparks.firstOrNull { it.id == act.spark.id }
+                                    // One that has been deleted since is not active, whatever it was when it was made.
+                                    val liveSpark = savedSpark ?: act.spark.copy(enabled = false)
                                     AssistantSparkActionCard(
                                         spark = liveSpark,
                                         appLanguage = appLanguage,
                                         turnOnLabel = if (liveSpark.enabled) aStrings.activeChip else aStrings.turnOnChip,
                                         editLabel = aStrings.editChip,
                                         onTurnOnClick = {
-                                            if (act.isNewlyCreated && sparks.none { it.id == liveSpark.id }) {
+                                            if (savedSpark == null) {
                                                 onAddGeneratedSpark(liveSpark.copy(enabled = true))
                                             } else {
                                                 onToggleSparkEnabled(liveSpark.id, !liveSpark.enabled)
                                             }
                                         },
                                         onEditClick = {
-                                            if (act.isNewlyCreated && sparks.none { it.id == liveSpark.id }) {
-                                                onAddGeneratedSpark(liveSpark)
+                                            if (savedSpark == null) {
+                                                onAddGeneratedSpark(liveSpark.copy(enabled = true))
                                             } else {
                                                 onOpenSparkInBuilder(liveSpark)
                                             }
@@ -1476,6 +1485,27 @@ fun SparkAssistantScreen(
                 onStop = { liveVoice.stopLiveVoice() },
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
             )
+            if (isListening && liveVoice.continuesChat) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = IfxText.CONTINUES_CHAT.of(appLanguage),
+                        fontFamily = Inter,
+                        fontSize = 12.sp,
+                        color = fg.copy(alpha = 0.7f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IfxChoiceChip(text = "+ ${aStrings.newChatTitle}", isSelected = false, isDark = isDark) {
+                        startNewConversation(force = true)
+                        liveVoice.onChatChanged()
+                    }
+                }
+            }
 
             // 3. Two-Row Message Composer Box: Text field on top (48dp), [Model] [Mic] ... [Send] below
             Surface(
@@ -1655,6 +1685,7 @@ fun SparkAssistantScreen(
                             onClick = {
                                 chatsSheetOpen = false
                                 startNewConversation()
+                                liveVoice.onChatChanged()
                             },
                             shape = CircleShape,
                             color = if (isDark) IfxLime else IfxBlack
@@ -1692,6 +1723,7 @@ fun SparkAssistantScreen(
                                         chatsSheetOpen = false
                                         activeConversationId = conv.id
                                         hydrateMessagesFor(conv.id)
+                                        liveVoice.onChatChanged()
                                         SparkAssistantStore.save(context, ownerKey, conversations, conv.id)
                                     },
                                     shape = RoundedCornerShape(18.dp),
@@ -1807,6 +1839,7 @@ fun SparkAssistantScreen(
                             val target = pendingDeleteConversationId?.ifBlank { null }
                             pendingDeleteConversationId = null
                             deleteConversationById(target)
+                            liveVoice.onChatChanged()
                         }
                     ) {
                         Text(

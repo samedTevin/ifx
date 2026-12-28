@@ -41,7 +41,8 @@ class IfxWorkflowEngineAndSchedulerTest {
             description: String,
             startMillis: Long,
             durationMinutes: Int,
-            reminderMinutes: Int
+            reminderMinutes: Int,
+            sourceKey: String?
         ): ActionDispatchResult {
             calendarEvents.add(title)
             return ActionDispatchResult(true, "Added $title")
@@ -52,7 +53,8 @@ class IfxWorkflowEngineAndSchedulerTest {
             sparkTitle: String,
             title: String,
             content: String,
-            tags: List<String>
+            tags: List<String>,
+            sourceKey: String?
         ): ActionDispatchResult {
             notebookNotes.add(title)
             return ActionDispatchResult(true, "Saved $title")

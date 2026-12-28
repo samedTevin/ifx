@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.samedtevin.ifx.MainActivity
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkParamType
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import java.text.SimpleDateFormat
@@ -23,6 +24,7 @@ object IfxSparkScheduler {
     const val ACTION_EXECUTE_SCHEDULED_SPARK = "com.samedtevin.ifx.action.EXECUTE_SCHEDULED_SPARK"
     const val ACTION_EXECUTE_DEMO_TIMER = "com.samedtevin.ifx.action.EXECUTE_DEMO_TIMER"
     const val EXTRA_SPARK_ID = "extra_spark_id"
+    private const val LATE_START_MS = 10 * 60_000L
 
     private val demoCounter = AtomicInteger(1000)
     private val triggerTimeExtractRegex = Regex(
@@ -59,11 +61,29 @@ object IfxSparkScheduler {
             return "Gmail check · every 5m"
         }
 
+        // Sparks that run before calendar events: the calendar says when.
+        if (CalendarWatch.follows(spark)) {
+            if (!CalendarWatch.canReadCalendar(appContext)) return IfxText.BEFORE_EVENTS.en
+            CalendarWatchJob.start(appContext)
+            val pendingIntent = buildScheduledPendingIntent(appContext, spark.id)
+            val nextRun = CalendarWatch.nextRunMillis(spark, CalendarWatch.waitingFor(appContext, spark, now), now)
+            if (nextRun == null) {
+                (appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(pendingIntent)
+                return IfxText.NO_EVENT_YET.en
+            }
+            scheduleExactAlarmZeroWindow(appContext, nextRun, pendingIntent)
+            return formatScheduledTimeLabel(nextRun, now)
+        }
+
         val nextMillis = computeNextTriggerMillis(
             spark = spark,
             nowMillis = now,
             allowSameMinuteGrace = allowSameMinuteGrace
-        ) ?: return null
+        )
+        if (nextMillis == null) {
+            cancelSparkAlarm(appContext, spark.id)
+            return null
+        }
 
         val pendingIntent = buildScheduledPendingIntent(appContext, spark.id)
         scheduleExactAlarmZeroWindow(appContext, nextMillis, pendingIntent)
@@ -79,6 +99,7 @@ object IfxSparkScheduler {
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pendingIntent = buildScheduledPendingIntent(appContext, sparkId)
         alarmManager.cancel(pendingIntent)
+        CalendarWatch.forgetAnnounced(appContext, sparkId)
     }
 
     /**
@@ -116,12 +137,18 @@ object IfxSparkScheduler {
         }
     }
 
+    /** Sets the alarms of the Sparks that follow the calendar as it is now. Returns those Sparks. */
+    fun rescheduleCalendarSparks(context: Context, sparks: List<SparkRoutineItem>): List<SparkRoutineItem> =
+        sparks.filter { it.enabled && CalendarWatch.follows(it) }.onEach { syncSparkSchedule(context, it) }
+
     /**
      * Computes the next valid epoch timestamp matching the Spark's TIME + optional DAY rule.
      * - When [allowSameMinuteGrace] is true (user just edited/enabled the Spark for the current HH:mm),
      *   fires in 5 seconds instead of silently pushing the alarm 24 hours to tomorrow!
      * - When [allowSameMinuteGrace] is false (rescheduling right after an alarm fired), strictly advances
      *   past the current minute so it never double-fires.
+     * - A Spark for one date runs only then. "In a minute" may be over by the time the user has added the Spark:
+     *   it still runs, right away. Returns null once the date is over.
      */
     fun computeNextTriggerMillis(
         spark: SparkRoutineItem,
@@ -143,6 +170,16 @@ object IfxSparkScheduler {
             set(Calendar.MILLISECOND, 0)
         }
 
+        parseRuleDate(dayRule)?.let { date ->
+            candidate.set(date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH))
+            val diffMs = candidate.timeInMillis - nowMillis
+            return when {
+                allowSameMinuteGrace && diffMs in -LATE_START_MS..2_000L -> nowMillis + 5_000L
+                diffMs > 0 -> candidate.timeInMillis
+                else -> null
+            }
+        }
+
         for (offset in 0..7) {
             if (offset > 0) {
                 candidate.add(Calendar.DAY_OF_YEAR, 1)
@@ -162,6 +199,26 @@ object IfxSparkScheduler {
         return candidate.timeInMillis
     }
 
+    /** Whether [spark] was for one date only, which has passed. */
+    fun isOver(spark: SparkRoutineItem, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        parseRuleDate(spark.dayRule()) != null && !CalendarWatch.follows(spark) && computeNextTriggerMillis(spark, nowMillis) == null
+
+    /** Turning on a Spark whose date has passed means the next time it is that late. */
+    fun withUpcomingDate(spark: SparkRoutineItem, nowMillis: Long = System.currentTimeMillis()): SparkRoutineItem {
+        if (!isOver(spark, nowMillis)) return spark
+        fun on(millis: Long) = spark.copy(
+            params = spark.params.map { if (it.type == SparkParamType.DAY) it.copy(value = formatRuleDate(millis)) else it }
+        )
+        val today = on(nowMillis)
+        return if (isOver(today, nowMillis)) {
+            on(Calendar.getInstance().apply { timeInMillis = nowMillis; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis)
+        } else {
+            today
+        }
+    }
+
+    private fun SparkRoutineItem.dayRule() = params.firstOrNull { it.type == SparkParamType.DAY }?.value?.trim()
+
     private fun formatScheduledTimeLabel(targetMillis: Long, nowMillis: Long): String {
         val diffSec = (targetMillis - nowMillis) / 1_000L
         if (diffSec in 1..59) {
@@ -180,11 +237,12 @@ object IfxSparkScheduler {
             tomorrowCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
         if (isTomorrow) return "Tomorrow · $timePart"
 
-        val dayPart = SimpleDateFormat("EEE", Locale.ENGLISH).format(Date(targetMillis))
+        val isWithinAWeek = targetMillis - nowMillis < 6 * 24 * 60 * 60_000L
+        val dayPart = if (isWithinAWeek) SimpleDateFormat("EEE", Locale.ENGLISH).format(Date(targetMillis)) else formatRuleDate(targetMillis)
         return "$dayPart · $timePart"
     }
 
-    private fun matchesDayRule(calendar: Calendar, dayRule: String?): Boolean {
+    internal fun matchesDayRule(calendar: Calendar, dayRule: String?): Boolean {
         if (dayRule.isNullOrBlank() || dayRule.equals("Daily", ignoreCase = true)) return true
         val dow = calendar.get(Calendar.DAY_OF_WEEK)
         val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
@@ -251,4 +309,15 @@ object IfxSparkScheduler {
             }
         }
     }
+}
+
+/** How a day rule names a single date, as the date picker of the Builder writes it: "Dec 14, 2026". */
+private const val RULE_DATE_PATTERN = "MMM d, yyyy"
+
+internal fun formatRuleDate(millis: Long): String = SimpleDateFormat(RULE_DATE_PATTERN, Locale.ENGLISH).format(Date(millis))
+
+/** The date in [dayRule], or null if it is a rule that repeats, such as "Weekdays". */
+internal fun parseRuleDate(dayRule: String?): Calendar? {
+    val date = runCatching { SimpleDateFormat(RULE_DATE_PATTERN, Locale.ENGLISH).parse(dayRule.orEmpty()) }.getOrNull() ?: return null
+    return Calendar.getInstance().apply { time = date }
 }

@@ -63,6 +63,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Woken by Android when the user's calendar changes, for Sparks that run before events -->
+        <service
+            android:name=".engine.CalendarWatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Protected system broadcast receiver to restore active Spark schedules after reboot -->
         <receiver
             android:name=".engine.SparkBootReceiver"

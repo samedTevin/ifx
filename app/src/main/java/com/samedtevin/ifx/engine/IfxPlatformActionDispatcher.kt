@@ -17,8 +17,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.samedtevin.ifx.MainActivity
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.data.local.NotebookEntry
+import com.samedtevin.ifx.home.ui.IfxText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -134,11 +136,16 @@ class IfxPlatformActionDispatcher(
         sparkTitle: String,
         title: String,
         content: String,
-        tags: List<String>
+        tags: List<String>,
+        sourceKey: String?
     ): ActionDispatchResult {
         val now = System.currentTimeMillis()
+        val id = sourceKey?.let { "note_mail_$it" } ?: "note_auto_${sparkId}_$now"
+        if (localRepository.notes.value.any { it.id == id }) {
+            return ActionDispatchResult(succeeded = true, detail = IfxText.NOTE_ALREADY_SAVED.of(AppLanguage.ENGLISH, title))
+        }
         val entry = NotebookEntry(
-            id = "note_auto_${sparkId}_$now",
+            id = id,
             title = title,
             content = content,
             sourceSparkId = sparkId,
@@ -169,7 +176,8 @@ class IfxPlatformActionDispatcher(
         description: String,
         startMillis: Long,
         durationMinutes: Int,
-        reminderMinutes: Int
+        reminderMinutes: Int,
+        sourceKey: String?
     ): ActionDispatchResult {
         if (!hasCalendarPermissions(appContext)) {
             return ActionDispatchResult(
@@ -180,6 +188,13 @@ class IfxPlatformActionDispatcher(
 
         return withContext(Dispatchers.IO) {
             try {
+                sourceKey?.let { findAddedEvent(it) }?.let { existingStart ->
+                    lastCalendarEventStartMillis = existingStart
+                    return@withContext ActionDispatchResult(
+                        succeeded = true,
+                        detail = IfxText.EVENT_ALREADY_ADDED.of(AppLanguage.ENGLISH, title)
+                    )
+                }
                 val targetCalendar = cachedCalendar
                     ?: findWritableCalendar()?.also { cachedCalendar = it }
                     ?: ensureLocalOfflineCalendar()?.also { cachedCalendar = it }
@@ -225,6 +240,9 @@ class IfxPlatformActionDispatcher(
                     )
                 }
 
+                if (sourceKey != null) {
+                    results[0].uri?.let { addedEvents().edit().putLong(sourceKey, ContentUris.parseId(it)).apply() }
+                }
                 lastCalendarEventStartMillis = startMillis
                 val whenFormatted = SimpleDateFormat("EEE, d MMM · HH:mm", Locale.ENGLISH)
                     .format(Date(startMillis))
@@ -253,6 +271,19 @@ class IfxPlatformActionDispatcher(
                 )
             }
         }
+    }
+
+    /** Which calendar event was made from which email. */
+    private fun addedEvents() = appContext.getSharedPreferences("ifx_added_events", Context.MODE_PRIVATE)
+
+    /** When the event that was made from [sourceKey] starts, or null if there is none or the user has deleted it. */
+    private fun findAddedEvent(sourceKey: String): Long? {
+        val id = addedEvents().getLong(sourceKey, -1L).takeIf { it >= 0 } ?: return null
+        return appContext.contentResolver.query(
+            ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id),
+            arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DELETED),
+            null, null, null
+        )?.use { row -> if (row.moveToFirst() && row.getInt(1) == 0) row.getLong(0) else null }
     }
 
     private fun findWritableCalendar(): ResolvedCalendar? {

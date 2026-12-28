@@ -12,6 +12,7 @@ import com.samedtevin.ifx.gmail.GmailAuthManager
 import com.samedtevin.ifx.gmail.GmailAuthOutcome
 import com.samedtevin.ifx.gmail.GmailInboxService
 import com.samedtevin.ifx.gmail.GmailScanResult
+import com.samedtevin.ifx.gmail.runContext
 import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.SparkParamType
 import com.samedtevin.ifx.home.ui.localizeRunText
@@ -64,6 +65,43 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                 var shouldExecute = true
                 var matchedEmailId: String? = null
 
+                suspend fun run(runContext: SparkExecutionContext): WorkflowExecutionOutcome? {
+                    val outcome = repo.executeSpark(
+                        sparkId = sparkId,
+                        mode = RunExecutionMode.LIVE,
+                        executionContext = runContext,
+                        dispatcher = dispatcher
+                    )
+                    // Always confirm background execution in the status bar for Calendar/Notebook-only Sparks too
+                    if (outcome != null &&
+                        outcome.status == RunExecutionStatus.PASSED &&
+                        !alreadyHasNotifAction &&
+                        IfxPlatformActionDispatcher.hasNotificationPermission(appContext)
+                    ) {
+                        dispatcher.sendNotification(
+                            sparkId = "${sparkId}_done",
+                            sparkTitle = sparkBeforeRun.title,
+                            title = IfxText.SPARK_EXECUTED.of(language, sparkBeforeRun.localizedTitle(language)),
+                            message = localizeRunText(outcome.summary, language)
+                        )
+                    }
+                    return outcome
+                }
+
+                // The calendar may have changed since the alarm was set: it says what is about to start.
+                if (CalendarWatch.follows(sparkBeforeRun)) {
+                    val now = System.currentTimeMillis()
+                    val waiting = CalendarWatch.waitingFor(appContext, sparkBeforeRun, now)
+                    if (action == IfxSparkScheduler.ACTION_EXECUTE_SCHEDULED_SPARK) {
+                        shouldExecute = false
+                        val due = CalendarWatch.due(sparkBeforeRun, waiting, now)
+                        CalendarWatch.markAnnounced(appContext, sparkId, due, now)
+                        due.forEach { run(CalendarWatch.contextFor(it, language, now)) }
+                    } else {
+                        waiting.firstOrNull()?.let { executionContext = CalendarWatch.contextFor(it, language, now) }
+                    }
+                }
+
                 // Background Gmail scan for Email-triggered Sparks
                 if (triggerKind == SparkTriggerKind.EMAIL_KEYWORD) {
                     val emailHint = FirebaseAuthService.currentUser?.email
@@ -75,25 +113,22 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                                 ?: when (sparkBeforeRun.id) {
                                     "receipt_tracker" -> "receipt"
                                     "bill_due_alert" -> "bill"
-                                    else -> "deadline"
+                                    "deadline_email" -> "deadline"
+                                    else -> ""
                                 }
-                            when (val scan = GmailInboxService.searchLatestMatchingEmail(auth.accessToken, keyword)) {
+                            val isCheck = action == IfxSparkScheduler.ACTION_EXECUTE_SCHEDULED_SPARK
+                            when (val scan = GmailInboxService.searchLatestMatchingEmail(auth.accessToken, keyword, onlyRecent = isCheck)) {
                                 is GmailScanResult.Matched -> {
                                     val email = scan.message
-                                    val lastSeenId = GmailAuthManager.getLastProcessedMessageId(appContext, sparkId)
-                                    if (action == IfxSparkScheduler.ACTION_EXECUTE_SCHEDULED_SPARK && email.id == lastSeenId) {
+                                    if (isCheck && GmailAuthManager.isProcessed(appContext, sparkId, email.id)) {
                                         // Already processed this exact email — skip silently until a new one arrives
                                         shouldExecute = false
                                     } else {
                                         val aiSchedule = GmailInboxService.analyzeFullEmailWithAi(email)
                                         matchedEmailId = email.id
-                                        executionContext = SparkExecutionContext(
-                                            language = language,
-                                            sampleIncomingText = email.toIncomingTriggerText(aiSummary = aiSchedule?.summary),
-                                            eventTitleOverride = aiSchedule?.eventTitle ?: email.subject,
-                                            eventStartMillisOverride = aiSchedule?.startMillis,
-                                            enforceStrictTriggerMatch = false
-                                        )
+                                        executionContext = email.runContext(aiSchedule, language)
+                                        // Not read, for example without a connection: the next check tries again.
+                                        shouldExecute = aiSchedule != null || !IfxWorkflowEngine.usesCalendar(sparkBeforeRun)
                                     }
                                 }
                                 else -> {
@@ -108,29 +143,10 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                 }
 
                 if (shouldExecute) {
-                    val outcome = repo.executeSpark(
-                        sparkId = sparkId,
-                        mode = RunExecutionMode.LIVE,
-                        executionContext = executionContext,
-                        dispatcher = dispatcher
-                    )
+                    val outcome = run(executionContext)
 
-                    if (matchedEmailId != null && outcome?.status == RunExecutionStatus.PASSED) {
-                        GmailAuthManager.setLastProcessedMessageId(appContext, sparkId, matchedEmailId)
-                    }
-
-                    // Always confirm background execution in the status bar for Calendar/Notebook-only Sparks too
-                    if (outcome != null &&
-                        outcome.status == RunExecutionStatus.PASSED &&
-                        !alreadyHasNotifAction &&
-                        IfxPlatformActionDispatcher.hasNotificationPermission(appContext)
-                    ) {
-                        dispatcher.sendNotification(
-                            sparkId = "${sparkId}_done",
-                            sparkTitle = sparkBeforeRun.title,
-                            title = IfxText.SPARK_EXECUTED.of(language, sparkBeforeRun.localizedTitle(language)),
-                            message = localizeRunText(outcome.summary, language)
-                        )
+                    if (matchedEmailId != null && outcome != null && outcome.status != RunExecutionStatus.FAILED) {
+                        GmailAuthManager.markProcessed(appContext, sparkId, matchedEmailId)
                     }
                 }
 
@@ -138,6 +154,8 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                 if (action == IfxSparkScheduler.ACTION_EXECUTE_SCHEDULED_SPARK) {
                     val refreshed = repo.sparks.value.firstOrNull { it.id == sparkId }
                     if (refreshed != null && refreshed.enabled) {
+                        // It was for this one time only.
+                        if (IfxSparkScheduler.isOver(refreshed)) repo.upsertSpark(refreshed.copy(enabled = false))
                         IfxSparkScheduler.syncSparkSchedule(
                             context = appContext,
                             spark = refreshed,

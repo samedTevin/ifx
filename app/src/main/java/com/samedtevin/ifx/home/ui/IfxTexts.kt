@@ -33,6 +33,20 @@ internal enum class IfxText(
 
     // Create with AI
     APPLY_WITH_AI("Apply with AI  →", "Yapay zeka ile uygula  →", "تطبيق بالذكاء الاصطناعي  ←", "Mit KI anwenden  →", "Aplicar con IA  →", "Appliquer avec l'IA  →", "Applica con l'IA  →", "Aplicar com IA  →", "Применить с ИИ  →", "AIで適用  →"),
+    ADD_TO_IT("Add to it", "Üstüne ekle", "أضف إليه", "Ergänzen", "Añadir", "Ajouter", "Aggiungi", "Adicionar", "Дополнить", "追加する"),
+    START_OVER("Start over", "Baştan başla", "ابدأ من جديد", "Neu anfangen", "Empezar de nuevo", "Recommencer", "Ricomincia", "Começar de novo", "Начать заново", "最初から"),
+    CONTINUES_CHAT(
+        "Remembers this chat",
+        "Bu sohbeti hatırlıyor",
+        "يتذكر هذه المحادثة",
+        "Erinnert sich an diesen Chat",
+        "Recuerda este chat",
+        "Se souvient de cette discussion",
+        "Ricorda questa chat",
+        "Lembra desta conversa",
+        "Помнит этот чат",
+        "このチャットを覚えています"
+    ),
     EDITING("Editing", "Düzenleniyor", "قيد التعديل", "Wird bearbeitet", "Editando", "Modification", "Modifica di", "Editando", "Редактируется", "編集中"),
     EDITING_PLACEHOLDER(
         "e.g. Change time to 8:00 AM, add a Notebook step, or delete this Spark",
@@ -202,11 +216,65 @@ internal enum class IfxText(
     TODAY("Today", "Bugün", "اليوم", "Heute", "Hoy", "Aujourd'hui", "Oggi", "Hoje", "Сегодня", "今日"),
     TOMORROW("Tomorrow", "Yarın", "غداً", "Morgen", "Mañana", "Demain", "Domani", "Amanhã", "Завтра", "明日"),
     GMAIL_CHECK("Gmail check · every 5m", "Gmail kontrolü · 5 dk'da bir", "فحص Gmail · كل 5 د", "Gmail-Prüfung · alle 5 Min.", "Revisión de Gmail · cada 5 min", "Vérification Gmail · toutes les 5 min", "Controllo Gmail · ogni 5 min", "Verificação do Gmail · a cada 5 min", "Проверка Gmail · каждые 5 мин", "Gmail確認 · 5分ごと"),
+    BEFORE_EVENTS(
+        "Before your calendar events",
+        "Takvimindeki etkinliklerden önce",
+        "قبل مواعيد تقويمك",
+        "Vor deinen Kalenderterminen",
+        "Antes de tus eventos del calendario",
+        "Avant les événements de votre agenda",
+        "Prima degli eventi del tuo calendario",
+        "Antes dos eventos da sua agenda",
+        "Перед событиями вашего календаря",
+        "カレンダーの予定の前"
+    ),
+    NO_EVENT_YET(
+        "As soon as your calendar has an event",
+        "Takvimine etkinlik eklenince",
+        "عند إضافة موعد إلى تقويمك",
+        "Sobald dein Kalender einen Termin hat",
+        "Cuando tu calendario tenga un evento",
+        "Dès que votre agenda contient un événement",
+        "Appena c'è un evento nel tuo calendario",
+        "Quando houver um evento na sua agenda",
+        "Когда в календаре появится событие",
+        "カレンダーに予定が入ったとき"
+    ),
+    EVENT_STARTS_IN(
+        "{0} starts in {1} min ({2})",
+        "{0} · {1} dk sonra başlıyor ({2})",
+        "{0} · يبدأ خلال {1} د ({2})",
+        "{0} beginnt in {1} Min. ({2})",
+        "{0} empieza en {1} min ({2})",
+        "{0} commence dans {1} min ({2})",
+        "{0} inizia tra {1} min ({2})",
+        "{0} começa em {1} min ({2})",
+        "{0} · начало через {1} мин ({2})",
+        "{0} · {1}分後に開始（{2}）"
+    ),
+    EVENT_STARTS_AT("Starts: {0}", "Başlangıç: {0}", "البداية: {0}", "Beginn: {0}", "Empieza: {0}", "Début : {0}", "Inizio: {0}", "Início: {0}", "Начало: {0}", "開始：{0}"),
+    NOTE_SAVED_ON("Saved on {0}", "Kaydedildi: {0}", "تم الحفظ: {0}", "Gespeichert: {0}", "Guardado: {0}", "Enregistré : {0}", "Salvato: {0}", "Salvo: {0}", "Сохранено: {0}", "保存：{0}"),
+    NOTE_SUMMARY("Summary: {0}", "Özet: {0}", "الملخص: {0}", "Zusammenfassung: {0}", "Resumen: {0}", "Résumé : {0}", "Riassunto: {0}", "Resumo: {0}", "Кратко: {0}", "要約：{0}"),
+    NOTE_WHEN("When: {0}", "Zaman: {0}", "الموعد: {0}", "Wann: {0}", "Cuándo: {0}", "Quand : {0}", "Quando: {0}", "Quando: {0}", "Когда: {0}", "日時：{0}"),
+    NOTE_FROM("From: {0}", "Gönderen: {0}", "من: {0}", "Von: {0}", "De: {0}", "De : {0}", "Da: {0}", "De: {0}", "От: {0}", "差出人：{0}"),
     EMAIL_MATCHED("Matched \"{0}\"", "Eşleşen e-posta: \"{0}\"", "تمت مطابقة \"{0}\"", "Treffer: \"{0}\"", "Coincide: \"{0}\"", "Trouvé : « {0} »", "Trovata: \"{0}\"", "Encontrado: \"{0}\"", "Найдено: «{0}»", "一致したメール：「{0}」"),
     NO_EMAIL_MATCHED("No inbox emails matching \"{0}\"", "\"{0}\" ile eşleşen e-posta yok", "لا توجد رسائل تطابق \"{0}\"", "Keine E-Mails zu \"{0}\"", "Ningún correo coincide con \"{0}\"", "Aucun e-mail ne correspond à « {0} »", "Nessuna email per \"{0}\"", "Nenhum e-mail com \"{0}\"", "Нет писем со словом «{0}»", "「{0}」に一致するメールはありません"),
     INBOX_CONNECTED("Inbox connected", "Gelen kutusu bağlandı", "تم ربط البريد الوارد", "Posteingang verbunden", "Bandeja conectada", "Boîte de réception connectée", "Posta collegata", "Caixa de entrada conectada", "Почта подключена", "受信トレイを連携しました"),
     DISCONNECTED("Disconnected", "Bağlantı kesildi", "تم قطع الاتصال", "Getrennt", "Desconectado", "Déconnecté", "Scollegato", "Desconectado", "Отключено", "連携を解除しました"),
     GRANT_PERMISSIONS("Grant the requested permissions to run this Spark's actions.", "Bu Spark'ın çalışması için istenen izinleri ver.", "امنح الأذونات المطلوبة لتشغيل هذا Spark.", "Erlaube die angefragten Berechtigungen, damit dieser Spark laufen kann.", "Concede los permisos solicitados para ejecutar este Spark.", "Accordez les autorisations demandées pour exécuter ce Spark.", "Concedi i permessi richiesti per eseguire questo Spark.", "Conceda as permissões solicitadas para executar este Spark.", "Разрешите доступ, чтобы Spark мог работать.", "このSparkを実行するには、権限を許可してください。"),
+    ONCE_AT("Once at {0}", "Bir kez, saat {0}", "مرة واحدة عند {0}", "Einmal um {0}", "Una vez a las {0}", "Une fois à {0}", "Una volta alle {0}", "Uma vez às {0}", "Один раз в {0}", "1回だけ {0}"),
+    NO_TIME_SET(
+        "No time set: it only runs when you tap Run.",
+        "Saati yok: sadece sen çalıştırınca çalışır.",
+        "لا يوجد وقت محدد: يعمل فقط عندما تشغّله بنفسك.",
+        "Keine Uhrzeit: Er läuft nur, wenn du ihn startest.",
+        "Sin hora: solo se ejecuta cuando tú lo inicias.",
+        "Pas d'heure : il ne s'exécute que si vous le lancez.",
+        "Nessun orario: si avvia solo quando lo esegui tu.",
+        "Sem horário: só é executado quando você o inicia.",
+        "Время не задано: запускается только вручную.",
+        "時刻が未設定のため、自分で実行したときだけ動きます。"
+    ),
     NEXT_RUN("Scheduled next run: {0}", "Sonraki çalışma: {0}", "التشغيل التالي: {0}", "Nächster Lauf: {0}", "Próxima ejecución: {0}", "Prochaine exécution : {0}", "Prossima esecuzione: {0}", "Próxima execução: {0}", "Следующий запуск: {0}", "次回の実行：{0}"),
     COPY_OF("{0} (Copy)", "{0} (Kopya)", "{0} (نسخة)", "{0} (Kopie)", "{0} (copia)", "{0} (copie)", "{0} (copia)", "{0} (cópia)", "{0} (копия)", "{0}（コピー）"),
     DUPLICATED("Duplicated", "Kopyalandı", "تم النسخ", "Dupliziert", "Duplicado", "Dupliqué", "Duplicato", "Duplicado", "Создана копия", "複製しました"),
@@ -236,6 +304,45 @@ internal enum class IfxText(
     DRY_RUN_VALIDATED("Dry-run validated {0} steps with zero errors.", "Dry-Run {0} adımı hatasız doğruladı.", "تحقق Dry-Run من {0} خطوات دون أخطاء.", "Dry-Run hat {0} Schritt(e) fehlerfrei geprüft.", "Dry-Run validó {0} paso(s) sin errores.", "Le Dry-Run a validé {0} étape(s) sans erreur.", "Dry-Run ha verificato {0} passaggio/i senza errori.", "O Dry-Run validou {0} etapa(s) sem erros.", "Dry-Run проверил шагов: {0}, ошибок нет.", "Dry-Runで{0}ステップをエラーなしで確認しました。"),
     BLOCKED_BY_ISSUES("Blocked by {0} validation issues: {1}", "{0} doğrulama sorunu var: {1}", "توقف بسبب {0} من مشكلات التحقق: {1}", "Durch {0} Problem(e) blockiert: {1}", "Bloqueado por {0} problema(s): {1}", "Bloqué par {0} problème(s) : {1}", "Bloccato da {0} problema/i: {1}", "Bloqueado por {0} problema(s): {1}", "Остановлено, проблем: {0}. {1}", "{0}件の問題により停止しました：{1}"),
     BLOCKED_BY_VALIDATION("Blocked by validation: {0}", "Doğrulama geçilemedi: {0}", "توقف بسبب التحقق: {0}", "Prüfung fehlgeschlagen: {0}", "No superó la validación: {0}", "Validation échouée : {0}", "Verifica non superata: {0}", "Falhou na validação: {0}", "Проверка не пройдена: {0}", "検証エラー：{0}"),
+    EMAIL_WITHOUT_DATE(
+        "No date found in this email, so nothing was added to Calendar.",
+        "Bu mailde tarih bulunamadı, takvime eklenmedi.",
+        "لا يوجد تاريخ في هذه الرسالة، لذلك لم يُضف شيء إلى التقويم.",
+        "In dieser E-Mail steht kein Datum, daher wurde nichts in den Kalender eingetragen.",
+        "Este correo no tiene fecha, así que no se añadió nada al Calendario.",
+        "Aucune date dans cet e-mail, rien n'a été ajouté à l'Agenda.",
+        "In questa email non c'è una data, quindi non è stato aggiunto nulla al Calendario.",
+        "Este e-mail não tem data, por isso nada foi adicionado à Agenda.",
+        "В этом письме нет даты, поэтому в Календарь ничего не добавлено.",
+        "このメールに日付がないため、カレンダーには追加していません。"
+    ),
+    EMAIL_NOT_READ(
+        "AI could not read this email, so nothing was added to Calendar. Try again in a moment.",
+        "Yapay zekâ bu maili okuyamadı, takvime eklenmedi. Birazdan tekrar dene.",
+        "تعذّر على الذكاء الاصطناعي قراءة هذه الرسالة، لذلك لم يُضف شيء إلى التقويم. حاول مرة أخرى بعد قليل.",
+        "Die KI konnte diese E-Mail nicht lesen, daher wurde nichts in den Kalender eingetragen. Versuche es gleich noch einmal.",
+        "La IA no pudo leer este correo, así que no se añadió nada al Calendario. Inténtalo de nuevo en un momento.",
+        "L'IA n'a pas pu lire cet e-mail, rien n'a été ajouté à l'Agenda. Réessayez dans un instant.",
+        "L'IA non è riuscita a leggere questa email, quindi non è stato aggiunto nulla al Calendario. Riprova tra poco.",
+        "A IA não conseguiu ler este e-mail, por isso nada foi adicionado à Agenda. Tente novamente em instantes.",
+        "ИИ не смог прочитать это письмо, поэтому в Календарь ничего не добавлено. Попробуйте ещё раз чуть позже.",
+        "AIがこのメールを読み取れなかったため、カレンダーには追加していません。少し後でもう一度お試しください。"
+    ),
+    EMAIL_DATE_PASSED(
+        "The date in this email has passed, so nothing was added to Calendar.",
+        "Bu maildeki tarih geçmiş, takvime eklenmedi.",
+        "التاريخ في هذه الرسالة قد مضى، لذلك لم يُضف شيء إلى التقويم.",
+        "Das Datum in dieser E-Mail ist vorbei, daher wurde nichts in den Kalender eingetragen.",
+        "La fecha de este correo ya pasó, así que no se añadió nada al Calendario.",
+        "La date de cet e-mail est passée, rien n'a été ajouté à l'Agenda.",
+        "La data in questa email è passata, quindi non è stato aggiunto nulla al Calendario.",
+        "A data deste e-mail já passou, por isso nada foi adicionado à Agenda.",
+        "Дата в этом письме уже прошла, поэтому в Календарь ничего не добавлено.",
+        "このメールの日付は過ぎているため、カレンダーには追加していません。"
+    ),
+    EVENT_ALREADY_ADDED("\"{0}\" is already in Calendar", "\"{0}\" zaten takvimde", "\"{0}\" موجود بالفعل في التقويم", "\"{0}\" steht schon im Kalender", "\"{0}\" ya está en el Calendario", "« {0} » est déjà dans l'Agenda", "\"{0}\" è già nel Calendario", "\"{0}\" já está na Agenda", "«{0}» уже есть в Календаре", "「{0}」は既にカレンダーにあります"),
+    NOTE_ALREADY_SAVED("Note \"{0}\" is already in Notebook", "\"{0}\" notu zaten Not Defteri'nde", "الملاحظة \"{0}\" موجودة بالفعل في الدفتر", "Notiz \"{0}\" ist schon im Notizbuch", "La nota \"{0}\" ya está en el Cuaderno", "La note « {0} » est déjà dans le Carnet", "La nota \"{0}\" è già nel Taccuino", "A nota \"{0}\" já está no Caderno", "Заметка «{0}» уже есть в Блокноте", "メモ「{0}」は既にノートにあります"),
+    TRACE_STEP_SKIPPED("[Skipped] {0}", "[Atlandı] {0}", "[تم التخطي] {0}", "[Übersprungen] {0}", "[Omitido] {0}", "[Ignoré] {0}", "[Saltato] {0}", "[Ignorado] {0}", "[Пропущено] {0}", "[スキップ] {0}"),
     KEYWORD_NOT_FOUND("Incoming text did not contain keyword \"{0}\".", "Gelen metinde \"{0}\" kelimesi yok.", "النص الوارد لا يحتوي على \"{0}\".", "Der Text enthält \"{0}\" nicht.", "El texto no contenía \"{0}\".", "Le texte ne contenait pas « {0} ».", "Il testo non conteneva \"{0}\".", "O texto não continha \"{0}\".", "В тексте нет слова «{0}».", "「{0}」が含まれていませんでした。"),
     NOTIFICATIONS_NOT_ALLOWED("Notification permission is not granted. Allow notifications to receive Spark alerts.", "Bildirim izni verilmemiş. Spark uyarıları için bildirimlere izin ver.", "إذن الإشعارات غير ممنوح. اسمح بالإشعارات لتلقي تنبيهات Spark.", "Benachrichtigungen sind nicht erlaubt. Erlaube sie, um Spark-Hinweise zu erhalten.", "Las notificaciones no están permitidas. Actívalas para recibir avisos de tus Sparks.", "Les notifications ne sont pas autorisées. Activez-les pour recevoir les alertes.", "Le notifiche non sono consentite. Attivale per ricevere gli avvisi.", "As notificações não estão permitidas. Ative-as para receber alertas.", "Уведомления не разрешены. Включите их, чтобы получать сигналы Spark.", "通知が許可されていません。Sparkの通知を受け取るには許可してください。"),
     NOTIFICATIONS_OFF("System notifications are turned off for ifx in Android Settings.", "Android Ayarları'nda ifx bildirimleri kapalı.", "إشعارات ifx متوقفة في إعدادات Android.", "Benachrichtigungen für ifx sind in den Android-Einstellungen aus.", "Las notificaciones de ifx están desactivadas en los ajustes de Android.", "Les notifications d'ifx sont désactivées dans les paramètres Android.", "Le notifiche di ifx sono disattivate nelle impostazioni Android.", "As notificações do ifx estão desativadas nas configurações do Android.", "Уведомления ifx отключены в настройках Android.", "Androidの設定でifxの通知がオフになっています。"),
@@ -296,10 +403,11 @@ private val runTexts: List<Pair<Regex, IfxText>> = listOf(
     IfxText.EVENT_ADDED_WITH_ALERT, IfxText.EVENT_ADDED,
     IfxText.RUN_COMPLETED, IfxText.DRY_RUN_SIMULATED, IfxText.DRY_RUN_VALIDATED,
     IfxText.BLOCKED_BY_ISSUES, IfxText.BLOCKED_BY_VALIDATION, IfxText.KEYWORD_NOT_FOUND,
+    IfxText.NO_EMAIL_MATCHED, IfxText.EMAIL_WITHOUT_DATE, IfxText.EMAIL_NOT_READ, IfxText.EMAIL_DATE_PASSED, IfxText.EVENT_ALREADY_ADDED, IfxText.NOTE_ALREADY_SAVED,
     IfxText.NOTIFICATIONS_NOT_ALLOWED, IfxText.NOTIFICATIONS_OFF, IfxText.NOTIFICATION_SENT,
     IfxText.NOTE_AUTO_SAVED, IfxText.NOTE_SAVED,
     IfxText.CALENDAR_NOT_ALLOWED, IfxText.NO_CALENDAR, IfxText.CALENDAR_REJECTED, IfxText.CALENDAR_DENIED,
-    IfxText.TRACE_MATCHED, IfxText.TRACE_SKIPPED, IfxText.TRACE_EXECUTED, IfxText.TRACE_FAILED, IfxText.TRACE_VALIDATED
+    IfxText.TRACE_MATCHED, IfxText.TRACE_SKIPPED, IfxText.TRACE_STEP_SKIPPED, IfxText.TRACE_EXECUTED, IfxText.TRACE_FAILED, IfxText.TRACE_VALIDATED
 ).map { text ->
     val pattern = IfxText.PLACEHOLDER.split(text.en).joinToString("(.+?)") { part ->
         // "1 action", "2 actions": what is optional must stand outside of the quoted text.
@@ -330,11 +438,11 @@ internal fun localizeRunText(raw: String, language: AppLanguage): String {
 /** When a Spark runs next, as the scheduler tells it: "Today · 08:00 AM", "in 20s", "Mon · 08:00 AM". */
 internal fun localizeSchedule(raw: String, language: AppLanguage): String {
     if (language == AppLanguage.ENGLISH) return raw
-    if (raw == IfxText.GMAIL_CHECK.en) return IfxText.GMAIL_CHECK.of(language)
+    listOf(IfxText.GMAIL_CHECK, IfxText.BEFORE_EVENTS, IfxText.NO_EVENT_YET).firstOrNull { it.en == raw }?.let { return it.of(language) }
     Regex("""in (\d+)s""").matchEntire(raw)?.let { return IfxText.IN_SECONDS.of(language, it.groupValues[1]) }
     val (day, time) = raw.split(" · ", limit = 2).takeIf { it.size == 2 } ?: return raw
     val shownDay = listOf(IfxText.TODAY, IfxText.TOMORROW).firstOrNull { it.en == day }?.of(language)
         ?: IfxText.entries.firstOrNull { it in IfxText.MONDAY..IfxText.SUNDAY && it.en.take(3) == day }?.of(language)
-        ?: day
+        ?: localizePresetParamValue(day, language)
     return "$shownDay · $time"
 }

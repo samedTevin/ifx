@@ -127,6 +127,8 @@ import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.data.local.RunExecutionMode
+import com.samedtevin.ifx.data.local.RunExecutionStatus
+import com.samedtevin.ifx.engine.CalendarWatch
 import com.samedtevin.ifx.engine.IfxPlatformActionDispatcher
 import com.samedtevin.ifx.engine.IfxSparkScheduler
 import com.samedtevin.ifx.engine.IfxWorkflowEngine
@@ -137,6 +139,7 @@ import com.samedtevin.ifx.gmail.GmailAuthManager
 import com.samedtevin.ifx.gmail.GmailAuthOutcome
 import com.samedtevin.ifx.gmail.GmailInboxService
 import com.samedtevin.ifx.gmail.GmailScanResult
+import com.samedtevin.ifx.gmail.runContext
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -293,7 +296,7 @@ private fun filterSparksByCategory(
  * ready to bind directly to background workers/schedulers later. Users can customize inputs
  * (time, routine, keyword, etc.), while fully editing only Sparks they create themselves.
  */
-private fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
+internal fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
     SparkRoutineItem(
         id = "deadline_email",
         title = "Deadline Email",
@@ -755,6 +758,7 @@ fun HomeScreen(
         if (prefs.homeEmptyState != null) {
             isEmptyState = prefs.homeEmptyState
         }
+        withContext(Dispatchers.IO) { IfxSparkScheduler.rescheduleCalendarSparks(context, localRepo.sparks.value) }
         if (!prefs.hasSeenAppTour) {
             showTourInviteDialog = true
         }
@@ -824,32 +828,6 @@ fun HomeScreen(
     val totalRunsToday = sparks.filter { it.enabled }.sumOf { it.runsToday }
     val unreadNotificationsCount = notifications.count { !it.isRead }
 
-    fun toggleSparkEnabled(sparkId: String, targetEnabled: Boolean) {
-        val current = sparks.firstOrNull { it.id == sparkId } ?: return
-        if (current.enabled == targetEnabled) return
-        if (isGuest && targetEnabled) {
-            val isEmailSpark = sparkId in setOf("deadline_email", "receipt_tracker", "bill_due_alert") ||
-                current.topic == SparkTopic.EMAIL
-            if (isEmailSpark) {
-                guestUpgradeFeature = GuestLockedFeature.EMAIL_SPARK
-                return
-            }
-            if (sparks.count { it.enabled } >= 2) {
-                guestUpgradeFeature = GuestLockedFeature.ACTIVE_SPARK_LIMIT
-                return
-            }
-        }
-        val updated = current.copy(enabled = targetEnabled)
-        coroutineScope.launch {
-            localRepo.upsertSpark(updated)
-        }
-        val nextSchedule = IfxSparkScheduler.syncSparkSchedule(context, updated)
-        if (targetEnabled && nextSchedule != null) {
-            inAppNotice = updated.localizedTitle(appLanguage) to
-                IfxText.SCHEDULED.of(appLanguage, localizeSchedule(nextSchedule, appLanguage))
-        }
-    }
-
     val platformDispatcher = remember(context) {
         IfxPlatformActionDispatcher(
             context = context,
@@ -875,6 +853,7 @@ fun HomeScreen(
     }
 
     var pendingRunSparkId by remember { mutableStateOf<String?>(null) }
+    var pendingScheduleSparkId by remember { mutableStateOf<String?>(null) }
     var runningSparkId by remember { mutableStateOf<String?>(null) }
     var lastCalendarEventTimeMillis by remember { mutableStateOf<Long?>(null) }
     var isGmailConnected by remember { mutableStateOf(GmailAuthManager.isConnected(context)) }
@@ -890,7 +869,8 @@ fun HomeScreen(
                     ?: when (spark.id) {
                         "receipt_tracker" -> "receipt"
                         "bill_due_alert" -> "bill"
-                        else -> "deadline"
+                        "deadline_email" -> "deadline"
+                        else -> ""
                     }
                 when (val scan = GmailInboxService.searchLatestMatchingEmail(accessToken, keyword)) {
                     is GmailScanResult.Matched -> {
@@ -899,20 +879,21 @@ fun HomeScreen(
                         val outcome = localRepo.executeSpark(
                             sparkId = spark.id,
                             mode = RunExecutionMode.MANUAL,
-                            executionContext = SparkExecutionContext(
-                                language = appLanguage,
-                                sampleIncomingText = email.toIncomingTriggerText(aiSummary = aiSchedule?.summary),
-                                eventTitleOverride = aiSchedule?.eventTitle ?: email.subject,
-                                eventStartMillisOverride = aiSchedule?.startMillis,
-                                enforceStrictTriggerMatch = false
-                            ),
+                            executionContext = email.runContext(aiSchedule, appLanguage),
                             dispatcher = platformDispatcher
                         )
+                        // The check in the background does not have to look at this one again.
+                        if (aiSchedule != null && outcome != null && outcome.status != RunExecutionStatus.FAILED) {
+                            GmailAuthManager.markProcessed(context, spark.id, email.id)
+                        }
                         platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
                             lastCalendarEventTimeMillis = ts
                         }
                         inAppNotice = "${spark.localizedTitle(appLanguage)} · Gmail" to
-                            IfxText.EMAIL_MATCHED.of(appLanguage, email.subject)
+                            listOfNotNull(
+                                IfxText.EMAIL_MATCHED.of(appLanguage, email.subject),
+                                outcome?.let { localizeRunText(it.summary, appLanguage) }
+                            ).joinToString("\n")
                     }
                     is GmailScanResult.NoMatch -> {
                         localRepo.executeSpark(
@@ -1003,10 +984,16 @@ fun HomeScreen(
         runningSparkId = spark.id
         coroutineScope.launch {
             try {
+                val nextEvent = if (CalendarWatch.follows(spark)) {
+                    withContext(Dispatchers.IO) { CalendarWatch.waitingFor(context, spark, System.currentTimeMillis()) }.firstOrNull()
+                } else {
+                    null
+                }
                 val outcome = localRepo.executeSpark(
                     sparkId = spark.id,
                     mode = RunExecutionMode.MANUAL,
-                    executionContext = SparkExecutionContext(language = appLanguage),
+                    executionContext = nextEvent?.let { CalendarWatch.contextFor(it, appLanguage) }
+                        ?: SparkExecutionContext(language = appLanguage),
                     dispatcher = platformDispatcher
                 )
                 platformDispatcher.lastCalendarEventStartMillis?.let { ts ->
@@ -1029,6 +1016,15 @@ fun HomeScreen(
         val pendingId = pendingRunSparkId
         pendingRunSparkId = null
         val target = pendingId?.let { id -> sparks.firstOrNull { it.id == id } }
+        val scheduledId = pendingScheduleSparkId
+        pendingScheduleSparkId = null
+        if (grants[Manifest.permission.READ_CALENDAR] == true) {
+            // Only now can the calendar say when they run.
+            IfxSparkScheduler.rescheduleCalendarSparks(context, sparks).firstOrNull { it.id == scheduledId }?.let { spark ->
+                val next = IfxSparkScheduler.syncSparkSchedule(context, spark) ?: return@let
+                inAppNotice = spark.localizedTitle(appLanguage) to IfxText.SCHEDULED.of(appLanguage, localizeSchedule(next, appLanguage))
+            }
+        }
         val allGranted = grants.values.all { it }
         if (allGranted) {
             platformDispatcher.warmUpAsync()
@@ -1044,9 +1040,9 @@ fun HomeScreen(
         }
     }
 
-    fun requestAndExecuteSpark(spark: SparkRoutineItem) {
+    fun missingPermissions(spark: SparkRoutineItem): List<String> {
         val actions = IfxWorkflowEngine.parseActions(spark)
-        val requiredPermissions = buildList {
+        return buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !IfxPlatformActionDispatcher.hasNotificationPermission(context) &&
                 actions.any { it.kind == SparkActionKind.SEND_NOTIFICATION }
@@ -1058,15 +1054,66 @@ fun HomeScreen(
             ) {
                 add(Manifest.permission.READ_CALENDAR)
                 add(Manifest.permission.WRITE_CALENDAR)
+            } else if (CalendarWatch.follows(spark) && !CalendarWatch.canReadCalendar(context)) {
+                add(Manifest.permission.READ_CALENDAR)
             }
         }
+    }
 
+    fun requestAndExecuteSpark(spark: SparkRoutineItem) {
+        val requiredPermissions = missingPermissions(spark)
         if (requiredPermissions.isNotEmpty()) {
             pendingRunSparkId = spark.id
             runtimePermissionsLauncher.launch(requiredPermissions.toTypedArray())
         } else {
             executeSparkLive(spark)
         }
+    }
+
+    /** A Spark cannot ask for them when it runs in the background. */
+    fun askForPermissions(spark: SparkRoutineItem) {
+        val missing = missingPermissions(spark)
+        if (missing.isEmpty()) return
+        pendingScheduleSparkId = spark.id
+        runtimePermissionsLauncher.launch(missing.toTypedArray())
+    }
+
+    fun toggleSparkEnabled(sparkId: String, targetEnabled: Boolean) {
+        val current = sparks.firstOrNull { it.id == sparkId } ?: return
+        if (current.enabled == targetEnabled) return
+        if (isGuest && targetEnabled) {
+            val isEmailSpark = sparkId in setOf("deadline_email", "receipt_tracker", "bill_due_alert") ||
+                current.topic == SparkTopic.EMAIL
+            if (isEmailSpark) {
+                guestUpgradeFeature = GuestLockedFeature.EMAIL_SPARK
+                return
+            }
+            if (sparks.count { it.enabled } >= 2) {
+                guestUpgradeFeature = GuestLockedFeature.ACTIVE_SPARK_LIMIT
+                return
+            }
+        }
+        val updated = current.copy(enabled = targetEnabled).let { if (targetEnabled) IfxSparkScheduler.withUpcomingDate(it) else it }
+        coroutineScope.launch {
+            localRepo.upsertSpark(updated)
+        }
+        val nextSchedule = IfxSparkScheduler.syncSparkSchedule(context, updated)
+        if (targetEnabled) askForPermissions(updated)
+        if (targetEnabled && nextSchedule != null) {
+            inAppNotice = updated.localizedTitle(appLanguage) to
+                IfxText.SCHEDULED.of(appLanguage, localizeSchedule(nextSchedule, appLanguage))
+        }
+    }
+
+    /** Saves a Spark that AI has made or changed, and sets its alarm. Returns when it runs, in words. */
+    fun saveAndSchedule(spark: SparkRoutineItem): String {
+        coroutineScope.launch {
+            localRepo.upsertSpark(spark)
+        }
+        val next = IfxSparkScheduler.syncSparkSchedule(context, spark)
+            ?: return IfxText.NO_TIME_SET.of(appLanguage)
+        askForPermissions(spark)
+        return IfxText.SCHEDULED.of(appLanguage, localizeSchedule(next, appLanguage))
     }
 
     fun deleteSpark(target: SparkRoutineItem) {
@@ -1229,10 +1276,12 @@ fun HomeScreen(
                 editingSparkId = spark.id
                 selectedTab = HomeNavTab.BUILDER
             },
+            onSaveGeneratedSpark = { generated ->
+                updateEmptyState(false)
+                saveAndSchedule(generated)
+            },
             onAddGeneratedSpark = { generated ->
-                coroutineScope.launch {
-                    localRepo.upsertSpark(generated)
-                }
+                inAppNotice = generated.title to saveAndSchedule(generated)
                 updateEmptyState(false)
                 selectedSparkId = generated.id
                 editingSparkId = generated.id
@@ -1288,8 +1337,8 @@ fun HomeScreen(
                         },
                         onCreateWithAiClick = { openAiCreatorOrPromptGuest() },
                         onSaveSpark = { updated ->
-                            val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
-                            val toSave = if (hasTimeSchedule && !updated.enabled) {
+                            val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME } || CalendarWatch.follows(updated)
+                            val toSave = if (hasTimeSchedule && !updated.enabled && !IfxSparkScheduler.isOver(updated)) {
                                 updated.copy(enabled = true)
                             } else {
                                 updated
@@ -1298,6 +1347,7 @@ fun HomeScreen(
                                 localRepo.upsertSpark(toSave)
                             }
                             val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
+                            if (toSave.enabled) askForPermissions(toSave)
                             if (nextLabel != null) {
                                 Toast.makeText(context, IfxText.NEXT_RUN.of(appLanguage, localizeSchedule(nextLabel, appLanguage)), Toast.LENGTH_SHORT).show()
                             }
@@ -1627,8 +1677,8 @@ fun HomeScreen(
                                             guestUpgradeFeature = GuestLockedFeature.BUILDER_SAVE
                                             return@BuilderTabSection
                                         }
-                                        val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME }
-                                        val toSave = if (hasTimeSchedule && !updated.enabled) {
+                                        val hasTimeSchedule = updated.params.any { it.type == SparkParamType.TIME } || CalendarWatch.follows(updated)
+                                        val toSave = if (hasTimeSchedule && !updated.enabled && !IfxSparkScheduler.isOver(updated)) {
                                             updated.copy(enabled = true)
                                         } else {
                                             updated
@@ -1637,6 +1687,7 @@ fun HomeScreen(
                                             localRepo.upsertSpark(toSave)
                                         }
                                         val nextLabel = IfxSparkScheduler.syncSparkSchedule(context, toSave)
+                                        if (toSave.enabled) askForPermissions(toSave)
                                         if (nextLabel != null) {
                                             Toast.makeText(context, IfxText.NEXT_RUN.of(appLanguage, localizeSchedule(nextLabel, appLanguage)), Toast.LENGTH_SHORT).show()
                                         }
@@ -1938,7 +1989,7 @@ fun HomeScreen(
                             fontFamily = Inter,
                             fontSize = 12.sp,
                             color = Color(0xFFB5BDC4),
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1967,9 +2018,7 @@ fun HomeScreen(
             currentSpark = activeBuilderSpark,
             onDismiss = { showAiCreatorSheet = false },
             onSparkGenerated = { generated, reply ->
-                coroutineScope.launch {
-                    localRepo.upsertSpark(generated)
-                }
+                val nextRun = saveAndSchedule(generated)
                 selectedSparkId = generated.id
                 editingSparkId = generated.id
                 updateEmptyState(false)
@@ -1986,13 +2035,13 @@ fun HomeScreen(
                         iconKind = generated.primaryIcon
                     )
                 ) + notifications
-                inAppNotice = generated.title to reply
+                inAppNotice = generated.title to "$nextRun\n$reply"
             },
-            onSparkUpdated = { updated, reply ->
-                coroutineScope.launch {
-                    localRepo.upsertSpark(updated)
-                }
-                IfxSparkScheduler.syncSparkSchedule(context, updated)
+            onSparkUpdated = { changed, reply ->
+                // A Spark for one time is off once it has run. With a new time it is wanted again.
+                val hadRun = sparks.firstOrNull { it.id == changed.id }?.let { IfxSparkScheduler.isOver(it) } == true
+                val updated = if (hadRun && !IfxSparkScheduler.isOver(changed)) changed.copy(enabled = true) else changed
+                val nextRun = if (updated.enabled) saveAndSchedule(updated) + "\n" else "".also { saveAndSchedule(updated) }
                 selectedSparkId = updated.id
                 editingSparkId = updated.id
                 showAiCreatorSheet = false
@@ -2006,7 +2055,7 @@ fun HomeScreen(
                         iconKind = updated.primaryIcon
                     )
                 ) + notifications
-                inAppNotice = updated.title to reply
+                inAppNotice = updated.title to "$nextRun$reply"
             },
             onSparkDeleted = { sparkId, sparkTitle, reply ->
                 IfxSparkScheduler.cancelSparkAlarm(context, sparkId)

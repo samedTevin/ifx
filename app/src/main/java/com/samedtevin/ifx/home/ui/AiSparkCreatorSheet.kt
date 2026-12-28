@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.ai.BuilderAiOutcome
 import com.samedtevin.ifx.ai.GeminiSparkGenerator
+import com.samedtevin.ifx.ai.SparkTiming
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -87,7 +89,13 @@ fun AiSparkCreatorSheet(
     val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF686D76)
     val borderCol = if (isDark) Color(0xFF2B312D) else Color(0xFFE5E7EB)
     val coroutineScope = rememberCoroutineScope()
-    var prompt by rememberSaveable { mutableStateOf("") }
+    var dictated by rememberSaveable(
+        stateSaver = listSaver(
+            save = { listOf(it.before, it.spoken, it.startOver) },
+            restore = { DictatedPrompt(it[0] as String, it[1] as String, it[2] as Boolean) }
+        )
+    ) { mutableStateOf(DictatedPrompt()) }
+    val prompt = dictated.text
     var isGenerating by rememberSaveable { mutableStateOf(false) }
     var buildStep by remember { mutableIntStateOf(1) }
     var rejectionDialogMessage by remember(currentSpark?.id) {
@@ -98,7 +106,8 @@ fun AiSparkCreatorSheet(
     }
     val voiceInput = rememberIfxLivePromptDictation(
         appLanguage = appLanguage,
-        onWords = { words -> prompt = "${prompt.trimEnd()} ${words.trim()}".trimStart() }
+        onStarted = { dictated = dictated.onMicrophone() },
+        onWords = { words, isLate -> dictated = dictated.onWords(words, isLate) }
     )
     val isVoiceActive = voiceInput.isListening || voiceInput.isConnecting
 
@@ -198,7 +207,7 @@ fun AiSparkCreatorSheet(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = prompt,
-                        onValueChange = { prompt = it },
+                        onValueChange = { dictated = dictated.onTyped(it) },
                         placeholder = {
                             Text(
                                 text = if (currentSpark != null) IfxText.EDITING_PLACEHOLDER.of(appLanguage) else aiStrings.placeholder,
@@ -232,6 +241,16 @@ fun AiSparkCreatorSheet(
                             .align(Alignment.BottomEnd)
                             .padding(end = 10.dp, bottom = 10.dp)
                     )
+                }
+
+                if (dictated.hasChoice && (isVoiceActive || dictated.spoken.isNotEmpty() || dictated.startOver)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((label, startOver) in listOf(IfxText.ADD_TO_IT to false, IfxText.START_OVER to true)) {
+                            IfxChoiceChip(label.of(appLanguage), isSelected = dictated.startOver == startOver, isDark = isDark) {
+                                dictated = dictated.copy(startOver = startOver)
+                            }
+                        }
+                    }
                 }
 
                 // Card Color Picker for the Spark
@@ -694,13 +713,14 @@ private fun aiCreatorStringsFor(language: AppLanguage): AiCreatorStrings = when 
  * Parses a natural-language user prompt into a structured, editable [SparkRoutineItem]
  * with matching topic palette, distinct icons, trigger, and action steps.
  */
-internal fun draftSparkFromPrompt(rawPrompt: String): SparkRoutineItem {
+internal fun draftSparkFromPrompt(rawPrompt: String, language: AppLanguage = AppLanguage.ENGLISH): SparkRoutineItem {
     val clean = rawPrompt.trim()
+    val timing = SparkTiming.fromWords(clean, System.currentTimeMillis())
     val lower = clean.lowercase()
 
     // Extract time expression if present (e.g., "7:30 AM", "2pm", "21:00")
     val timeRegex = Regex("""\b(\d{1,2}(?::\d{2})?\s?(?:am|pm)|\d{1,2}:\d{2})\b""", RegexOption.IGNORE_CASE)
-    val matchedTime = timeRegex.find(clean)?.value?.uppercase()
+    val matchedTime = timing?.time ?: timeRegex.find(clean)?.value?.uppercase()
 
     // Pick cohesive IFX topic & distinct icons from user intent
     val topic = when {
@@ -734,6 +754,7 @@ internal fun draftSparkFromPrompt(rawPrompt: String): SparkRoutineItem {
 
     // Build clean Trigger & Actions
     val triggerText = when {
+        timing != null -> timing.triggerTitle(clean, language)
         matchedTime != null && lower.contains("weekday") -> "Every weekday at $matchedTime"
         matchedTime != null && lower.contains("sunday") -> "Every Sunday at $matchedTime"
         matchedTime != null -> "Clock hits $matchedTime"
@@ -772,7 +793,7 @@ internal fun draftSparkFromPrompt(rawPrompt: String): SparkRoutineItem {
             .ifBlank { "Custom Spark" }
     }
 
-    val params = buildList {
+    val params = timing?.params ?: buildList {
         if (matchedTime != null) {
             add(
                 SparkEditableParam(
@@ -780,6 +801,19 @@ internal fun draftSparkFromPrompt(rawPrompt: String): SparkRoutineItem {
                     label = "Time",
                     value = matchedTime,
                     type = SparkParamType.TIME,
+                    appliesToTrigger = true
+                )
+            )
+        }
+        // when an email says "hi"
+        val quoted = Regex("[\"“”„«»]([^\"“”„«»]{1,40})[\"“”„«»]").find(clean)?.groupValues?.get(1)?.trim()
+        if (primaryIcon == SparkIconKind.MAIL_DEADLINE && !quoted.isNullOrBlank()) {
+            add(
+                SparkEditableParam(
+                    key = "keyword",
+                    label = "Keyword",
+                    value = quoted,
+                    type = SparkParamType.KEYWORD,
                     appliesToTrigger = true
                 )
             )

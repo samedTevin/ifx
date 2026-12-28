@@ -3045,7 +3045,7 @@ private fun builderInspectorStringsFor(language: AppLanguage): BuilderInspectorS
     )
 }
 
-private fun validateParamValue(
+internal fun validateParamValue(
     param: SparkEditableParam,
     language: AppLanguage = AppLanguage.ENGLISH
 ): String? {
@@ -3065,7 +3065,9 @@ private fun validateParamValue(
         SparkParamType.DAY, SparkParamType.DESTINATION -> {
             if (v.length < 2) s.selectValidOptionMsg else null
         }
-        SparkParamType.KEYWORD, SparkParamType.ACTIVITY -> {
+        // An email can contain anything, also "KVKK" or "2026".
+        SparkParamType.KEYWORD -> if (v.length < 2) s.minCharsMsg else null
+        SparkParamType.ACTIVITY -> {
             when {
                 v.length < 2 -> s.minCharsMsg
                 v.all { it.isDigit() } -> s.enterWordsNotNumbersMsg
@@ -3076,14 +3078,15 @@ private fun validateParamValue(
     }
 }
 
-private fun looksLikeGibberish(text: String): Boolean {
+internal fun looksLikeGibberish(text: String): Boolean {
     val clean = text.trim().lowercase(Locale.ENGLISH)
     val letters = clean.filter { it.isLetter() }
     if (letters.length < 2) return true
     if (repeatedCharRegex.containsMatchIn(letters)) return true
-    if (gibberishMashPatterns.any { letters.contains(it) }) return true
     val words = clean.split(whitespaceSplitRegex).filter { it.isNotBlank() }
-    if (words.size == 1 && letters.length >= 4 && letters.none { it in "aeiouy" }) return true
+    if (words.any { word -> gibberishMashPatterns.any { word.contains(it) } }) return true
+    // Only English letters tell: "ödül", "срок" and "締め切り" have other vowels, or none that are written.
+    if (words.size == 1 && letters.length >= 4 && letters.all { it in 'a'..'z' } && letters.none { it in "aeiouy" }) return true
     return false
 }
 

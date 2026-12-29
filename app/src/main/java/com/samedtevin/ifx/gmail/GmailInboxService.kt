@@ -7,6 +7,7 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.generationConfig
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.engine.SparkExecutionContext
+import com.samedtevin.ifx.engine.YearInText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,7 +29,8 @@ data class GmailMessageSummary(
     val from: String,
     val date: String,
     val snippet: String,
-    val fullBody: String = snippet
+    val fullBody: String = snippet,
+    val sentMillis: Long? = null
 ) {
     fun toIncomingTriggerText(aiSummary: String? = null): String = buildString {
         append("Subject: ").append(subject)
@@ -173,7 +175,7 @@ object GmailInboxService {
             Current local date/time: $nowIso
             Read the ENTIRE email below carefully and extract:
             1. "eventTitle": Short, clear Calendar event title (2-6 words) based on what the email asks the user to do.
-            2. "isoDateTime": Exact local date & time in "yyyy-MM-dd HH:mm" format if ANY deadline, due date, appointment, or relative date ("tomorrow at 8 am", "next Friday", "14 december 2026 at 4:00 am", "yarın saat 15:00", etc.) is mentioned. If only a date is mentioned without a time, default to "09:00". Relative dates count from EMAIL SENT DATE, not from the current date. If NO date/time exists anywhere in the email, or the only date is when a parcel or an order arrives, return null.
+            2. "isoDateTime": Exact local date & time in "yyyy-MM-dd HH:mm" format if ANY deadline, due date, appointment, or relative date ("tomorrow at 8 am", "next Friday", "14 december 2026 at 4:00 am", "yarın saat 15:00", etc.) is mentioned. If only a date is mentioned without a time, default to "09:00". Relative dates count from EMAIL SENT DATE, not from the current date. If the email gives a date without a year, it is the next such date after EMAIL SENT DATE: "January 8" in an email sent in December 2026 is 2027-01-08. If NO date/time exists anywhere in the email, or the only date is when a parcel or an order arrives, return null.
             3. "summary": Plain, easy-to-read 1-2 sentence explanation for a normal person describing what the email says, any action required, and key dates/amounts/locations. Write it in the language of the email. State only what the email itself says: add no duties, advice or conclusions of your own. No raw headers or jargon.
 
             Output ONLY valid JSON (no markdown fences):
@@ -197,7 +199,7 @@ object GmailInboxService {
                         }
                     )
                     val raw = model.generateContent(prompt).text?.trim().orEmpty()
-                    parseAiScheduleJson(raw, fallbackTitle = email.subject)
+                    parseAiScheduleJson(raw, fallbackTitle = email.subject)?.withYearOf(email, nowMillis)
                 }
             }
             attempt.getOrNull()?.let { return@withContext it }
@@ -205,6 +207,9 @@ object GmailInboxService {
         }
         null
     }
+
+    internal fun ExtractedEmailSchedule.withYearOf(email: GmailMessageSummary, nowMillis: Long): ExtractedEmailSchedule =
+        copy(startMillis = startMillis?.let { YearInText.corrected(it, "${email.subject}\n${email.fullBody.ifBlank { email.snippet }}", email.sentMillis ?: nowMillis) })
 
     internal fun parseAiScheduleJson(raw: String, fallbackTitle: String): ExtractedEmailSchedule? {
         val cleaned = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -256,7 +261,8 @@ object GmailInboxService {
             from = from,
             date = date,
             snippet = snippet,
-            fullBody = fullBody
+            fullBody = fullBody,
+            sentMillis = json.optString("internalDate").toLongOrNull()
         )
     }
 

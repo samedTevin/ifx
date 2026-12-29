@@ -780,7 +780,8 @@ object IfxWorkflowEngine {
         if (!foundDate && cal.timeInMillis < nowMillis - 5 * 60_000L) {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
-        return cal.timeInMillis
+        val yearIsWritten = (dmMatch ?: mdMatch)?.groupValues?.get(3).orEmpty().isNotEmpty()
+        return if (yearIsWritten) cal.timeInMillis else YearInText.next(cal.timeInMillis, nowMillis)
     }
 
     internal fun parseHourMinute(raw: String): Pair<Int, Int>? {

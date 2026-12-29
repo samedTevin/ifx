@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -81,6 +82,7 @@ import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.components.IfxWaitingIndicator
+import com.samedtevin.ifx.ui.components.hideKeyboardOnTap
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -246,6 +248,9 @@ fun ForgotPasswordScreen(
         }
     }
 
+    // From "Check your inbox" back to the form
+    BackHandler(enabled = isSuccess) { isSuccess = false }
+
     Box(modifier = modifier.fillMaxSize()) {
         Crossfade(
             targetState = isSuccess,
@@ -275,6 +280,7 @@ fun ForgotPasswordScreen(
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .imePadding()
+                        .hideKeyboardOnTap()
                         .padding(horizontal = 24.dp)
                 ) {
                     // 1. Top Back Navigation Button + Compact Theme & Language Chips

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
+import com.samedtevin.ifx.ui.components.rememberProfilePhoto
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -60,7 +61,7 @@ fun RegisterDoneScreen(
     modifier: Modifier = Modifier
 ) {
     val displayRoutines = formData.selectedRoutines.toList()
-    val profileBitmap = rememberProfileBitmap(formData.photoUri)
+    val profileBitmap = rememberProfilePhoto(formData.photoUri)
 
     val greetingName = formData.firstNameClean.ifEmpty { "there" }
     val displayFullName = formData.fullName.ifEmpty { "Registered User" }

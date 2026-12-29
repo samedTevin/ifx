@@ -71,6 +71,7 @@ import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
 import com.samedtevin.ifx.ui.components.IfxProgressBar
+import com.samedtevin.ifx.ui.components.hideKeyboardOnTap
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -354,6 +355,7 @@ fun LoginScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
+                .hideKeyboardOnTap()
                 .padding(horizontal = 24.dp)
         ) {
         // 1. Top Navigation Bar: Back Arrow + Compact Theme & Language Chips

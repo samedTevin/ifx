@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -58,6 +59,8 @@ import com.samedtevin.ifx.register.ui.RegisterScreen
 import com.samedtevin.ifx.onboarding.ui.OnboardingScreen
 import com.samedtevin.ifx.splash.SplashScreen
 import com.samedtevin.ifx.ui.components.IfxBackendProgressOverlay
+import com.samedtevin.ifx.ui.components.ProfilePhotos
+import com.samedtevin.ifx.ui.navigation.BackStack
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.Inter
@@ -240,6 +243,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
 
             val safeFallbackAccount = if (hadAbandonedRegistration) null else fallbackFirebaseAccount
             val resolvedAccount = prefs.savedAccount ?: safeFallbackAccount
+            // Load the photo while the splash is shown, so it is there on the first screen
+            launch { ProfilePhotos.load(context, resolvedAccount?.photoUri) }
 
             when {
                 deepLinkLoginTrigger > 0 -> {
@@ -341,6 +346,33 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
         return
     }
 
+    // The screens that the back button returns to
+    var backStack by rememberSaveable { mutableStateOf(emptyList<AppDestination>()) }
+    var shownDestination by rememberSaveable { mutableStateOf(currentDestination) }
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != shownDestination) {
+            backStack = BackStack.afterMove(
+                stack = backStack,
+                from = shownDestination,
+                to = currentDestination,
+                toRoot = currentDestination in setOf(AppDestination.ONBOARDING, AppDestination.WELCOME, AppDestination.HOME),
+                reuse = true
+            )
+            shownDestination = currentDestination
+        }
+    }
+
+    fun goBack() {
+        val previous = backStack.lastOrNull() ?: AppDestination.WELCOME
+        backStack = backStack.dropLast(1)
+        shownDestination = previous
+        currentDestination = previous
+    }
+
+    BackHandler(enabled = currentDestination == AppDestination.LOGIN || currentDestination == AppDestination.FORGOT_PASSWORD) {
+        goBack()
+    }
+
     IFXTheme(darkTheme = isDarkTheme) {
     CompositionLocalProvider(
         LocalIfxLanguage provides appLanguage,
@@ -420,9 +452,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                 LoginScreen(
                     initialEmail = lastResetEmail,
                     initialPassword = "",
-                    onBackClick = {
-                        currentDestination = AppDestination.WELCOME
-                    },
+                    onBackClick = { goBack() },
                     onSignInClick = { email, password ->
                         val user = FirebaseAuthService.currentUser
                         val name = user?.displayName?.ifBlank { null }
@@ -431,7 +461,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             fullName = name,
                             email = email,
                             provider = "Email",
-                            initials = SavedAccountInfo.computeInitials(name)
+                            initials = SavedAccountInfo.computeInitials(name),
+                            photoUri = savedAccount?.takeIf { it.email.equals(email, ignoreCase = true) }?.photoUri
                         )
                         savedAccount = newAccount
                         coroutineScope.launch {
@@ -463,9 +494,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             AppDestination.FORGOT_PASSWORD -> {
                 ForgotPasswordScreen(
                     initialEmail = lastResetEmail,
-                    onBackClick = {
-                        currentDestination = AppDestination.LOGIN
-                    },
+                    onBackClick = { goBack() },
                     onSendResetLinkClick = { email ->
                         lastResetEmail = email
                         Toast.makeText(context, "Reset link sent to $email", Toast.LENGTH_SHORT).show()
@@ -480,9 +509,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             }
             AppDestination.REGISTER -> {
                 RegisterScreen(
-                    onBackClick = {
-                        currentDestination = AppDestination.WELCOME
-                    },
+                    onBackClick = { goBack() },
                     onFinishRegister = { registeredData ->
                         val combinedName = "${registeredData.firstName} ${registeredData.lastName}".trim()
                         val validName = combinedName.ifEmpty { "User" }
@@ -492,7 +519,8 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             fullName = validName,
                             email = registeredData.email,
                             provider = "Email",
-                            initials = initialsStr
+                            initials = initialsStr,
+                            photoUri = registeredData.photoUri
                         )
                         savedAccount = newAccount
 

@@ -50,7 +50,7 @@ fun BuilderTabSection(
     onSelectSparkToEdit: (SparkRoutineItem) -> Unit,
     onSaveSpark: (SparkRoutineItem) -> Unit,
     onDeleteSpark: (SparkRoutineItem) -> Unit,
-    onBackToDetail: (SparkRoutineItem) -> Unit,
+    onBackClick: () -> Unit,
     onOpenBuilderClick: () -> Unit,
     onRecordDryRun: (RunHistoryEntry) -> Unit = {},
     modifier: Modifier = Modifier
@@ -63,7 +63,7 @@ fun BuilderTabSection(
             onCreateWithAiClick = onOpenBuilderClick,
             onSaveSpark = onSaveSpark,
             onDeleteSpark = onDeleteSpark,
-            onBackToDetail = onBackToDetail,
+            onBackClick = onBackClick,
             onRecordDryRun = onRecordDryRun,
             modifier = modifier
         )

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -89,6 +91,8 @@ import com.samedtevin.ifx.R
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
+import com.samedtevin.ifx.ui.components.hideKeyboardOnTap
+import com.samedtevin.ifx.ui.components.rememberProfilePhoto
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -121,6 +125,7 @@ fun RegisterScreen(
     var isCreatingAccount by rememberSaveable { mutableStateOf(false) }
     var step1AuthError by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val strings = LocalIfxStrings.current
 
     fun cancelIncompleteRegistrationAndReturn(returnToWelcome: Boolean) {
@@ -136,8 +141,9 @@ fun RegisterScreen(
         }
     }
 
-    BackHandler(enabled = !isRegistrationDone) {
+    BackHandler {
         when {
+            isRegistrationDone -> onFinishRegister(formData)
             isVerifyingEmail -> cancelIncompleteRegistrationAndReturn(returnToWelcome = false)
             pagerState.currentPage == 1 -> cancelIncompleteRegistrationAndReturn(returnToWelcome = false)
             pagerState.currentPage > 1 -> coroutineScope.launch {
@@ -182,6 +188,8 @@ fun RegisterScreen(
                         .background(if (isDark) Color(0xFF0C0E0D) else Color.White)
                         .statusBarsPadding()
                         .navigationBarsPadding()
+                        .imePadding()
+                        .hideKeyboardOnTap()
                         .padding(horizontal = 24.dp)
                 ) {
                 RegisterTopBar(
@@ -253,6 +261,7 @@ fun RegisterScreen(
                 Button(
                     onClick = {
                         if (isCreatingAccount) return@Button
+                        focusManager.clearFocus()
                         when (pagerState.currentPage) {
                             0 -> {
                                 if (viewModel.validateStep1()) {
@@ -606,7 +615,7 @@ private fun AboutYouStep(
     }
 
     val genderOptions = listOf("Prefer not to say", "Female", "Male", "Non-binary", "Other")
-    val profileBitmap = rememberProfileBitmap(formData.photoUri)
+    val profileBitmap = rememberProfilePhoto(formData.photoUri)
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
@@ -847,6 +856,7 @@ private fun AboutYouStep(
                     label = { Text("First name", fontFamily = Inter, fontSize = 14.sp) },
                     placeholder = { Text("Enter first name", color = Color(0xFF9CA3AF), fontSize = 14.sp) },
                     isError = errors.firstNameError != null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     singleLine = true,
@@ -862,6 +872,7 @@ private fun AboutYouStep(
                     label = { Text("Last name", fontFamily = Inter, fontSize = 14.sp) },
                     placeholder = { Text("Enter last name", color = Color(0xFF9CA3AF), fontSize = 14.sp) },
                     isError = errors.lastNameError != null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     singleLine = true,

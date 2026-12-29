@@ -2,7 +2,6 @@ package com.samedtevin.ifx.register.ui
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -37,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,11 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -829,33 +824,6 @@ object ImageStorageUtils {
             null
         }
     }
-}
-
-/**
- * Composable helper that decodes a local Uri or File string into an ImageBitmap.
- */
-@Composable
-fun rememberProfileBitmap(uriString: String?): ImageBitmap? {
-    val context = LocalContext.current
-    var bitmap by remember(uriString) { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(uriString) {
-        if (!uriString.isNullOrBlank()) {
-            try {
-                val uri = Uri.parse(uriString)
-                val inputStream = context.contentResolver.openInputStream(uri)
-                val decoded = BitmapFactory.decodeStream(inputStream)
-                inputStream?.close()
-                bitmap = decoded?.asImageBitmap()
-            } catch (e: Exception) {
-                bitmap = null
-            }
-        } else {
-            bitmap = null
-        }
-    }
-
-    return bitmap
 }
 
 

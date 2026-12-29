@@ -1,5 +1,6 @@
 package com.samedtevin.ifx.onboarding.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,9 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     )
 
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = pagerState.currentPage > 0) {
+        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+    }
     val appDark = LocalIfxIsDark.current
     val appLanguage = LocalIfxLanguage.current
     val oStrings = remember(appLanguage) { onboardingStringsFor(appLanguage) }

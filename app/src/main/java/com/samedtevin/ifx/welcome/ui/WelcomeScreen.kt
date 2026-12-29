@@ -1,5 +1,6 @@
 package com.samedtevin.ifx.welcome.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -52,6 +53,11 @@ fun WelcomeScreen(
     var currentMode by rememberSaveable { mutableStateOf(initialMode) }
     val isDark = LocalIfxIsDark.current
     val pageBg = if (isDark) Color(0xFF0C0E0D) else Color.White
+
+    BackHandler(enabled = currentMode == WelcomeMode.NEW_DEVICE && savedAccount != null) {
+        currentMode = WelcomeMode.SAVED_ACCOUNT
+        onModeChanged?.invoke(WelcomeMode.SAVED_ACCOUNT)
+    }
 
     Box(
         modifier = modifier

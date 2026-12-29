@@ -95,6 +95,7 @@ import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
+import com.samedtevin.ifx.engine.TimeInText
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
@@ -167,7 +168,7 @@ fun SparkBuilderEditor(
     onCreateWithAiClick: () -> Unit,
     onSaveSpark: (SparkRoutineItem) -> Unit,
     onDeleteSpark: (SparkRoutineItem) -> Unit,
-    onBackToDetail: (SparkRoutineItem) -> Unit,
+    onBackClick: () -> Unit,
     onRecordDryRun: (RunHistoryEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -281,6 +282,10 @@ fun SparkBuilderEditor(
         nodes = nodes.map { node ->
             when {
                 node.isTrigger && node.isOfficialCore -> node.copy(title = triggerText, summaryValue = triggerSummary)
+                node.isTrigger -> node.copy(
+                    title = updatedParams.firstOrNull { it.type == SparkParamType.TIME }?.let { TimeInText.withTime(node.title, it.value) } ?: node.title,
+                    summaryValue = triggerSummary
+                )
                 node.id == "do_action_0" && node.isOfficialCore && actionTexts.isNotEmpty() ->
                     node.copy(title = actionTexts.first(), summaryValue = actionSummary)
                 else -> node
@@ -458,8 +463,14 @@ fun SparkBuilderEditor(
             }.ifEmpty { spark.actions }
         }
         val cleanSparkTitle = draftTitle.trim().ifBlank { spark.title }
+        // The description on the card may name the time, too.
+        val oldTime = spark.params.firstOrNull { it.type == SparkParamType.TIME }?.value
+        val newTime = draftParams.firstOrNull { it.type == SparkParamType.TIME }?.value
+        fun withNewTime(text: String) = if (oldTime != null && newTime != null) TimeInText.moved(text, oldTime, newTime) else text
         val updated = spark.copy(
             title = cleanSparkTitle,
+            subtitle = withNewTime(spark.subtitle),
+            about = withNewTime(spark.about),
             primaryIcon = triggerNode?.iconKind ?: spark.primaryIcon,
             actionIcon = actionNodes.firstOrNull()?.iconKind ?: spark.actionIcon,
             triggerTitle = triggerNode?.title ?: spark.triggerTitle,
@@ -503,7 +514,7 @@ fun SparkBuilderEditor(
                 modifier = Modifier.weight(1f)
             ) {
                 Surface(
-                    onClick = { onBackToDetail(spark) },
+                    onClick = onBackClick,
                     shape = CircleShape,
                     color = if (isDark) Color(0xFF161A18) else Color.White,
                     border = BorderStroke(1.dp, if (isDark) Color(0xFF2C332E) else Color(0xFFE2E6EC)),
@@ -1259,6 +1270,9 @@ fun SparkBuilderEditor(
         val connectedNextNode = outgoingEdge?.let { e -> nodes.firstOrNull { it.id == e.toId } }
         val connectableTargets = nodes.filter { it.id != activeNode.id }
 
+        // The time that the text of the step names. Only when the user changes it there, it changes when the Spark runs.
+        var writtenTime by remember(activeNode.id) { mutableStateOf(TimeInText.written(activeNode.title)) }
+
         IfxDetailedNodeSheet(
             node = activeNode,
             topic = topic,
@@ -1269,13 +1283,25 @@ fun SparkBuilderEditor(
             canDelete = !spark.isOfficial && nodes.size > 1,
             onDismiss = { editingNodeId = null },
             onUpdateNode = { updatedNode ->
-                commitNodes(nodes.map { if (it.id == updatedNode.id) updatedNode else it })
+                var changedNode = updatedNode
+                val newTime = TimeInText.written(updatedNode.title)
+                if (updatedNode.isTrigger && !spark.isOfficial && newTime != null && newTime != writtenTime) {
+                    writtenTime = newTime
+                    draftParams = draftParams.map { param ->
+                        if (param.type == SparkParamType.TIME) param.copy(value = TimeInText.clockTime(newTime, param.value) ?: param.value) else param
+                    }
+                    changedNode = updatedNode.copy(
+                        summaryValue = draftParams.filter { it.appliesToTrigger }.joinToString(" · ") { it.value }
+                    )
+                }
+                commitNodes(nodes.map { if (it.id == changedNode.id) changedNode else it })
                 validationIssues = validationIssues.filterNot { it.nodeId == updatedNode.id }
             },
             onUpdateParam = { key, newValue ->
                 val updated = draftParams.map { if (it.key == key) it.copy(value = newValue) else it }
                 draftParams = updated
                 syncParamsIntoNodes(updated)
+                writtenTime = nodes.firstOrNull { it.id == activeNode.id }?.let { TimeInText.written(it.title) }
                 validationIssues = validationIssues.filterNot { it.nodeId == activeNode.id }
             },
             onSetNextNode = { targetId ->
@@ -2057,9 +2083,14 @@ private fun IfxDetailedNodeSheet(
     var failureMenuOpen by remember(node.id) { mutableStateOf(false) }
     var nextStepMenuOpen by remember(node.id) { mutableStateOf(false) }
 
-    val nodeParams = remember(allParams, node.isTrigger) {
+    val nodeParams = remember(allParams, node.isTrigger, node.isOfficialCore) {
         val matching = allParams.filter { it.appliesToTrigger == node.isTrigger }
-        if (matching.isNotEmpty()) matching else allParams
+        when {
+            // In a Spark of the user the text can be edited. The time also gets its own field, so it is clear when the Spark runs.
+            !node.isOfficialCore -> matching.filter { node.isTrigger && it.type == SparkParamType.TIME }
+            matching.isNotEmpty() -> matching
+            else -> allParams
+        }
     }
     val timingOptions = listOf("Real-time", "Immediately", "Wait 5 min", "Wait 15 min", "Weekdays only")
     val failureOptions = listOf("Retry once", "Skip & continue", "Notify me", "Log & retry")
@@ -2231,8 +2262,8 @@ private fun IfxDetailedNodeSheet(
                 }
             }
 
-            // 4. Typed Inputs (Official IFX Sparks)
-            if (nodeParams.isNotEmpty() && node.isOfficialCore) {
+            // 4. Typed Inputs
+            if (nodeParams.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = inspectorStrings.configurationHeading,

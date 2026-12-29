@@ -43,6 +43,7 @@ import com.samedtevin.ifx.R
 import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxStrings
+import com.samedtevin.ifx.ui.components.rememberProfilePhoto
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.IfxMuted
@@ -310,6 +311,7 @@ fun SavedAccountCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIfxIsDark.current
+    val photo = rememberProfilePhoto(account?.photoUri)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -335,7 +337,14 @@ fun SavedAccountCard(
                     .background(if (account != null) IfxLime else Color(0xFF262626)),
                 contentAlignment = Alignment.Center
             ) {
-                if (account != null) {
+                if (photo != null) {
+                    Image(
+                        bitmap = photo,
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else if (account != null) {
                     Text(
                         text = account.initials,
                         fontFamily = Inter,

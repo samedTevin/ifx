@@ -335,6 +335,8 @@ object UserPreferencesDataStore {
             prefs[IS_LOGGED_IN] = true
             prefs[IS_GUEST_MODE] = false
             prefs[SAVED_FULL_NAME] = account.fullName
+            // A new account must not get the photo of the one before
+            if (!prefs[SAVED_EMAIL].equals(account.email, ignoreCase = true)) prefs.remove(SAVED_PHOTO_URI)
             prefs[SAVED_EMAIL] = account.email
             prefs[SAVED_PROVIDER] = account.provider
             prefs[SAVED_INITIALS] = account.initials

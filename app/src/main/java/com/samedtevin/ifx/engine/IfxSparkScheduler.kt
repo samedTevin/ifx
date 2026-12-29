@@ -25,6 +25,10 @@ object IfxSparkScheduler {
     const val ACTION_EXECUTE_DEMO_TIMER = "com.samedtevin.ifx.action.EXECUTE_DEMO_TIMER"
     const val EXTRA_SPARK_ID = "extra_spark_id"
     private const val LATE_START_MS = 10 * 60_000L
+    private const val MAIL_CHECK_MS = 60_000L
+
+    /** A mail that the AI could not read is tried again less often: every try costs a request. */
+    internal const val MAIL_RETRY_MS = 5 * 60_000L
 
     private val demoCounter = AtomicInteger(1000)
     private val triggerTimeExtractRegex = Regex(
@@ -41,7 +45,8 @@ object IfxSparkScheduler {
     fun syncSparkSchedule(
         context: Context,
         spark: SparkRoutineItem,
-        allowSameMinuteGrace: Boolean = true
+        allowSameMinuteGrace: Boolean = true,
+        mailCheckInMs: Long = MAIL_CHECK_MS
     ): String? {
         val appContext = context.applicationContext
         if (!spark.enabled) {
@@ -54,11 +59,10 @@ object IfxSparkScheduler {
         // Email-based Sparks (Deadline Email, Receipt Tracker, Bill Due Alert, custom email Sparks)
         // run on a recurring background Gmail alarm check!
         if (IfxWorkflowEngine.classifyTrigger(spark) == SparkTriggerKind.EMAIL_KEYWORD) {
-            val delayMs = if (allowSameMinuteGrace) 60_000L else 5 * 60_000L
-            val nextMillis = now + delayMs
+            val nextMillis = now + mailCheckInMs
             val pendingIntent = buildScheduledPendingIntent(appContext, spark.id)
             scheduleExactAlarmZeroWindow(appContext, nextMillis, pendingIntent)
-            return "Gmail check · every 5m"
+            return IfxText.GMAIL_CHECK.en
         }
 
         // Sparks that run before calendar events: the calendar says when.

@@ -2,10 +2,10 @@ package com.samedtevin.ifx.home.ui
 
 import android.Manifest
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,7 +83,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -96,13 +95,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -140,6 +137,9 @@ import com.samedtevin.ifx.gmail.GmailAuthOutcome
 import com.samedtevin.ifx.gmail.GmailInboxService
 import com.samedtevin.ifx.gmail.GmailScanResult
 import com.samedtevin.ifx.gmail.runContext
+import com.samedtevin.ifx.register.ui.ImageStorageUtils
+import com.samedtevin.ifx.ui.components.rememberProfilePhoto
+import com.samedtevin.ifx.ui.navigation.BackStack
 import com.samedtevin.ifx.ui.theme.IFXTheme
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -800,23 +800,17 @@ fun HomeScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-            }
-            val uriStr = uri.toString()
-            customPhotoUri = uriStr
-            studioAvatarIndex = 0
             coroutineScope.launch {
-                UserPreferencesDataStore.updateProfilePhoto(context, uriStr)
+                // The gallery only lends the photo until the app is closed, so ifx keeps its own copy
+                val savedPhoto = withContext(Dispatchers.IO) { ImageStorageUtils.copyUri(context, uri) } ?: return@launch
+                customPhotoUri = savedPhoto
+                studioAvatarIndex = 0
+                UserPreferencesDataStore.updateProfilePhoto(context, savedPhoto)
+                if (account != null) {
+                    onAccountUpdated(account.copy(photoUri = savedPhoto))
+                }
+                inAppNotice = strings.navProfile to IfxText.PHOTO_UPDATED.of(appLanguage)
             }
-            if (account != null) {
-                onAccountUpdated(account.copy(photoUri = uriStr))
-            }
-            inAppNotice = strings.navProfile to IfxText.PHOTO_UPDATED.of(appLanguage)
         }
     }
 
@@ -1204,11 +1198,68 @@ fun HomeScreen(
     }
     val useDarkGridCanvas = isDarkTheme
 
+    // The pages that the back button returns to
+    val currentPage = HomePage(
+        tab = selectedTab,
+        detailSparkId = detailSparkId,
+        editingSparkId = editingSparkId,
+        overlay = when {
+            showConnectedAppsScreen -> HomeOverlay.CONNECTED_APPS
+            showAssistantScreen -> HomeOverlay.ASSISTANT
+            else -> HomeOverlay.NONE
+        }
+    )
+    var backPages by rememberSaveable { mutableStateOf(emptyList<HomePage>()) }
+    var shownPage by rememberSaveable { mutableStateOf(currentPage) }
+    LaunchedEffect(currentPage, isTourActive) {
+        backPages = when {
+            // The tour opens the tabs by itself, so it leaves no pages to return to
+            isTourActive -> emptyList()
+            currentPage.isSamePageAs(shownPage) -> backPages
+            else -> BackStack.afterMove(backPages, from = shownPage, to = currentPage, toRoot = currentPage.isRoot)
+        }
+        shownPage = currentPage
+    }
+
+    fun goBack() {
+        val sparkIds = sparks.map { it.id }.toSet()
+        val pages = backPages.dropLastWhile { !it.canBeShown(sparkIds) }
+        val previous = pages.lastOrNull() ?: HomePage()
+        backPages = pages.dropLast(1)
+        shownPage = previous
+        selectedTab = previous.tab
+        detailSparkId = previous.detailSparkId
+        editingSparkId = previous.editingSparkId
+        showAssistantScreen = previous.overlay == HomeOverlay.ASSISTANT
+        showConnectedAppsScreen = previous.overlay == HomeOverlay.CONNECTED_APPS
+    }
+
+    fun endTour(completed: Boolean) {
+        isTourActive = false
+        selectedTab = HomeNavTab.HOME
+        isEmptyState = wasEmptyBeforeTour
+        coroutineScope.launch {
+            if (completed) {
+                UserPreferencesDataStore.setAppTourCompleted(context, true)
+            } else {
+                UserPreferencesDataStore.setAppTourSkipped(context, true)
+            }
+        }
+    }
+
+    BackHandler(enabled = isTourActive || !currentPage.isRoot) {
+        when {
+            !isTourActive -> goBack()
+            tourStepIndex > 0 -> tourStepIndex--
+            else -> endTour(completed = false)
+        }
+    }
+
     if (showConnectedAppsScreen) {
         ConnectedAppsScreen(
             isGmailConnected = isGmailConnected,
             connectedEmail = account?.email,
-            onBack = { showConnectedAppsScreen = false },
+            onBack = { goBack() },
             onConnectOrManageGmail = { connectGmailAndOptionallyRun(null) },
             onDisconnectGmail = {
                 GmailAuthManager.setConnected(context, false)
@@ -1233,10 +1284,10 @@ fun HomeScreen(
             isVoiceWelcomeDue = isVoiceWelcomeDue,
             onVoiceWelcomed = { isVoiceWelcomeDue = false },
             onGuestLimitReached = {
-                showAssistantScreen = false
+                goBack()
                 guestUpgradeFeature = GuestLockedFeature.AI_ASSISTANT_LIMIT
             },
-            onBack = { showAssistantScreen = false },
+            onBack = { goBack() },
             onNavigateTab = { targetTab ->
                 showAssistantScreen = false
                 detailSparkId = null
@@ -1250,7 +1301,7 @@ fun HomeScreen(
                 setAppLanguage(chosenLang)
             },
             onOpenNewSparkCreator = {
-                showAssistantScreen = false
+                goBack()
                 if (isGuest) {
                     guestUpgradeFeature = GuestLockedFeature.CREATE_AI_SPARK
                 } else {
@@ -1311,7 +1362,7 @@ fun HomeScreen(
                     // Solid-background editorial Spark Detail page (NO grid background)
                     SparkDetailScreen(
                         spark = activeDetailSpark,
-                        onBackClick = { detailSparkId = null },
+                        onBackClick = { goBack() },
                         onToggleEnabled = { isEnabled ->
                             toggleSparkEnabled(activeDetailSpark.id, isEnabled)
                         },
@@ -1369,11 +1420,7 @@ fun HomeScreen(
                                 selectedTab = HomeNavTab.HOME
                             }
                         },
-                        onBackToDetail = { target ->
-                            editingSparkId = null
-                            selectedTab = HomeNavTab.HOME
-                            detailSparkId = target.id
-                        },
+                        onBackClick = { goBack() },
                         onRecordDryRun = { entry ->
                             coroutineScope.launch {
                                 localRepo.recordRun(entry)
@@ -1711,11 +1758,7 @@ fun HomeScreen(
                                         }
                                         selectedTab = HomeNavTab.HOME
                                     },
-                                    onBackToDetail = { target ->
-                                        editingSparkId = null
-                                        selectedTab = HomeNavTab.HOME
-                                        detailSparkId = target.id
-                                    },
+                                    onBackClick = { goBack() },
                                     onOpenBuilderClick = { showSparkBuilderSheet = true },
                                     onRecordDryRun = { entry ->
                                         coroutineScope.launch {
@@ -1913,22 +1956,10 @@ fun HomeScreen(
                             if (tourStepIndex < AppTourCatalog.steps.lastIndex) {
                                 tourStepIndex++
                             } else {
-                                isTourActive = false
-                                selectedTab = HomeNavTab.HOME
-                                isEmptyState = wasEmptyBeforeTour
-                                coroutineScope.launch {
-                                    UserPreferencesDataStore.setAppTourCompleted(context, true)
-                                }
+                                endTour(completed = true)
                             }
                         },
-                        onSkip = {
-                            isTourActive = false
-                            selectedTab = HomeNavTab.HOME
-                            isEmptyState = wasEmptyBeforeTour
-                            coroutineScope.launch {
-                                UserPreferencesDataStore.setAppTourSkipped(context, true)
-                            }
-                        },
+                        onSkip = { endTour(completed = false) },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
@@ -2428,23 +2459,7 @@ private fun ProfileAvatarButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val loadedBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = photoUri) {
-        value = if (photoUri.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                try {
-                    val uri = Uri.parse(photoUri)
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        }
-    }
+    val loadedBitmap = rememberProfilePhoto(photoUri)
 
     val isDark = LocalIfxIsDark.current
     val (toneBg, toneFg) = when (studioAvatarIndex) {

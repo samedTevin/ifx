@@ -1,8 +1,6 @@
 package com.samedtevin.ifx.home.ui
 
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.net.Uri
 import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
@@ -46,7 +44,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -57,12 +54,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -84,11 +79,10 @@ import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.data.local.formatDurationShort
 import com.samedtevin.ifx.data.local.formatRelativeTime
+import com.samedtevin.ifx.ui.components.rememberProfilePhoto
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
 import com.samedtevin.ifx.ui.theme.Inter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private enum class ProfileSubTab {
     OVERVIEW,
@@ -1275,23 +1269,7 @@ private fun ProfileHeroAvatarCircle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val loadedBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = photoUri) {
-        value = if (photoUri.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                try {
-                    val uri = Uri.parse(photoUri)
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        }
-    }
+    val loadedBitmap = rememberProfilePhoto(photoUri)
 
     val (toneBg, toneFg) = when (studioAvatarIndex) {
         1 -> IfxLime to IfxBlack

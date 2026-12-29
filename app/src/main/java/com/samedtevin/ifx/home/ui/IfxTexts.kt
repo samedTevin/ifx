@@ -215,7 +215,7 @@ internal enum class IfxText(
     IN_SECONDS("in {0}s", "{0} sn sonra", "خلال {0} ث", "in {0} Sek.", "en {0} s", "dans {0} s", "tra {0} s", "em {0} s", "через {0} с", "{0}秒後"),
     TODAY("Today", "Bugün", "اليوم", "Heute", "Hoy", "Aujourd'hui", "Oggi", "Hoje", "Сегодня", "今日"),
     TOMORROW("Tomorrow", "Yarın", "غداً", "Morgen", "Mañana", "Demain", "Domani", "Amanhã", "Завтра", "明日"),
-    GMAIL_CHECK("Gmail check · every 5m", "Gmail kontrolü · 5 dk'da bir", "فحص Gmail · كل 5 د", "Gmail-Prüfung · alle 5 Min.", "Revisión de Gmail · cada 5 min", "Vérification Gmail · toutes les 5 min", "Controllo Gmail · ogni 5 min", "Verificação do Gmail · a cada 5 min", "Проверка Gmail · каждые 5 мин", "Gmail確認 · 5分ごと"),
+    GMAIL_CHECK("Gmail check · every minute", "Gmail kontrolü · dakikada bir", "فحص Gmail · كل دقيقة", "Gmail-Prüfung · jede Minute", "Revisión de Gmail · cada minuto", "Vérification Gmail · toutes les minutes", "Controllo Gmail · ogni minuto", "Verificação do Gmail · a cada minuto", "Проверка Gmail · каждую минуту", "Gmail確認 · 1分ごと"),
     BEFORE_EVENTS(
         "Before your calendar events",
         "Takvimindeki etkinliklerden önce",

@@ -64,6 +64,7 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                 )
                 var shouldExecute = true
                 var matchedEmailId: String? = null
+                var isMailUnread = false
 
                 suspend fun run(runContext: SparkExecutionContext): WorkflowExecutionOutcome? {
                     val outcome = repo.executeSpark(
@@ -129,6 +130,7 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                                         executionContext = email.runContext(aiSchedule, language)
                                         // Not read, for example without a connection: the next check tries again.
                                         shouldExecute = aiSchedule != null || !IfxWorkflowEngine.usesCalendar(sparkBeforeRun)
+                                        isMailUnread = !shouldExecute
                                     }
                                 }
                                 else -> {
@@ -156,11 +158,11 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                     if (refreshed != null && refreshed.enabled) {
                         // It was for this one time only.
                         if (IfxSparkScheduler.isOver(refreshed)) repo.upsertSpark(refreshed.copy(enabled = false))
-                        IfxSparkScheduler.syncSparkSchedule(
-                            context = appContext,
-                            spark = refreshed,
-                            allowSameMinuteGrace = false
-                        )
+                        if (isMailUnread) {
+                            IfxSparkScheduler.syncSparkSchedule(appContext, refreshed, mailCheckInMs = IfxSparkScheduler.MAIL_RETRY_MS)
+                        } else {
+                            IfxSparkScheduler.syncSparkSchedule(appContext, refreshed, allowSameMinuteGrace = false)
+                        }
                     }
                 }
             } finally {

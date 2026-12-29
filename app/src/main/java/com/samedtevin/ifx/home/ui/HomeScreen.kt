@@ -119,9 +119,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.auth.AccountDeletion
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.data.isOnline
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.data.local.RunExecutionMode
 import com.samedtevin.ifx.data.local.RunExecutionStatus
@@ -672,7 +674,8 @@ fun HomeScreen(
     onSwitchAccountClick: () -> Unit = {},
     onSignInClick: () -> Unit = {},
     onGoogleSignInClick: () -> Unit = {},
-    onDeleteAccountClick: () -> Unit = {}
+    onDeleteAccount: suspend () -> AccountDeletion = { AccountDeletion.DELETED },
+    onAccountDeleted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -714,6 +717,7 @@ fun HomeScreen(
     var isFloatingAiHidden by rememberSaveable { mutableStateOf(false) }
     var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
     var inAppNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
     var undoBanner by remember { mutableStateOf<IfxUndoBannerState?>(null) }
 
     LaunchedEffect(inAppNotice) {
@@ -740,6 +744,10 @@ fun HomeScreen(
     // Persisted Profile preferences (Theme & Language provided app-wide by MainActivity)
     val themeMode = LocalIfxThemeMode.current
     val appLanguage = LocalIfxLanguage.current
+    fun showGmailProblem(message: String) {
+        val known = if (isOnline(context)) listOf(IfxText.NEEDS_INTERNET, IfxText.GMAIL_NOT_REACHED, IfxText.GMAIL_NOT_ON_PHONE).firstOrNull { it.en == message } else IfxText.NEEDS_INTERNET
+        inAppNotice = "Gmail" to (known?.of(appLanguage) ?: message)
+    }
     val strings = LocalIfxStrings.current
     val setAppLanguage = LocalIfxSetLanguage.current
     val setThemeMode = LocalIfxSetThemeMode.current
@@ -908,7 +916,7 @@ fun HomeScreen(
                             GmailAuthManager.setConnected(context, false)
                             isGmailConnected = false
                         }
-                        inAppNotice = "Gmail" to scan.message
+                        showGmailProblem(scan.message)
                     }
                 }
             } finally {
@@ -935,7 +943,7 @@ fun HomeScreen(
                 }
             }
             is GmailAuthOutcome.Error -> {
-                inAppNotice = "Gmail" to outcome.message
+                showGmailProblem(outcome.message)
             }
             is GmailAuthOutcome.NeedsConsent -> Unit
         }
@@ -944,6 +952,10 @@ fun HomeScreen(
     fun connectGmailAndOptionallyRun(spark: SparkRoutineItem?) {
         if (isGuest) {
             guestUpgradeFeature = GuestLockedFeature.EMAIL_SPARK
+            return
+        }
+        if (!isOnline(context)) {
+            showGmailProblem(IfxText.NEEDS_INTERNET.en)
             return
         }
         coroutineScope.launch {
@@ -963,7 +975,7 @@ fun HomeScreen(
                     )
                 }
                 is GmailAuthOutcome.Error -> {
-                    inAppNotice = "Gmail" to authOutcome.message
+                    showGmailProblem(authOutcome.message)
                 }
             }
         }
@@ -1880,16 +1892,29 @@ fun HomeScreen(
                                     onSwitchAccountClick = onSwitchAccountClick,
                                     onLogoutClick = onLogoutClick,
                                     onDeleteAccountConfirmed = {
-                                        sparks.forEach { IfxSparkScheduler.cancelSparkAlarm(context, it.id) }
-                                        coroutineScope.launch {
+                                        if (!isDeletingAccount) coroutineScope.launch {
+                                            isDeletingAccount = true
+                                            val result = try { onDeleteAccount() } finally { isDeletingAccount = false }
+                                            // What is on the phone goes only together with the account on the server.
+                                            val problem = when (result) {
+                                                AccountDeletion.DELETED -> null
+                                                AccountDeletion.NO_INTERNET -> IfxText.ACCOUNT_KEPT_OFFLINE
+                                                AccountDeletion.SIGN_IN_AGAIN -> IfxText.ACCOUNT_KEPT_SIGN_IN
+                                                AccountDeletion.FAILED -> IfxText.ACCOUNT_KEPT
+                                            }
+                                            if (problem != null) {
+                                                inAppNotice = strings.deleteAccount to problem.of(appLanguage)
+                                                return@launch
+                                            }
+                                            sparks.forEach { IfxSparkScheduler.cancelSparkAlarm(context, it.id) }
                                             localRepo.wipeAllUserData(defaultPreferenceSparks())
+                                            customDisplayName = "Alex"
+                                            customPhotoUri = null
+                                            studioAvatarIndex = 0
+                                            isEmptyState = true
+                                            setThemeMode(AppThemeMode.LIGHT)
+                                            onAccountDeleted()
                                         }
-                                        customDisplayName = "Alex"
-                                        customPhotoUri = null
-                                        studioAvatarIndex = 0
-                                        isEmptyState = true
-                                        setThemeMode(AppThemeMode.LIGHT)
-                                        onDeleteAccountClick()
                                     },
                                     onSignInClick = onSignInClick
                                 )

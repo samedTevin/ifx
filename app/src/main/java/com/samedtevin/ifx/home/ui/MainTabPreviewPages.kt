@@ -117,7 +117,7 @@ fun BuilderTabSection(
                 val modeLabel = if (spark.isOfficial) bStrings.byIfxInputsTag else bStrings.byYouBuilderTag
                 BuilderNodePreviewCard(
                     iconKind = spark.primaryIcon,
-                    accent = spark.topic.tileIcon,
+                    accent = spark.colors.tileIcon,
                     tag = modeLabel,
                     title = spark.localizedTitle(appLanguage),
                     isDark = isDark || !spark.isOfficial,

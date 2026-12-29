@@ -24,6 +24,11 @@ data class SavedAccountInfo(
             return parts[0].replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
 
+    /** The same person signing in another way keeps the name and photo they chose in ifx. */
+    fun withProfileOf(known: SavedAccountInfo?): SavedAccountInfo =
+        if (known == null || known.fullName.isBlank() || email.isBlank() || !known.email.trim().equals(email.trim(), ignoreCase = true)) this
+        else copy(fullName = known.fullName, initials = known.initials, photoUri = known.photoUri?.ifBlank { null } ?: photoUri)
+
     companion object {
         private const val serialVersionUID: Long = 1L
 

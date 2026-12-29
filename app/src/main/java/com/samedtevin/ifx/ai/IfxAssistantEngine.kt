@@ -6,9 +6,11 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.app
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.IfxAiMode
+import com.samedtevin.ifx.data.isOnline
 import com.samedtevin.ifx.data.local.RunExecutionStatus
 import com.samedtevin.ifx.data.local.RunHistoryEntry
 import com.samedtevin.ifx.home.ui.HomeNavTab
@@ -273,8 +275,9 @@ object IfxAssistantEngine {
             Current user message: "$clean"
         """.trimIndent()
 
+        val online = isOnline(Firebase.app.applicationContext)
         var lastError: Throwable? = null
-        for (modelName in MODEL_CANDIDATES) {
+        for (modelName in if (online) MODEL_CANDIDATES else emptyList()) {
             val attempt = runCatching {
                 withTimeout(TIMEOUT_MS) {
                     val response = buildModel(modelName, aiMode).generateContent(prompt)
@@ -293,7 +296,7 @@ object IfxAssistantEngine {
         Log.w("IfxAssistantEngine", "Assistant fallback triggered: ${lastError?.message}", lastError)
         // 3. Offline deterministic fallback when network/Gemini is unavailable
         tryLocalDirectAction(clean, sparks, runHistory, appLanguage)
-            ?: offlineFallback(clean, sparks, runHistory, appLanguage)
+            ?: offlineFallback(clean, sparks, runHistory, appLanguage, online)
     }
 
     /**
@@ -657,7 +660,8 @@ object IfxAssistantEngine {
         prompt: String,
         sparks: List<SparkRoutineItem>,
         runHistory: List<RunHistoryEntry>,
-        appLanguage: AppLanguage
+        appLanguage: AppLanguage,
+        online: Boolean = false
     ): IfxAssistantReply {
         val lower = prompt.lowercase()
         val replies = assistantRepliesFor(appLanguage)
@@ -724,9 +728,11 @@ object IfxAssistantEngine {
             )
         }
 
+        // What is off topic was refused before, so this is a question that only the AI could have answered.
         return IfxAssistantReply(
-            text = offTopicRefusalFor(appLanguage),
-            blockedByGuardrail = true
+            text = (if (online) IfxText.AI_NOT_REACHED else IfxText.NEEDS_INTERNET).of(appLanguage),
+            // Keeps the "No connection" banner away while there is one.
+            blockedByGuardrail = online
         )
     }
 

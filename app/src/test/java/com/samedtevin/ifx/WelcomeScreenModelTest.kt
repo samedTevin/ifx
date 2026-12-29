@@ -173,6 +173,20 @@ class WelcomeScreenModelTest {
         assertEquals(AuthOptionType.GUEST, AuthOptionType.valueOf("GUEST"))
     }
 
+    @Test
+    fun sameEmailSigningInAnotherWay_keepsNameAndPhoto() {
+        val own = SavedAccountInfo(fullName = "Ada Kaya", email = "ada@example.com", provider = "Email", photoUri = "file:///avatar.jpg")
+        val google = SavedAccountInfo(fullName = "A. K.", email = "Ada@Example.com", provider = "Google", photoUri = "https://example.com/a.jpg")
+
+        val kept = google.withProfileOf(own)
+        assertEquals(listOf("Ada Kaya", "AK", "file:///avatar.jpg"), listOf(kept.fullName, kept.initials, kept.photoUri))
+        assertEquals("Google", kept.provider)
+        assertEquals("https://example.com/a.jpg", google.withProfileOf(own.copy(photoUri = null)).photoUri)
+
+        assertEquals(google, google.withProfileOf(null))
+        assertEquals(google, google.withProfileOf(own.copy(email = "someone@example.com")))
+    }
+
     private inline fun <reified T : Serializable> serializeAndDeserialize(obj: T): T {
         val byteOut = ByteArrayOutputStream()
         ObjectOutputStream(byteOut).use { it.writeObject(obj) }

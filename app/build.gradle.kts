@@ -25,6 +25,8 @@ android {
             optimization {
                 enable = false
             }
+            // The debug key, so that it installs over a debug build and Google sign-in accepts it.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

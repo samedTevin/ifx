@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.samedtevin.ifx.ui.theme.IfxBlack
@@ -109,6 +110,27 @@ enum class SparkTopic(
         pillAccent = IfxLime
     )
 }
+
+/** The colours of the pages of one Spark: those of its topic, or those that go with the card colour that the user has chosen. */
+data class SparkColors(
+    val heroBg: Color,
+    val heroContent: Color,
+    val tileBg: Color,
+    val tileIcon: Color,
+    val pillAccent: Color
+) {
+    companion object {
+        fun of(topic: SparkTopic, chosenHex: String?): SparkColors {
+            val chosen = chosenHex?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+                ?: return SparkColors(topic.heroBg, topic.heroContent, topic.tileBg, topic.tileIcon, topic.pillAccent)
+            // On black, black icons and buttons could not be seen.
+            return if (chosen.luminance() < 0.2f) SparkColors(chosen, Color.White, Color(0xFF0E1015), IfxLime, IfxLime)
+            else SparkColors(chosen, IfxBlack, IfxBlack, chosen, chosen)
+        }
+    }
+}
+
+val SparkRoutineItem.colors: SparkColors get() = SparkColors.of(topic, customColorHex)
 
 /**
  * Distinct vector icon kinds so every Spark and Builder node carries its own clear visual identity.

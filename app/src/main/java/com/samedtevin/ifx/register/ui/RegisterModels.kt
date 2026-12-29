@@ -86,12 +86,7 @@ data class RegisterFormData(
 
     // Step 4: Routines
     val selectedRoutines: Set<String> = emptySet(),
-    val automationExperience: String = "Some",
-
-    // Step 5: Permissions
-    val notificationsAllowed: Boolean = true,
-    val exactAlarmsGranted: Boolean = false,
-    val googleConnected: Boolean = false
+    val automationExperience: String = "Some"
 ) : Serializable {
 
     val fullName: String
@@ -163,9 +158,6 @@ data class RegisterFormData(
                     data.schoolOrCompany,
                     ArrayList(data.selectedRoutines),
                     data.automationExperience,
-                    data.notificationsAllowed,
-                    data.exactAlarmsGranted,
-                    data.googleConnected,
                     data.phoneCountryCode,
                     data.phoneCountryIso
                 )
@@ -189,11 +181,8 @@ data class RegisterFormData(
                     schoolOrCompany = (list.getOrNull(12) as? String) ?: "",
                     selectedRoutines = routinesList.toSet(),
                     automationExperience = (list.getOrNull(14) as? String) ?: "Some",
-                    notificationsAllowed = (list.getOrNull(15) as? Boolean) ?: true,
-                    exactAlarmsGranted = (list.getOrNull(16) as? Boolean) ?: false,
-                    googleConnected = (list.getOrNull(17) as? Boolean) ?: false,
-                    phoneCountryCode = (list.getOrNull(18) as? String) ?: "+1",
-                    phoneCountryIso = (list.getOrNull(19) as? String) ?: "US"
+                    phoneCountryCode = (list.getOrNull(15) as? String) ?: "+1",
+                    phoneCountryIso = (list.getOrNull(16) as? String) ?: "US"
                 )
             }
         )

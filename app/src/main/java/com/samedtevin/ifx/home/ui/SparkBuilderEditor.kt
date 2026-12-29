@@ -177,7 +177,7 @@ fun SparkBuilderEditor(
     val appLanguage = LocalIfxLanguage.current
     val isDark = LocalIfxIsDark.current
     val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
-    val topic = spark.topic
+    val sparkColors = remember(spark.topic, spark.customColorHex) { spark.colors }
     val canvasFocusRequester = remember { FocusRequester() }
 
     var draftParams by remember(spark.id) { mutableStateOf(spark.params) }
@@ -611,8 +611,8 @@ fun SparkBuilderEditor(
                                             iconKind = candidate.primaryIcon,
                                             size = 26.dp,
                                             cornerRadius = 7.dp,
-                                            containerColor = candidate.topic.tileBg,
-                                            iconTint = candidate.topic.tileIcon,
+                                            containerColor = candidate.colors.tileBg,
+                                            iconTint = candidate.colors.tileIcon,
                                             borderWidth = 0.dp
                                         )
                                         Text(
@@ -956,7 +956,7 @@ fun SparkBuilderEditor(
                             displayTitle = displayTitle,
                             displaySummary = displaySummary,
                             bStrings = bStrings,
-                            topic = topic,
+                            colors = sparkColors,
                             isFirstStartNode = idx == 0,
                             isSelected = isSelected,
                             isPassed = isPassed,
@@ -1275,7 +1275,7 @@ fun SparkBuilderEditor(
 
         IfxDetailedNodeSheet(
             node = activeNode,
-            topic = topic,
+            colors = sparkColors,
             isOfficialSpark = spark.isOfficial,
             allParams = draftParams,
             connectedNextNode = connectedNextNode,
@@ -1536,7 +1536,7 @@ private fun IfxPhoto2StyleNodeCard(
     displayTitle: String,
     displaySummary: String,
     bStrings: IfxBuilderAndDetailStrings,
-    topic: SparkTopic,
+    colors: SparkColors,
     isFirstStartNode: Boolean,
     isSelected: Boolean,
     isPassed: Boolean,
@@ -1610,8 +1610,8 @@ private fun IfxPhoto2StyleNodeCard(
                             iconKind = node.iconKind,
                             size = 30.dp,
                             cornerRadius = 9.dp,
-                            containerColor = if (node.isTrigger) IfxBlack else topic.heroBg,
-                            iconTint = if (node.isTrigger) IfxLime else topic.heroContent,
+                            containerColor = if (node.isTrigger) IfxBlack else colors.heroBg,
+                            iconTint = if (node.isTrigger) IfxLime else colors.heroContent,
                             borderColor = if (isDark && node.isTrigger) Color(0xFF2E3631) else IfxBlack.copy(alpha = 0.10f),
                             borderWidth = 1.dp
                         )
@@ -2056,7 +2056,7 @@ private fun IfxDetailedAddStepSheet(
 @Composable
 private fun IfxDetailedNodeSheet(
     node: IfxFlowNode,
-    topic: SparkTopic,
+    colors: SparkColors,
     isOfficialSpark: Boolean,
     allParams: List<SparkEditableParam>,
     connectedNextNode: IfxFlowNode?,
@@ -2138,7 +2138,7 @@ private fun IfxDetailedNodeSheet(
                         size = 44.dp,
                         cornerRadius = 13.dp,
                         containerColor = IfxBlack,
-                        iconTint = topic.tileIcon,
+                        iconTint = colors.tileIcon,
                         borderColor = if (isDark) Color(0xFF2E3631) else Color.Transparent,
                         borderWidth = if (isDark) 1.dp else 0.dp
                     )

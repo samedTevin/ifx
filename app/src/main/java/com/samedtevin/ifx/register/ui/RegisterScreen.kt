@@ -50,8 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -88,6 +86,7 @@ import com.samedtevin.ifx.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.gmail.GmailAuthManager
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxStrings
 import com.samedtevin.ifx.ui.components.IfxButtonProgressContent
@@ -132,6 +131,7 @@ fun RegisterScreen(
         coroutineScope.launch {
             FirebaseAuthService.discardIncompleteRegistrationUser()
             com.samedtevin.ifx.data.UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
+            GmailAuthManager.setConnected(context, false)
             isVerifyingEmail = false
             if (returnToWelcome) {
                 onBackClick()
@@ -241,10 +241,7 @@ fun RegisterScreen(
                             errors = errors,
                             onUpdate = { viewModel.setFormData(it) }
                         )
-                        4 -> PermissionsStep(
-                            formData = formData,
-                            onUpdate = { viewModel.setFormData(it) }
-                        )
+                        4 -> PermissionsStep(email = formData.email)
                     }
                 }
 
@@ -1487,147 +1484,6 @@ private fun RoutinesStep(
         )
 
         Spacer(modifier = Modifier.height(24.dp))
-    }
-}
-
-// =========================================================================
-// STEP 5: PERMISSIONS
-// =========================================================================
-@Composable
-private fun PermissionsStep(
-    formData: RegisterFormData,
-    onUpdate: (RegisterFormData) -> Unit
-) {
-    val isDark = LocalIfxIsDark.current
-    val fg = if (isDark) Color.White else IfxBlack
-    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "Set up ifx",
-            fontFamily = Inter,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-0.5).sp,
-            color = fg
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Three quick permissions so your Sparks can run seamlessly.",
-            fontFamily = Inter,
-            fontWeight = FontWeight.Normal,
-            fontSize = 15.sp,
-            color = subFg
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        // 1. Notifications Toggle
-        PermissionToggleItem(
-            iconRes = R.drawable.ic_bell_outline,
-            title = "Notifications",
-            subtitle = "So ifx can ask for confirmation before high-impact steps.",
-            checked = formData.notificationsAllowed,
-            onCheckedChange = { onUpdate(formData.copy(notificationsAllowed = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 2. Exact Alarms Toggle
-        PermissionToggleItem(
-            iconRes = R.drawable.ic_clock_outline,
-            title = "Exact alarms",
-            subtitle = "Required for time triggers: 'every morning at 8:30'.",
-            checked = formData.exactAlarmsGranted,
-            onCheckedChange = { onUpdate(formData.copy(exactAlarmsGranted = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 3. Connect Google Toggle
-        PermissionToggleItem(
-            iconRes = R.drawable.ic_auth_google,
-            title = "Connect Google",
-            subtitle = "Optional. Read calendar & drafts to automate your schedule.",
-            checked = formData.googleConnected,
-            onCheckedChange = { onUpdate(formData.copy(googleConnected = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun PermissionToggleItem(
-    iconRes: Int,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val isDark = LocalIfxIsDark.current
-    val fg = if (isDark) Color.White else IfxBlack
-    val subFg = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isDark) Color(0xFF1A201D) else Color(0xFFF3F4F6)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = title,
-                tint = fg,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontFamily = Inter,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = fg
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontFamily = Inter,
-                fontSize = 13.sp,
-                lineHeight = 17.sp,
-                color = subFg
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = IfxBlack,
-                checkedTrackColor = IfxLime,
-                uncheckedThumbColor = Color(0xFF9CA3AF),
-                uncheckedTrackColor = if (isDark) Color(0xFF262D29) else Color(0xFFE5E7EB)
-            )
-        )
     }
 }
 

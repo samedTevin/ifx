@@ -7,7 +7,10 @@ import android.content.IntentSender
 import android.util.Log
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.samedtevin.ifx.home.ui.IfxText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -84,7 +87,10 @@ object GmailAuthManager {
                 }
             }
         } catch (e: Exception) {
-            GmailAuthOutcome.Error(e.localizedMessage ?: "Failed to authorize Gmail access.")
+            Log.w("GmailAuthManager", "authorize failed", e)
+            // Google's answer when it has no such account on the phone
+            val unknownAccount = e is ApiException && e.statusCode == CommonStatusCodes.CANCELED && accountEmail.orEmpty().contains("@")
+            GmailAuthOutcome.Error((if (unknownAccount) IfxText.GMAIL_NOT_ON_PHONE else IfxText.GMAIL_NOT_REACHED).en)
         }
     }
 

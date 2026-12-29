@@ -2,6 +2,7 @@ package com.samedtevin.ifx.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -191,6 +192,32 @@ object UserPreferencesDataStore {
     private val AI_VOICE_PRESET = stringPreferencesKey("ifx_ai_voice_preset")
     private val PENDING_REGISTRATION_EMAIL = stringPreferencesKey("pending_registration_email")
 
+    private fun ownName(email: String) = stringPreferencesKey("own_name:${email.trim().lowercase()}")
+    private fun ownPhoto(email: String) = stringPreferencesKey("own_photo:${email.trim().lowercase()}")
+
+    /** Keeps the name and photo of the account in use for the next time its email signs in, however that happens. */
+    internal fun rememberProfile(prefs: MutablePreferences) {
+        val email = prefs[SAVED_EMAIL]?.ifBlank { null } ?: return
+        prefs[ownName(email)] = prefs[SAVED_FULL_NAME]?.ifBlank { null } ?: return
+        val photo = prefs[SAVED_PHOTO_URI]
+        if (photo.isNullOrBlank()) prefs.remove(ownPhoto(email)) else prefs[ownPhoto(email)] = photo
+    }
+
+    internal fun forgetSavedAccount(prefs: MutablePreferences) {
+        listOf(SAVED_FULL_NAME, SAVED_EMAIL, SAVED_PROVIDER, SAVED_INITIALS, SAVED_PHOTO_URI).forEach { prefs.remove(it) }
+    }
+
+    /** [account] with the name and photo its email had in ifx before, if it was used on this phone. */
+    suspend fun withOwnProfile(context: Context, account: SavedAccountInfo): SavedAccountInfo =
+        withOwnProfile(context.userPreferencesDataStore.data.first(), account)
+
+    internal fun withOwnProfile(prefs: Preferences, account: SavedAccountInfo): SavedAccountInfo {
+        val inUse = prefs[SAVED_EMAIL].equals(account.email, ignoreCase = true)
+        val name = prefs[if (inUse) SAVED_FULL_NAME else ownName(account.email)] ?: return account
+        val photo = prefs[if (inUse) SAVED_PHOTO_URI else ownPhoto(account.email)]
+        return account.withProfileOf(SavedAccountInfo(fullName = name, email = account.email, photoUri = photo))
+    }
+
     fun observePreferences(context: Context): Flow<UserSessionPreferences> {
         return context.userPreferencesDataStore.data.map { prefs ->
             val fullName = prefs[SAVED_FULL_NAME]
@@ -301,11 +328,11 @@ object UserPreferencesDataStore {
             prefs[HOME_EMPTY_STATE] = true
             prefs[APP_LANGUAGE] = AppLanguage.ENGLISH.code
             prefs[THEME_MODE] = AppThemeMode.LIGHT.name
-            prefs.remove(SAVED_FULL_NAME)
-            prefs.remove(SAVED_EMAIL)
-            prefs.remove(SAVED_PROVIDER)
-            prefs.remove(SAVED_INITIALS)
-            prefs.remove(SAVED_PHOTO_URI)
+            prefs[SAVED_EMAIL]?.let { email ->
+                prefs.remove(ownName(email))
+                prefs.remove(ownPhoto(email))
+            }
+            forgetSavedAccount(prefs)
             prefs.remove(CACHED_AUTH_EMAIL)
             prefs.remove(CACHED_AUTH_ID_TOKEN)
             prefs.remove(CACHED_AUTH_PASSWORD)
@@ -331,6 +358,7 @@ object UserPreferencesDataStore {
         password: String? = null
     ) {
         context.userPreferencesDataStore.edit { prefs ->
+            rememberProfile(prefs)
             prefs[ONBOARDING_COMPLETED] = true
             prefs[IS_LOGGED_IN] = true
             prefs[IS_GUEST_MODE] = false
@@ -411,16 +439,11 @@ object UserPreferencesDataStore {
 
     suspend fun setLoggedOut(context: Context, clearSavedAccount: Boolean = false) {
         context.userPreferencesDataStore.edit { prefs ->
+            rememberProfile(prefs)
             prefs[IS_LOGGED_IN] = false
             prefs[IS_GUEST_MODE] = false
             prefs.remove(CACHED_AUTH_PASSWORD)
-            if (clearSavedAccount) {
-                prefs.remove(SAVED_FULL_NAME)
-                prefs.remove(SAVED_EMAIL)
-                prefs.remove(SAVED_PROVIDER)
-                prefs.remove(SAVED_INITIALS)
-                prefs.remove(SAVED_PHOTO_URI)
-            }
+            if (clearSavedAccount) forgetSavedAccount(prefs)
         }
     }
 }

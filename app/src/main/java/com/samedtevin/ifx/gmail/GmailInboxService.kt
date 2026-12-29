@@ -8,6 +8,7 @@ import com.google.firebase.ai.type.generationConfig
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.engine.SparkExecutionContext
 import com.samedtevin.ifx.engine.YearInText
+import com.samedtevin.ifx.home.ui.IfxText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -107,7 +109,7 @@ object GmailInboxService {
                 )
             }
             if (listCode !in 200..299) {
-                return@withContext GmailScanResult.Error("Gmail API error ($listCode).")
+                return@withContext GmailScanResult.Error(IfxText.GMAIL_NOT_REACHED.en)
             }
             val found = messageIds(listBody)
 
@@ -126,9 +128,10 @@ object GmailInboxService {
             val (code, body) = httpGet("$BASE_URL/$newest?format=full", accessToken)
             parseMessageMetadataJson(body)?.takeIf { code in 200..299 }
                 ?.let { GmailScanResult.Matched(message = it, totalMatched = found.size) }
-                ?: GmailScanResult.Error("Gmail API error ($code).")
+                ?: GmailScanResult.Error(IfxText.GMAIL_NOT_REACHED.en)
         } catch (e: Exception) {
-            GmailScanResult.Error(e.localizedMessage ?: "Network error while scanning Gmail.")
+            Log.w("GmailInboxService", "search failed", e)
+            GmailScanResult.Error((if (e is IOException) IfxText.NEEDS_INTERNET else IfxText.GMAIL_NOT_REACHED).en)
         }
     }
 

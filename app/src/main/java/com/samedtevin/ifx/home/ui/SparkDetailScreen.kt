@@ -91,7 +91,7 @@ fun SparkDetailScreen(
     val context = LocalContext.current
     val appLanguage = LocalIfxLanguage.current
     val bStrings = remember(appLanguage) { builderStringsForLanguage(appLanguage) }
-    val topic = spark.topic
+    val colors = remember(spark.topic, spark.customColorHex) { spark.colors }
     BackHandler(onBack = onBackClick)
 
     val formattedCount = remember(spark.totalRunsCount, bStrings) {
@@ -108,7 +108,7 @@ fun SparkDetailScreen(
         // 1. Topic-Adaptive Top Hero Header
         Surface(
             shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp),
-            color = topic.heroBg,
+            color = colors.heroBg,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -130,7 +130,7 @@ fun SparkDetailScreen(
                             .clickable(onClick = onBackClick),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        DetailBackChevron(color = topic.heroContent)
+                        DetailBackChevron(color = colors.heroContent)
                     }
 
                     Box(
@@ -148,7 +148,7 @@ fun SparkDetailScreen(
                             },
                         contentAlignment = Alignment.CenterEnd
                     ) {
-                        DetailShareIcon(color = topic.heroContent)
+                        DetailShareIcon(color = colors.heroContent)
                     }
                 }
 
@@ -163,18 +163,18 @@ fun SparkDetailScreen(
                         iconKind = spark.primaryIcon,
                         size = 48.dp,
                         cornerRadius = 15.dp,
-                        containerColor = topic.tileBg,
-                        iconTint = topic.tileIcon,
-                        borderColor = topic.heroContent.copy(alpha = 0.22f),
+                        containerColor = colors.tileBg,
+                        iconTint = colors.tileIcon,
+                        borderColor = colors.heroContent.copy(alpha = 0.22f),
                         borderWidth = 1.4.dp
                     )
                     SparkGlyphTile(
                         iconKind = spark.actionIcon,
                         size = 48.dp,
                         cornerRadius = 15.dp,
-                        containerColor = topic.tileBg,
-                        iconTint = topic.tileIcon,
-                        borderColor = topic.heroContent.copy(alpha = 0.22f),
+                        containerColor = colors.tileBg,
+                        iconTint = colors.tileIcon,
+                        borderColor = colors.heroContent.copy(alpha = 0.22f),
                         borderWidth = 1.4.dp
                     )
                 }
@@ -188,7 +188,7 @@ fun SparkDetailScreen(
                     fontSize = 31.sp,
                     lineHeight = 35.sp,
                     letterSpacing = (-0.9).sp,
-                    color = topic.heroContent
+                    color = colors.heroContent
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -203,20 +203,20 @@ fun SparkDetailScreen(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = topic.heroContent
+                        color = colors.heroContent
                     )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        DetailCountPersonIcon(color = topic.heroContent)
+                        DetailCountPersonIcon(color = colors.heroContent)
                         Text(
                             text = formattedCount,
                             fontFamily = Inter,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
-                            color = topic.heroContent
+                            color = colors.heroContent
                         )
                     }
                 }
@@ -228,7 +228,7 @@ fun SparkDetailScreen(
         // 2. Signature Pill Toggle Bar
         SparkActivationPillToggle(
             enabled = spark.enabled,
-            accentColor = topic.pillAccent,
+            accentColor = colors.pillAccent,
             connectedLabel = bStrings.connected,
             connectLabel = bStrings.connect,
             onToggle = { onToggleEnabled(!spark.enabled) },
@@ -310,7 +310,7 @@ fun SparkDetailScreen(
                 onClick = onEditInBuilderClick,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = topic.pillAccent,
+                    containerColor = colors.pillAccent,
                     contentColor = IfxBlack
                 ),
                 contentPadding = PaddingValues(vertical = 15.dp, horizontal = 16.dp),
@@ -345,7 +345,7 @@ fun SparkDetailScreen(
                 },
                 shape = CircleShape,
                 color = DetailFlowCardBg,
-                border = BorderStroke(1.2.dp, topic.pillAccent.copy(alpha = 0.5f)),
+                border = BorderStroke(1.2.dp, colors.pillAccent.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp)
@@ -357,7 +357,7 @@ fun SparkDetailScreen(
                         fontFamily = Inter,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = topic.pillAccent
+                        color = colors.pillAccent
                     )
                 }
             }
@@ -486,7 +486,7 @@ private fun SparkIfXThenDoYCard(
     val resolvedActions = spark.localizedActions(appLanguage)
     val triggerParams = spark.params.filter { it.appliesToTrigger }
     val actionParams = spark.params.filter { !it.appliesToTrigger }
-    val accent = spark.topic.pillAccent
+    val accent = spark.colors.pillAccent
 
     Surface(
         shape = RoundedCornerShape(26.dp),

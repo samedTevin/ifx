@@ -124,6 +124,15 @@ class IfxAssistantGuardrailTest {
     }
 
     @Test
+    fun offlineFallback_asksForInternetInsteadOfCallingAQuestionOffTopic() {
+        fun reply(online: Boolean) =
+            IfxAssistantEngine.offlineFallback("Which of my Sparks saves the most time?", sampleSparks, emptyList(), AppLanguage.ENGLISH, online)
+        assertEquals("Connect to the internet and try again.", reply(online = false).text)
+        assertEquals("The AI did not answer. Try again in a moment.", reply(online = true).text)
+        assertEquals(IfxAssistantAction.None, reply(online = false).action)
+    }
+
+    @Test
     fun offlineFallback_answersCreatorQuestionWithoutCreatingSpark() {
         val reply = IfxAssistantEngine.offlineFallback(
             "who is the builder of that app",

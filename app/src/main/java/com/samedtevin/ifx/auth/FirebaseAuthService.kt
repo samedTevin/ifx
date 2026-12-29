@@ -13,6 +13,7 @@ import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.ActionCodeSettings
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -26,18 +27,23 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import com.samedtevin.ifx.R
+import com.samedtevin.ifx.data.isOnline
 import java.io.Serializable
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 sealed class AuthResult<out T> {
     data class Success<out T>(val data: T) : AuthResult<T>()
     data class Error(val message: String, val exception: Exception? = null) : AuthResult<Nothing>()
 }
+
+enum class AccountDeletion { DELETED, NO_INTERNET, SIGN_IN_AGAIN, FAILED }
 
 data class PasswordResetSnapshot(
     val email: String,
@@ -598,26 +604,40 @@ object FirebaseAuthService {
         }
     }
 
-    suspend fun deleteCurrentAccount(): AuthResult<Unit> {
-        return try {
-            val user = currentUser
-            if (user != null) {
-                try {
-                    user.delete().await()
-                } catch (_: Exception) {
-                    auth.signOut()
-                }
-            } else {
-                auth.signOut()
+    /** Deletes the account on the server. Unless the answer is [AccountDeletion.DELETED], nothing has changed and the user stays signed in. */
+    suspend fun deleteCurrentAccount(context: Context, isGuest: Boolean): AccountDeletion {
+        val user = currentUser
+        val result = when {
+            // Of a guest the server knows nothing but a number.
+            isGuest -> {
+                runCatching { withTimeoutOrNull(3_000L) { user?.takeIf { it.isAnonymous }?.delete()?.await() } }
+                AccountDeletion.DELETED
             }
+            !isOnline(context) -> AccountDeletion.NO_INTERNET
+            user == null || user.isAnonymous -> AccountDeletion.SIGN_IN_AGAIN
+            else -> try {
+                user.delete().await()
+                AccountDeletion.DELETED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is FirebaseNetworkException) AccountDeletion.NO_INTERNET else deletionAfter((e as? FirebaseAuthException)?.errorCode)
+            }
+        }
+        if (result == AccountDeletion.DELETED) {
+            auth.signOut()
             lastKnownEmail = null
             lastKnownIdToken = null
             lastKnownPassword = null
-            AuthResult.Success(Unit)
-        } catch (e: Exception) {
-            auth.signOut()
-            AuthResult.Error(getReadableErrorMessage(e), e)
         }
+        return result
+    }
+
+    internal fun deletionAfter(errorCode: String?): AccountDeletion = when (errorCode) {
+        "ERROR_USER_NOT_FOUND" -> AccountDeletion.DELETED
+        // Firebase deletes an account only shortly after its user has signed in.
+        "ERROR_REQUIRES_RECENT_LOGIN", "ERROR_USER_TOKEN_EXPIRED", "ERROR_INVALID_USER_TOKEN", "ERROR_USER_DISABLED" -> AccountDeletion.SIGN_IN_AGAIN
+        else -> AccountDeletion.FAILED
     }
 
     fun getReadableErrorMessage(e: Exception): String {

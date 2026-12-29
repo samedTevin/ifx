@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.samedtevin.ifx.auth.AuthResult
+import com.samedtevin.ifx.auth.AccountDeletion
 import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
@@ -317,12 +318,15 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         ?: user.email?.substringBefore("@")?.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                         ?: "Google User"
                     val email = user.email ?: ""
-                    val newAccount = SavedAccountInfo(
-                        fullName = name,
-                        email = email,
-                        provider = "Google",
-                        initials = SavedAccountInfo.computeInitials(name),
-                        photoUri = user.photoUrl?.toString()
+                    val newAccount = UserPreferencesDataStore.withOwnProfile(
+                        context,
+                        SavedAccountInfo(
+                            fullName = name,
+                            email = email,
+                            provider = "Google",
+                            initials = SavedAccountInfo.computeInitials(name),
+                            photoUri = user.photoUrl?.toString()
+                        )
                     )
                     savedAccount = newAccount
                     UserPreferencesDataStore.saveLoggedInAccount(
@@ -457,22 +461,19 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         val user = FirebaseAuthService.currentUser
                         val name = user?.displayName?.ifBlank { null }
                             ?: email.substringBefore("@").replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                        val newAccount = SavedAccountInfo(
-                            fullName = name,
-                            email = email,
-                            provider = "Email",
-                            initials = SavedAccountInfo.computeInitials(name),
-                            photoUri = savedAccount?.takeIf { it.email.equals(email, ignoreCase = true) }?.photoUri
-                        )
-                        savedAccount = newAccount
                         coroutineScope.launch {
+                            val newAccount = UserPreferencesDataStore.withOwnProfile(
+                                context,
+                                SavedAccountInfo(fullName = name, email = email, provider = "Email")
+                            )
+                            savedAccount = newAccount
+                            currentDestination = AppDestination.HOME
                             UserPreferencesDataStore.saveLoggedInAccount(
                                 context = context,
                                 account = newAccount,
                                 idToken = FirebaseAuthService.lastKnownIdToken
                             )
                         }
-                        currentDestination = AppDestination.HOME
                     },
                     onForgotPasswordClick = { typedEmail ->
                         if (typedEmail.isNotBlank()) {
@@ -572,19 +573,20 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     onGoogleSignInClick = {
                         launchGoogleSignIn()
                     },
-                    onDeleteAccountClick = {
-                        val ownerKeyToClear = com.samedtevin.ifx.ai.SparkAssistantStore.resolveOwnerKey(
-                            isGuest = savedAccount == null || savedAccount?.provider.equals("Guest", ignoreCase = true),
-                            accountEmail = savedAccount?.email
-                        )
+                    onDeleteAccount = {
+                        val isGuest = savedAccount == null || savedAccount?.provider.equals("Guest", ignoreCase = true)
+                        val ownerKeyToClear = com.samedtevin.ifx.ai.SparkAssistantStore.resolveOwnerKey(isGuest, savedAccount?.email)
+                        FirebaseAuthService.deleteCurrentAccount(context, isGuest).also {
+                            if (it == AccountDeletion.DELETED) com.samedtevin.ifx.ai.SparkAssistantStore.clearForOwner(context, ownerKeyToClear)
+                        }
+                    },
+                    onAccountDeleted = {
                         savedAccount = null
                         // Deleting account resets language back to English & theme back to Light Mode
                         appLanguage = AppLanguage.ENGLISH
                         themeMode = AppThemeMode.LIGHT
                         com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
                         coroutineScope.launch {
-                            com.samedtevin.ifx.ai.SparkAssistantStore.clearForOwner(context, ownerKeyToClear)
-                            FirebaseAuthService.deleteCurrentAccount()
                             UserPreferencesDataStore.clearAccountCompletely(context)
                         }
                         currentDestination = AppDestination.WELCOME

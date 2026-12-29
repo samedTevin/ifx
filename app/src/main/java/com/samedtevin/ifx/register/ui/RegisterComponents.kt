@@ -20,22 +20,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,21 +49,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.home.ui.IfxCompactHeaderControls
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
-import com.samedtevin.ifx.ui.components.IfxSignalBar
 import com.samedtevin.ifx.ui.components.IfxStepRail
 import com.samedtevin.ifx.ui.theme.IfxBlack
 import com.samedtevin.ifx.ui.theme.IfxLime
@@ -1007,379 +1006,106 @@ fun PhoneCodePickerDialog(
     }
 }
 
-/**
- * Structured, human-centered editorial sections for IFX Privacy Policy & Trust.
- * Designed in a clean editorial reader style (inspired by modern Trust & Privacy portals)
- * with original IFX copy, an executive Trust quote card, and crisp readability.
- */
-data class LegalClauseSection(
-    val title: String,
-    val paragraphs: List<String>
+/** What ifx does with the user's data, as a word to look for and one plain sentence. Keep it in step with what the app really does. */
+private val privacyFacts = listOf(
+    "Account" to "Your name and email are kept by Firebase, Google's sign-in service. Anything else you enter stays on this phone.",
+    "Sparks" to "Your Sparks, notes and run history are saved on this phone.",
+    "Gmail" to "Read-only, and only if you turn on an email Spark. An email that matches it goes to Google's Gemini AI, which finds the date.",
+    "Calendar" to "ifx reads your events and adds new ones when one of your Sparks needs it.",
+    "ifx AI" to "What you type or say goes to Gemini to get an answer, along with the names of your Sparks and your last run. The microphone is on only while you use voice.",
+    "Ads" to "None. ifx has no ads and no tracking, and your data is not sold.",
+    "Deleting" to "Profile \u2192 Delete account removes your account and everything ifx saved on this phone.",
+    "Age" to "You are 16 or older, or a parent or guardian allows you to use ifx."
 )
 
-object LegalTermsContent {
-    const val EFFECTIVE_DATE = "As of November 2026"
-    const val LEAD_HEADLINE = "Building trust takes more than legal checkboxes."
-    const val QUOTE_TEXT =
-        "Our goal is to help everyone automate their day while keeping full control over their personal information."
-    const val QUOTE_AUTHOR = "ifx Trust & Privacy Team"
-
-    val introParagraphs = listOf(
-        "ifx takes the privacy of your personal information seriously. This Privacy Policy & Terms explains how we handle the data you share when creating an account, connecting services, and running Sparks on the ifx mobile app and cloud services.",
-        "By creating an account or using ifx, you confirm that you are at least 16 years old (or have permission from a parent or guardian if required in your region) and agree to these terms. If you do not agree, please do not use the service."
-    )
-
-    val sections = listOf(
-        LegalClauseSection(
-            title = "Information you choose to share",
-            paragraphs = listOf(
-                "To personalize your workspace and sync your Sparks across devices, we store the profile details you provide during registration—such as your name, email address, country, optional phone number, and profile photo—along with your Sparks, projects, and notes.",
-                "We also record lightweight execution logs (whether a Spark ran, succeeded, or failed) so you can inspect your History tab and troubleshoot routines reliably."
-            )
-        ),
-        LegalClauseSection(
-            title = "Permissions & connected services",
-            paragraphs = listOf(
-                "Sparks only run the triggers and actions you explicitly enable. Notifications allow ifx to check with you before sensitive steps, and Exact Alarms let scheduled routines run right on time. You can turn off any permission in Android Settings whenever you like.",
-                "When you connect an external service such as Google or Microsoft, ifx requests only the minimum access needed to perform your active Sparks—for example, reading calendar deadlines or creating notes. We never sell your personal information or share your emails, notes, or schedules with advertisers."
-            )
-        ),
-        LegalClauseSection(
-            title = "Security, control & deleting your data",
-            paragraphs = listOf(
-                "All data transmitted between your phone and ifx servers is encrypted using TLS. You stay in complete control of your information and can permanently remove your account and synced data at any time from Profile -> Account & data -> Remove account.",
-                "We may update these terms as new capabilities launch, and we will always display the latest effective date here. If you have questions about how your data is protected, contact us anytime at privacy@ifx.app."
-            )
-        )
-    )
-}
-
-/**
- * Editorial Privacy Policy & Terms Reader Dialog:
- * Clean top breadcrumb bar, bold editorial headline, IFX Trust commitment quote card,
- * airy human-readable paragraphs, live IFX Signal Bar scroll progress, and crisp black frame.
- */
+/** The privacy policy on a page of its own. Nothing on it changes while it scrolls, and the answer waits at its end. */
 @Composable
 fun TermsAndPrivacyDialog(
     onDismissRequest: () -> Unit,
     onAccept: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
-    val canAccept by remember {
-        derivedStateOf {
-            scrollState.maxValue == 0 || scrollState.value >= (scrollState.maxValue - 40)
-        }
-    }
-    val scrollProgress by remember {
-        derivedStateOf {
-            if (scrollState.maxValue > 0) {
-                (scrollState.value.toFloat() / scrollState.maxValue).coerceIn(0f, 1f)
-            } else 1f
-        }
-    }
-
     val isDark = LocalIfxIsDark.current
+    val page = if (isDark) Color(0xFF0C0E0D) else Color.White
     val fg = if (isDark) Color.White else IfxBlack
-    val bodyCol = if (isDark) Color(0xFFD1D5DB) else Color(0xFF2D333D)
-    val subCol = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
-    val surfBg = if (isDark) Color(0xFF141816) else Color.White
-    val divCol = if (isDark) Color(0xFF252B27) else Color(0xFFE5E7EB)
+    val body = if (isDark) Color(0xFFD1D5DB) else Color(0xFF2D333D)
+    val quiet = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val line = if (isDark) Color(0xFF252B27) else Color(0xFFE5E7EB)
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true
-        )
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = surfBg,
-            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF2D3430) else IfxBlack),
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            window.setDimAmount(0f)
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightNavigationBars = !isDark
+            }
+        }
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .fillMaxHeight(0.90f)
+                .fillMaxSize()
+                .background(page)
+                .systemBarsPadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Clean Top Breadcrumb Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Canvas(modifier = Modifier.size(20.dp)) {
-                            val stroke = 1.8.dp.toPx()
-                            drawRoundRect(
-                                color = fg,
-                                topLeft = Offset(1.dp.toPx(), 2.dp.toPx()),
-                                size = androidx.compose.ui.geometry.Size(
-                                    size.width - 2.dp.toPx(),
-                                    size.height - 4.dp.toPx()
-                                ),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.5.dp.toPx()),
-                                style = Stroke(width = stroke)
-                            )
-                            drawLine(
-                                color = fg,
-                                start = Offset(size.width * 0.42f, 2.dp.toPx()),
-                                end = Offset(size.width * 0.42f, size.height - 2.dp.toPx()),
-                                strokeWidth = stroke
-                            )
-                        }
-                        Text(
-                            text = "Privacy & Trust",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.5.sp,
-                            color = subCol
-                        )
-                    }
+            IconButton(onClick = onDismissRequest, modifier = Modifier.padding(start = 10.dp, top = 6.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Close",
+                    tint = fg,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 24.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrivacyText("Privacy & ", fg, 34.sp, FontWeight.ExtraBold)
+                    PrivacyText(
+                        "Trust", IfxBlack, 34.sp, FontWeight.ExtraBold,
+                        Modifier.background(IfxLime, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                PrivacyText("Last updated December 2026", quiet, 14.sp, FontWeight.Medium)
+                Spacer(modifier = Modifier.height(22.dp))
 
-                    IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(if (isDark) Color(0xFF202622) else Color(0xFFF3F4F6))
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Close",
-                            tint = fg,
-                            modifier = Modifier.size(15.dp)
-                        )
+                privacyFacts.forEach { (word, sentence) ->
+                    HorizontalDivider(color = line)
+                    Row(modifier = Modifier.padding(vertical = 16.dp)) {
+                        PrivacyText(word, fg, 15.sp, FontWeight.Bold, Modifier.width(92.dp))
+                        PrivacyText(sentence, body, 15.sp, FontWeight.Normal, Modifier.weight(1f))
                     }
                 }
+                HorizontalDivider(color = line)
 
-                HorizontalDivider(color = divCol, thickness = 1.dp)
-
-                // 2. Scrollable Editorial Article Body
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 22.dp, vertical = 22.dp)
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = {
+                        onAccept()
+                        onDismissRequest()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = IfxLime, contentColor = IfxBlack),
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
                 ) {
-                    Text(
-                        text = "Privacy Policy",
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 30.sp,
-                        lineHeight = 35.sp,
-                        letterSpacing = (-0.8).sp,
-                        color = fg
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = LegalTermsContent.EFFECTIVE_DATE,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.5.sp,
-                        color = subCol
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Text(
-                        text = LegalTermsContent.LEAD_HEADLINE,
-                        fontFamily = Inter,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.5.sp,
-                        lineHeight = 23.sp,
-                        color = fg
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // Signature Editorial Trust Quote Card
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (isDark) Color(0xFF1A201D) else Color.White)
-                            .border(1.2.dp, if (isDark) Color(0xFF2D3430) else Color(0xFFE2E6EC), RoundedCornerShape(18.dp))
-                            .padding(20.dp)
-                    ) {
-                        Text(
-                            text = "\u201C",
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 40.sp,
-                            lineHeight = 36.sp,
-                            color = if (isDark) IfxLime else IfxBlack
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = LegalTermsContent.QUOTE_TEXT,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            lineHeight = 25.sp,
-                            letterSpacing = (-0.3).sp,
-                            color = fg
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(IfxLime)
-                                    .border(1.dp, IfxBlack, CircleShape)
-                            )
-                            Text(
-                                text = LegalTermsContent.QUOTE_AUTHOR,
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = subCol
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    // Editorial Intro Paragraphs
-                    LegalTermsContent.introParagraphs.forEachIndexed { idx, para ->
-                        Text(
-                            text = para,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.5.sp,
-                            lineHeight = 22.sp,
-                            color = bodyCol
-                        )
-                        if (idx < LegalTermsContent.introParagraphs.lastIndex) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    // Editorial Policy Sections
-                    LegalTermsContent.sections.forEachIndexed { idx, section ->
-                        Text(
-                            text = section.title,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.5.sp,
-                            letterSpacing = (-0.2).sp,
-                            color = fg
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        section.paragraphs.forEachIndexed { pIdx, para ->
-                            Text(
-                                text = para,
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 14.5.sp,
-                                lineHeight = 22.sp,
-                                color = bodyCol
-                            )
-                            if (pIdx < section.paragraphs.lastIndex) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-                        }
-                        if (idx < LegalTermsContent.sections.lastIndex) {
-                            Spacer(modifier = Modifier.height(22.dp))
-                            HorizontalDivider(color = divCol, thickness = 1.dp)
-                            Spacer(modifier = Modifier.height(20.dp))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
+                    PrivacyText("I agree", IfxBlack, 16.sp, FontWeight.Bold)
                 }
-
-                HorizontalDivider(color = divCol, thickness = 1.dp)
-
-                // 3. Docked Bottom Reading Progress + Accept Controls
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(surfBg)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    IfxSignalBar(
-                        progress = scrollProgress,
-                        showPercentagePill = true
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onDismissRequest,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isDark) Color(0xFF1C221F) else Color.White,
-                                contentColor = fg
-                            ),
-                            border = BorderStroke(1.5.dp, if (isDark) Color(0xFF343B36) else IfxBlack),
-                            shape = RoundedCornerShape(22.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text(
-                                text = "Cancel",
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = fg,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                onAccept()
-                                onDismissRequest()
-                            },
-                            enabled = canAccept,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = IfxLime,
-                                contentColor = IfxBlack,
-                                disabledContainerColor = Color(0xFFE5E7EB),
-                                disabledContentColor = Color(0xFF6B7280)
-                            ),
-                            border = if (canAccept) BorderStroke(1.5.dp, IfxBlack) else null,
-                            shape = RoundedCornerShape(22.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1.15f)
-                                .height(48.dp)
-                        ) {
-                            Text(
-                                text = if (canAccept) "I Agree" else "Scroll to bottom",
-                                fontFamily = Inter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                TextButton(onClick = onDismissRequest, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    PrivacyText("Not now", quiet, 15.sp, FontWeight.SemiBold)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PrivacyText(text: String, color: Color, size: TextUnit, weight: FontWeight, modifier: Modifier = Modifier) {
+    Text(text = text, color = color, fontFamily = Inter, fontWeight = weight, fontSize = size, lineHeight = size * 1.45f, modifier = modifier)
 }

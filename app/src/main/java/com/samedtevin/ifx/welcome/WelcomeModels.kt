@@ -27,10 +27,24 @@ data class SavedAccountInfo(
     /** The same person signing in another way keeps the name and photo they chose in ifx. */
     fun withProfileOf(known: SavedAccountInfo?): SavedAccountInfo =
         if (known == null || known.fullName.isBlank() || email.isBlank() || !known.email.trim().equals(email.trim(), ignoreCase = true)) this
-        else copy(fullName = known.fullName, initials = known.initials, photoUri = known.photoUri?.ifBlank { null } ?: photoUri)
+        else withName(realName(known.fullName, email)).copy(photoUri = known.photoUri?.ifBlank { null } ?: photoUri)
+
+    fun withName(name: String?): SavedAccountInfo =
+        if (name == null) this else copy(fullName = name, initials = computeInitials(name))
 
     companion object {
         private const val serialVersionUID: Long = 1L
+
+        /** A name for an account that has none: "samed.tevin57@..." is "Samed Tevin". */
+        fun nameFromEmail(email: String): String =
+            email.substringBefore("@").split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+                .joinToString(" ") { part -> part.replaceFirstChar { it.titlecase() } }
+                .ifEmpty { "User" }
+
+        /** [name], unless it is empty or was only made from the email. */
+        fun realName(name: String?, email: String): String? = name?.trim()?.takeUnless {
+            it.isEmpty() || it.equals(email.substringBefore("@"), ignoreCase = true) || it.equals(nameFromEmail(email), ignoreCase = true)
+        }
 
         /**
          * Safely computes a 1- or 2-letter uppercase monogram/initials string

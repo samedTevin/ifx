@@ -314,6 +314,28 @@ fun SparkBuilderEditor(
     var showValidationDialog by remember(spark.id) { mutableStateOf(false) }
     var showDryRunSuccessDialog by remember(spark.id) { mutableStateOf(false) }
 
+    // ifx AI can change the Spark while it is open here. What the user has added and not saved yet stays.
+    var knownSpark by remember(spark.id) { mutableStateOf(spark) }
+    LaunchedEffect(spark) {
+        val before = knownSpark
+        knownSpark = spark
+        val isChanged = spark.actions != before.actions || spark.actionTemplates != before.actionTemplates || spark.params != before.params ||
+            spark.triggerTitle != before.triggerTitle || spark.primaryIcon != before.primaryIcon || spark.actionIcon != before.actionIcon
+        if (isChanged) {
+            val unsaved = nodes.filterNot { it.isOriginalNode }
+            val rebuilt = buildOriginalNodes(spark, spark.params)
+            // They move down for the new ones
+            if (rebuilt.any { it.id !in nodeOffsets }) unsaved.forEach { nodeOffsets.remove(it.id) }
+            draftParams = spark.params
+            nodes = rebuilt + unsaved
+            edges = buildSequentialEdges(nodes)
+            validationIssues = emptyList()
+            focusedNodeId = null
+            focusedEdgeId = null
+            hasUnsavedChanges = unsaved.isNotEmpty()
+        }
+    }
+
     val errorNodeIds = remember(validationIssues) { validationIssues.map { it.nodeId }.toSet() }
 
     fun deleteFocusedSelection() {
@@ -409,6 +431,8 @@ fun SparkBuilderEditor(
     val nodeWidthPx = with(density) { nodeWidthDp.toPx() }
     val fallbackHeightPx = with(density) { 120.dp.toPx() }
     val gapYPx = with(density) { 174.dp.toPx() }
+    // The first card carries the "Start" label on top and so is that much taller
+    val startBadgePx = with(density) { 34.dp.toPx() }
     val maxEdgeDistPx = with(density) { 236.dp.toPx() }
 
     fun triggerDryRun() {
@@ -456,8 +480,8 @@ fun SparkBuilderEditor(
                     node.serviceName.equals("Calendar", ignoreCase = true) &&
                         !clean.contains("calendar", ignoreCase = true) -> "[Calendar] $clean"
                     node.serviceName.equals("Notebook", ignoreCase = true) &&
-                        !clean.contains("notebook", ignoreCase = true) &&
-                        !clean.contains("note", ignoreCase = true) -> "[Notebook] $clean"
+                        !clean.contains("notebook", ignoreCase = true) -> "[Notebook] $clean"
+                    node.serviceName.equals("Notification", ignoreCase = true) -> "[Notification] $clean"
                     else -> clean
                 }
             }.ifEmpty { spark.actions }
@@ -478,6 +502,8 @@ fun SparkBuilderEditor(
             params = draftParams
         ).withSyncedSubtitle()
         hasUnsavedChanges = false
+        nodes = nodes.map { it.copy(isOriginalNode = true) }
+        knownSpark = updated
         onSaveSpark(updated)
     }
 
@@ -723,7 +749,8 @@ fun SparkBuilderEditor(
                                 change.consume()
                                 canvasPan = Offset(
                                     x = (canvasPan.x + delta.x).coerceIn(-480f, 480f),
-                                    y = (canvasPan.y + delta.y).coerceIn(-680f, 480f)
+                                    // Far enough to see the last step
+                                    y = (canvasPan.y + delta.y).coerceIn(-maxOf(680f, (nodeOffsets.values.maxOfOrNull { it.y } ?: 0f) * canvasZoom), 480f)
                                 )
                             }
                         }
@@ -737,6 +764,7 @@ fun SparkBuilderEditor(
             val canvasWidthPx = constraints.maxWidth.toFloat()
             val canvasHeightPx = constraints.maxHeight.toFloat()
             val topStartYPx = with(density) { 64.dp.toPx() }
+            fun startYPx(idx: Int): Float = topStartYPx + idx * gapYPx + if (idx > 0) startBadgePx else 0f
 
             fun resetToBeginning() {
                 val hadAddedNodes = nodes.any { !it.isOriginalNode }
@@ -753,17 +781,27 @@ fun SparkBuilderEditor(
                 val centerX = ((canvasWidthPx - nodeWidthPx) / 2f).coerceAtLeast(16f)
                 nodeOffsets.clear()
                 restored.forEachIndexed { idx, node ->
-                    nodeOffsets[node.id] = Offset(centerX, topStartYPx + idx * gapYPx)
+                    nodeOffsets[node.id] = Offset(centerX, startYPx(idx))
                 }
                 Toast.makeText(context, IfxText.FLOW_RESET.of(appLanguage), Toast.LENGTH_SHORT).show()
             }
 
-            LaunchedEffect(spark.id, nodes.size, canvasWidthPx, canvasHeightPx) {
+            val nodeIds = nodes.map { it.id }
+            var shownNodeIds by remember(spark.id) { mutableStateOf(nodeIds) }
+            LaunchedEffect(spark.id, nodeIds, canvasWidthPx, canvasHeightPx) {
                 val centerX = ((canvasWidthPx - nodeWidthPx) / 2f).coerceAtLeast(16f)
                 nodes.forEachIndexed { idx, node ->
                     if (!nodeOffsets.containsKey(node.id)) {
-                        nodeOffsets[node.id] = Offset(centerX, topStartYPx + idx * gapYPx)
+                        nodeOffsets[node.id] = Offset(centerX, startYPx(idx))
                     }
+                }
+                // A new step may be below what is visible: move there, so that it is seen at once
+                val added = (nodeIds - shownNodeIds.toSet()).lastOrNull()
+                shownNodeIds = nodeIds
+                nodeOffsets[added]?.let { place ->
+                    val room = canvasHeightPx - with(density) { 84.dp.toPx() }
+                    val bottom = (place.y + fallbackHeightPx) * canvasZoom + canvasPan.y
+                    if (bottom > room) canvasPan = canvasPan.copy(y = canvasPan.y - (bottom - room))
                 }
             }
 
@@ -964,7 +1002,7 @@ fun SparkBuilderEditor(
                             modifier = Modifier
                                 .width(nodeWidthDp)
                                 .offset {
-                                    val p = nodeOffsets[node.id] ?: Offset(24f, topStartYPx + idx * gapYPx)
+                                    val p = nodeOffsets[node.id] ?: Offset(24f, startYPx(idx))
                                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                                 }
                                 .onSizeChanged { size ->
@@ -988,7 +1026,7 @@ fun SparkBuilderEditor(
                                             }
                                             if (isDragging) {
                                                 change.consume()
-                                                val cur = nodeOffsets[node.id] ?: Offset(24f, topStartYPx + idx * gapYPx)
+                                                val cur = nodeOffsets[node.id] ?: Offset(24f, startYPx(idx))
                                                 var nextX = cur.x + delta.x / canvasZoom
                                                 var nextY = cur.y + delta.y / canvasZoom
 
@@ -1349,7 +1387,10 @@ fun SparkBuilderEditor(
                 )
                 val anchorNode = nodes.firstOrNull { it.id == connectFromId } ?: nodes.lastOrNull()
                 val anchorPos = anchorNode?.let { nodeOffsets[it.id] } ?: Offset(48f, 220f)
-                nodeOffsets[newId] = Offset(anchorPos.x, anchorPos.y + gapYPx)
+                // Below its step, or below all others if there is one already
+                val below = anchorPos.y + gapYPx + if (anchorNode?.isTrigger == true) startBadgePx else 0f
+                val isTaken = nodeOffsets.values.any { abs(it.x - anchorPos.x) < nodeWidthPx && abs(it.y - below) < gapYPx * 0.7f }
+                nodeOffsets[newId] = Offset(anchorPos.x, if (isTaken) nodeOffsets.values.maxOf { it.y } + gapYPx else below)
                 if (anchorNode != null) {
                     edges = edges + IfxFlowEdge(
                         id = "edge_${anchorNode.id}_$newId",

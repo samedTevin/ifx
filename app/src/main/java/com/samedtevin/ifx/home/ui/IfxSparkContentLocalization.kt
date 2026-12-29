@@ -1,5 +1,6 @@
 package com.samedtevin.ifx.home.ui
 
+import com.samedtevin.ifx.engine.SparkStepTag
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.engine.parseRuleDate
 import java.text.SimpleDateFormat
@@ -1481,7 +1482,7 @@ fun SparkRoutineItem.localizedTriggerText(language: AppLanguage): String {
 }
 
 fun SparkRoutineItem.localizedActions(language: AppLanguage): List<String> {
-    if (!isOfficial) return resolvedActions()
+    if (!isOfficial) return resolvedActions().map { SparkStepTag.strip(it) }
     val tr = officialSparkTranslation(id, language) ?: return resolvedActions()
     return tr.actionTemplates.map { interpolateLocalized(it, params, language) }
 }

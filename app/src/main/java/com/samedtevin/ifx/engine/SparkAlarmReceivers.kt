@@ -49,6 +49,7 @@ class SparkAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val repo = IfxLocalRepository.getInstance(appContext)
+                if (repo.isSignedOut) return@launch
                 repo.ensureInitialized { emptyList() }
 
                 val sparkBeforeRun = repo.sparks.value.firstOrNull { it.id == sparkId } ?: return@launch
@@ -79,11 +80,12 @@ class SparkAlarmReceiver : BroadcastReceiver() {
                         !alreadyHasNotifAction &&
                         IfxPlatformActionDispatcher.hasNotificationPermission(appContext)
                     ) {
+                        val (title, message) = IfxWorkflowEngine.doneNotification(sparkBeforeRun, runContext, outcome.summary)
                         dispatcher.sendNotification(
                             sparkId = "${sparkId}_done",
                             sparkTitle = sparkBeforeRun.title,
-                            title = IfxText.SPARK_EXECUTED.of(language, sparkBeforeRun.localizedTitle(language)),
-                            message = localizeRunText(outcome.summary, language)
+                            title = title,
+                            message = message
                         )
                     }
                     return outcome
@@ -192,6 +194,7 @@ class SparkBootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val repo = IfxLocalRepository.getInstance(appContext)
+                if (repo.isSignedOut) return@launch
                 repo.ensureInitialized { emptyList() }
                 IfxSparkScheduler.rescheduleAllEnabled(appContext, repo.sparks.value)
             } finally {

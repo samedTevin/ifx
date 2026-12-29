@@ -232,7 +232,7 @@ class EmailSparkTest {
         // It needs no date, and so it does not need AI either.
         val outcome = run(email.runContext(null, AppLanguage.TURKISH), recorder, made("MAIL_DEADLINE", "\"hi\""))
         assertEquals(RunExecutionStatus.PASSED, outcome.status)
-        assertEquals(listOf("Bildirim gönder\nAli: Selam"), recorder.notifications)
+        assertEquals(listOf("Ali mail gönderdi: Selam"), recorder.notifications)
         assertTrue(IfxWorkflowEngine.usesCalendar(this.spark))
         val offline = draftSparkFromPrompt("Send me a notification when an email says \"hi\"")
         assertEquals("hi", offline.params.single { it.type == SparkParamType.KEYWORD }.value)

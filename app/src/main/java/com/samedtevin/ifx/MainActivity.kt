@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,6 +36,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +49,10 @@ import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
+import com.samedtevin.ifx.data.isOnline
 import com.samedtevin.ifx.data.local.IfxLocalRepository
 import com.samedtevin.ifx.home.ui.HomeScreen
+import com.samedtevin.ifx.home.ui.IfxText
 import com.samedtevin.ifx.home.ui.LocalIfxIsDark
 import com.samedtevin.ifx.home.ui.LocalIfxLanguage
 import com.samedtevin.ifx.home.ui.LocalIfxSetLanguage
@@ -197,9 +203,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             !user.isAnonymous && hasCompletedProfile && (user.isEmailVerified || isGoogle)
         }?.let { user ->
             val isGoogle = user.providerData.any { it.providerId == "google.com" }
-            val name = user.displayName?.ifBlank { null }
-                ?: user.email?.substringBefore("@")?.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                ?: "User"
+            val name = FirebaseAuthService.nameOf(user) ?: SavedAccountInfo.nameFromEmail(user.email.orEmpty())
             SavedAccountInfo(
                 fullName = name,
                 email = user.email ?: "",
@@ -243,7 +247,12 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             }
 
             val safeFallbackAccount = if (hadAbandonedRegistration) null else fallbackFirebaseAccount
-            val resolvedAccount = prefs.savedAccount ?: safeFallbackAccount
+            val resolvedAccount = prefs.savedAccount?.let { saved ->
+                // An earlier version may have saved the start of the email as the name
+                val known = FirebaseAuthService.currentUser?.takeIf { FirebaseAuthService.isSignedInAs(saved.email) }?.let { FirebaseAuthService.nameOf(it) }
+                if (known == null || SavedAccountInfo.realName(saved.fullName, saved.email) != null) saved
+                else saved.withName(known).also { UserPreferencesDataStore.updateDisplayName(context, known) }
+            } ?: safeFallbackAccount
             // Load the photo while the splash is shown, so it is there on the first screen
             launch { ProfilePhotos.load(context, resolvedAccount?.photoUri) }
 
@@ -262,11 +271,12 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         currentDestination = AppDestination.HOME
                     } else if (resolvedAccount != null) {
                         val isEmailProvider = resolvedAccount.provider.equals("Email", ignoreCase = true)
-                        if (isEmailProvider && (FirebaseAuthService.currentUser == null || FirebaseAuthService.isIncompleteEmailRegistration())) {
+                        if (!FirebaseAuthService.isSignedInAs(resolvedAccount.email) || (isEmailProvider && FirebaseAuthService.isIncompleteEmailRegistration())) {
                             savedAccount = resolvedAccount
                             lastResetEmail = resolvedAccount.email
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = false)
-                            currentDestination = AppDestination.LOGIN
+                            launch { IfxLocalRepository.getInstance(context).signOut() }
+                            currentDestination = if (isEmailProvider) AppDestination.LOGIN else AppDestination.WELCOME
                         } else {
                             savedAccount = resolvedAccount
                             currentDestination = AppDestination.HOME
@@ -304,6 +314,29 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
     var isGoogleLoading by rememberSaveable { mutableStateOf(false) }
     var isGuestLoading by rememberSaveable { mutableStateOf(false) }
     var isVerifyingSavedAccount by rememberSaveable { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+
+    suspend fun leaveGoneAccount() {
+        savedAccount = null
+        lastResetEmail = ""
+        currentDestination = AppDestination.WELCOME
+        Toast.makeText(context, IfxText.ACCOUNT_GONE.of(appLanguage), Toast.LENGTH_LONG).show()
+        com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
+        IfxLocalRepository.getInstance(context).signOut()
+        UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = true)
+    }
+
+    // An account that was deleted or closed on the server must not stay open here
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val checkedEmail = savedAccount?.takeIf { !it.provider.equals("Guest", ignoreCase = true) }?.email
+    LaunchedEffect(checkedEmail, isSessionInitialized, currentDestination == AppDestination.HOME) {
+        if (checkedEmail == null || !isSessionInitialized || currentDestination != AppDestination.HOME) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!isDeletingAccount && isOnline(context) && FirebaseAuthService.isAccountGone() && !isDeletingAccount) {
+                coroutineScope.launch { leaveGoneAccount() }
+            }
+        }
+    }
 
     fun launchGoogleSignIn() {
         if (isGoogleLoading) return
@@ -314,9 +347,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
             when (result) {
                 is AuthResult.Success -> {
                     val user = result.data
-                    val name = user.displayName?.ifBlank { null }
-                        ?: user.email?.substringBefore("@")?.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                        ?: "Google User"
+                    val name = FirebaseAuthService.nameOf(user) ?: SavedAccountInfo.nameFromEmail(user.email.orEmpty())
                     val email = user.email ?: ""
                     val newAccount = UserPreferencesDataStore.withOwnProfile(
                         context,
@@ -425,6 +456,17 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                             coroutineScope.launch {
                                 isVerifyingSavedAccount = true
                                 val isGoogle = account.provider.equals("Google", ignoreCase = true)
+                                val isSignedIn = FirebaseAuthService.isSignedInAs(account.email)
+                                if (isSignedIn && isOnline(context) && FirebaseAuthService.isAccountGone()) {
+                                    isVerifyingSavedAccount = false
+                                    leaveGoneAccount()
+                                    return@launch
+                                }
+                                if (isGoogle && !isSignedIn) {
+                                    isVerifyingSavedAccount = false
+                                    launchGoogleSignIn()
+                                    return@launch
+                                }
                                 val isEmailProvider = account.provider.equals("Email", ignoreCase = true)
                                 val isVerified = isGoogle || FirebaseAuthService.checkEmailVerified()
                                 isVerifyingSavedAccount = false
@@ -433,7 +475,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                                     UserPreferencesDataStore.setPendingRegistrationEmail(context, null)
                                     Toast.makeText(context, "Registration was not completed. Please create your account again.", Toast.LENGTH_LONG).show()
                                     currentDestination = AppDestination.REGISTER
-                                } else if (isEmailProvider && FirebaseAuthService.currentUser == null) {
+                                } else if (isEmailProvider && !isSignedIn) {
                                     lastResetEmail = account.email
                                     Toast.makeText(context, "Please sign in with your password to continue.", Toast.LENGTH_SHORT).show()
                                     currentDestination = AppDestination.LOGIN
@@ -459,12 +501,11 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     onBackClick = { goBack() },
                     onSignInClick = { email, password ->
                         val user = FirebaseAuthService.currentUser
-                        val name = user?.displayName?.ifBlank { null }
-                            ?: email.substringBefore("@").replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                        val name = user?.let { FirebaseAuthService.nameOf(it) } ?: SavedAccountInfo.nameFromEmail(email)
                         coroutineScope.launch {
                             val newAccount = UserPreferencesDataStore.withOwnProfile(
                                 context,
-                                SavedAccountInfo(fullName = name, email = email, provider = "Email")
+                                SavedAccountInfo(fullName = name, email = email, provider = "Email", photoUri = user?.photoUrl?.toString())
                             )
                             savedAccount = newAccount
                             currentDestination = AppDestination.HOME
@@ -540,8 +581,17 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                 )
             }
             AppDestination.HOME -> {
+                // While this screen fades out it still belongs to the account that is leaving
+                val shown = remember { arrayOf(savedAccount) }
+                if (currentDestination == AppDestination.HOME) shown[0] = savedAccount
+                val account = shown[0]
+                val isGuest = account == null || account.provider.equals("Guest", ignoreCase = true)
+                val ownerKey = remember(isGuest, account?.email?.lowercase()) { IfxLocalRepository.ownerKey(isGuest, account?.email) }
+                // Nothing of one account stays on the screen for another
+                key(ownerKey) {
                 HomeScreen(
-                    account = savedAccount,
+                    account = account,
+                    ownerKey = ownerKey,
                     onAccountUpdated = { updatedAccount ->
                         savedAccount = updatedAccount
                     },
@@ -553,6 +603,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                         FirebaseAuthService.clearVolatilePassword()
                         com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
                         coroutineScope.launch {
+                            IfxLocalRepository.getInstance(context).signOut()
                             FirebaseAuthService.clearCredentialState(context)
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = true)
                         }
@@ -561,6 +612,7 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     onSwitchAccountClick = {
                         lastResetEmail = ""
                         coroutineScope.launch {
+                            IfxLocalRepository.getInstance(context).signOut()
                             FirebaseAuthService.clearCredentialState(context)
                             UserPreferencesDataStore.setLoggedOut(context, clearSavedAccount = false)
                         }
@@ -573,25 +625,29 @@ fun AppContent(deepLinkLoginTrigger: Int = 0) {
                     onGoogleSignInClick = {
                         launchGoogleSignIn()
                     },
-                    onDeleteAccount = {
-                        val isGuest = savedAccount == null || savedAccount?.provider.equals("Guest", ignoreCase = true)
+                    onDeleteAccount = { password ->
+                        isDeletingAccount = true
                         val ownerKeyToClear = com.samedtevin.ifx.ai.SparkAssistantStore.resolveOwnerKey(isGuest, savedAccount?.email)
-                        FirebaseAuthService.deleteCurrentAccount(context, isGuest).also {
+                        FirebaseAuthService.deleteAccount(context, savedAccount, password).also {
                             if (it == AccountDeletion.DELETED) com.samedtevin.ifx.ai.SparkAssistantStore.clearForOwner(context, ownerKeyToClear)
+                            else isDeletingAccount = false
                         }
                     },
                     onAccountDeleted = {
+                        isDeletingAccount = false
                         savedAccount = null
                         // Deleting account resets language back to English & theme back to Light Mode
                         appLanguage = AppLanguage.ENGLISH
                         themeMode = AppThemeMode.LIGHT
                         com.samedtevin.ifx.gmail.GmailAuthManager.setConnected(context, false)
                         coroutineScope.launch {
+                            IfxLocalRepository.getInstance(context).signOut()
                             UserPreferencesDataStore.clearAccountCompletely(context)
                         }
                         currentDestination = AppDestination.WELCOME
                     }
                 )
+                }
             }
         }
     }

@@ -9,10 +9,13 @@ import com.samedtevin.ifx.home.ui.SparkEditableParam
 import com.samedtevin.ifx.home.ui.SparkIconKind
 import com.samedtevin.ifx.home.ui.SparkParamType
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import com.samedtevin.ifx.home.ui.localizePresetParamValue
+import com.samedtevin.ifx.home.ui.localizeRunText
 import com.samedtevin.ifx.home.ui.localizedAbout
 import com.samedtevin.ifx.home.ui.localizedActions
 import com.samedtevin.ifx.home.ui.localizedTitle
 import com.samedtevin.ifx.home.ui.localizedTriggerText
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -98,6 +101,7 @@ object IfxWorkflowEngine {
         // 4. Parse & Execute (or Simulate) Actions
         val parsedActions = parseActions(spark, context)
         var executedCount = 0
+        val done = mutableSetOf<SparkActionKind>()
         var skippedReason: String? = null
 
         for (action in parsedActions) {
@@ -170,13 +174,19 @@ object IfxWorkflowEngine {
 
                 trace.add("$stepNumber. [Executed] ${dispatchResult.detail}")
                 executedCount++
+                done += action.kind
             }
         }
 
         val summary = if (mode == RunExecutionMode.DRY_RUN) {
             "Dry-run simulated $executedCount action${if (executedCount == 1) "" else "s"} cleanly with zero side effects."
         } else {
-            skippedReason ?: "Completed $executedCount action${if (executedCount == 1) "" else "s"} for \"${spark.title}\"."
+            skippedReason ?: when {
+                SparkActionKind.ADD_CALENDAR_EVENT in done && SparkActionKind.SAVE_NOTEBOOK_ENTRY in done -> IfxText.DONE_CALENDAR_AND_NOTE
+                SparkActionKind.ADD_CALENDAR_EVENT in done -> IfxText.DONE_CALENDAR
+                SparkActionKind.SAVE_NOTEBOOK_ENTRY in done -> IfxText.DONE_NOTE
+                else -> IfxText.DONE_REMINDER
+            }.en
         }
 
         return buildOutcome(
@@ -273,35 +283,37 @@ object IfxWorkflowEngine {
         // Before a calendar event, the notification is about that event.
         val eventStart = context.eventStartMillisOverride
             ?.takeIf { classifyTrigger(spark) == SparkTriggerKind.CALENDAR_UPCOMING }
-        fun notificationText(action: String): String = if (context.emailId != null) {
-            // Which email it is says more than what the Spark waits for.
-            val sender = cleanEmailSenderName(emailHeader(context, "From:"))
-            "$action\n${listOf(sender, emailHeader(context, "Subject:")).filter { it.isNotBlank() }.joinToString(": ")}"
-        } else if (eventStart == null) {
-            "$action · ${spark.localizedTriggerText(context.language)}"
-        } else {
-            val event = context.eventTitleOverride ?: shownTitle
-            val text = CalendarWatch.announcement(event, eventStart, context.referenceTimeMillis, context.language)
-            if (spark.isOfficial) text else "$text\n$action"
+        fun param(key: String): String? =
+            spark.params.firstOrNull { it.key == key }?.value?.let { localizePresetParamValue(it, context.language) }?.ifBlank { null }
+        // What the user wants to be told, not what the Spark does.
+        fun notificationText(action: String): String {
+            val own = if (spark.isOfficial) null else reminderIn(action).takeUnless { it.equals(shownTitle, ignoreCase = true) }
+            return if (context.emailId != null) {
+                listOfNotNull(own?.ifBlank { null }, emailNews(context)).joinToString("\n")
+            } else if (eventStart != null) {
+                val event = context.eventTitleOverride ?: shownTitle
+                val text = CalendarWatch.announcement(event, eventStart, context.referenceTimeMillis, context.language)
+                listOfNotNull(text, own?.ifBlank { null }).joinToString("\n")
+            } else {
+                when (spark.id) {
+                    "morning_briefing" -> IfxText.DAY_STARTS.of(context.language)
+                    "routine_reminder", "night_winddown" -> param("activity")
+                    "focus_session" -> listOfNotNull(param("label"), param("duration")).joinToString(" · ")
+                    else -> own
+                }?.ifBlank { null } ?: IfxText.IT_IS_TIME.of(context.language)
+            }
         }
 
         rawActions.forEachIndexed { idx, rawOriginal ->
-            val hasCalendarTag = rawOriginal.startsWith("[Calendar]", ignoreCase = true)
-            val hasNotebookTag = rawOriginal.startsWith("[Notebook]", ignoreCase = true)
-            val raw = rawOriginal
-                .removePrefix("[Calendar]")
-                .removePrefix("[calendar]")
-                .removePrefix("[Notebook]")
-                .removePrefix("[notebook]")
-                .removePrefix("[Notification]")
-                .trim()
+            val tag = SparkStepTag.of(rawOriginal)
+            val raw = SparkStepTag.strip(rawOriginal)
             val lower = raw.lowercase()
             val shownAction = if (spark.isOfficial) shownActions.getOrNull(idx) ?: raw else raw
 
-            val mentionsCalendar = hasCalendarTag ||
+            val mentionsCalendar = if (tag != null) tag == SparkStepTag.CALENDAR else
                 lower.contains("calendar") ||
                 (!spark.isOfficial && idx == 0 && spark.actionIcon == SparkIconKind.CALENDAR_EVENT)
-            val mentionsNotebook = hasNotebookTag ||
+            val mentionsNotebook = if (tag != null) tag == SparkStepTag.NOTEBOOK else
                 lower.contains("notebook") ||
                 lower.contains("prep note") ||
                 (lower.contains("save ") && lower.contains("note")) ||
@@ -503,6 +515,47 @@ object IfxWorkflowEngine {
                 }
             }
         }
+    }
+
+    private fun emailNews(context: SparkExecutionContext): String {
+        val sender = cleanEmailSenderName(emailHeader(context, "From:"))
+        val subject = emailHeader(context, "Subject:")
+        return if (sender.isBlank() || subject.isBlank()) {
+            IfxText.EMAIL_ARRIVED.of(context.language, subject.ifBlank { sender })
+        } else {
+            IfxText.EMAIL_ARRIVED_FROM.of(context.language, sender, subject)
+        }
+    }
+
+    private val sendWords = listOf(
+        // When it happens is not what the user wants to read
+        Regex("""^(send|show|give|notify|alert|remind)\b.*?\b(notification|reminder|alert|me)\s+(when|whenever|if|once|as soon as|every time)\b.*$""", RegexOption.IGNORE_CASE),
+        Regex("""^(please\s+)?(send|show|push|give|create)\s+(me\s+)?((an?|the)\s+)?(\w+\s+)?(notification|reminder|alert)s?\b(\s+(to me|to|that says|saying|that|about|for|with))?[\s:–-]*""", RegexOption.IGNORE_CASE),
+        Regex("""^(remind|notify|alert)(\s+me)?\b(\s+(to|that|about))?[\s:–-]*""", RegexOption.IGNORE_CASE),
+        Regex("""^(bildirim|hatırlatma|hatırlatıcı)(\s+(gönder|ver|göster))?\.?\s*(:\s*|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\s+(bildirimi|hatırlatması|hatırlatıcısı)\s+(gönder|ver|göster)\.?$""", RegexOption.IGNORE_CASE)
+    )
+
+    /** "Send a notification: Drink water" is an order to the app. The user only wants to read "Drink water". */
+    internal fun reminderIn(action: String): String =
+        sendWords.fold(action.trim()) { text, words -> words.replace(text, "") }
+            .trim().trim('"', '\'', '“', '”', ' ')
+            .takeUnless { SparkStepTag.isOnlyAnOrder(it) }.orEmpty()
+            .replaceFirstChar { it.uppercase() }
+
+    /** Title and text for a run in the background that has no notification of its own: what came, and where it is now. */
+    fun doneNotification(spark: SparkRoutineItem, context: SparkExecutionContext, summary: String): Pair<String, String> {
+        val language = context.language
+        val title = if (context.emailId != null) {
+            IfxText.EMAIL_ARRIVED.of(language, emailHeader(context, "Subject:").ifBlank { cleanEmailSenderName(emailHeader(context, "From:")) })
+        } else {
+            spark.localizedTitle(language)
+        }
+        val start = context.eventStartMillisOverride?.takeIf { summary == IfxText.DONE_CALENDAR.en || summary == IfxText.DONE_CALENDAR_AND_NOTE.en }
+        val date = start?.let {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, language.toJavaLocale()).format(Date(it))
+        }
+        return title to listOfNotNull(date, localizeRunText(summary, language)).joinToString("\n")
     }
 
     private fun emailHeader(context: SparkExecutionContext, name: String): String =

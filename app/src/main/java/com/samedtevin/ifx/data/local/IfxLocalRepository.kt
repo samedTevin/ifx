@@ -1,12 +1,15 @@
 package com.samedtevin.ifx.data.local
 
 import android.content.Context
+import com.samedtevin.ifx.ai.SparkAssistantStore
 import com.samedtevin.ifx.engine.DryRunNoOpDispatcher
 import com.samedtevin.ifx.engine.IfxActionDispatcher
+import com.samedtevin.ifx.engine.IfxSparkScheduler
 import com.samedtevin.ifx.engine.IfxWorkflowEngine
 import com.samedtevin.ifx.engine.SparkExecutionContext
 import com.samedtevin.ifx.engine.WorkflowExecutionOutcome
 import com.samedtevin.ifx.home.ui.SparkRoutineItem
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +23,14 @@ import kotlinx.coroutines.withContext
  * Optimized to update in-memory [StateFlow] snapshots directly on mutations (`O(1)` / tiny list copy,
  * zero redundant full-table SQLite scans or JSON re-decoding per click) while committing atomically to disk.
  */
-class IfxLocalRepository private constructor(context: Context) {
+class IfxLocalRepository private constructor(private val appContext: Context) {
 
-    private val dbHelper = IfxDatabaseHelper(context.applicationContext)
+    /** Which file belongs to which account, see [fileNameFor], and which one is in use, also for runs in the background. */
+    private val accountFiles = appContext.getSharedPreferences("ifx_account_files", Context.MODE_PRIVATE)
+    private var openFile = accountFiles.getString(KEY_OPEN_FILE, null) ?: IfxDatabaseHelper.DATABASE_NAME
+
+    @Volatile
+    private var dbHelper = IfxDatabaseHelper(appContext, openFile)
     private val ioMutex = Mutex()
 
     private val _sparks = MutableStateFlow<List<SparkRoutineItem>>(emptyList())
@@ -36,6 +44,61 @@ class IfxLocalRepository private constructor(context: Context) {
 
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    /** Whether nobody is signed in, so that no Spark may run. */
+    val isSignedOut: Boolean get() = accountFiles.getBoolean(KEY_SIGNED_OUT, false)
+
+    /** The account whose Sparks are in the flows. Null until [openFor]. */
+    @Volatile
+    var openOwner: String? = null
+        private set
+
+    /** Whether the account in use has the Sparks from before every account had its own. */
+    val hasFirstFile: Boolean get() = openFile == IfxDatabaseHelper.DATABASE_NAME
+
+    /**
+     * Every account has its own Sparks, notes and history on this phone. Opens those of [ownerKey].
+     * Returns true if its Sparks have no alarms yet: another account was in use, or none.
+     */
+    suspend fun openFor(ownerKey: String): Boolean = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val wasSignedOut = isSignedOut
+            val known = accountFiles.all.filterKeys { it.startsWith(KEY_OWNER) }.mapNotNull { (key, file) ->
+                (file as? String)?.let { key.removePrefix(KEY_OWNER) to it }
+            }.toMap()
+            val file = fileNameFor(ownerKey, known)
+            val isOther = file != openFile
+            if (isOther) {
+                cancelAlarmsLocked()
+                _isLoaded.value = false
+                _sparks.value = emptyList()
+                _notes.value = emptyList()
+                _runHistory.value = emptyList()
+                dbHelper.close()
+                dbHelper = IfxDatabaseHelper(appContext, file)
+                openFile = file
+            }
+            accountFiles.edit()
+                .putString(KEY_OWNER + ownerKey, file)
+                .putString(KEY_OPEN_FILE, file)
+                .putBoolean(KEY_SIGNED_OUT, false)
+                .commit()
+            openOwner = ownerKey
+            isOther || wasSignedOut
+        }
+    }
+
+    /** The Sparks of an account that is not signed in do not run. */
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            cancelAlarmsLocked()
+            accountFiles.edit().putBoolean(KEY_SIGNED_OUT, true).commit()
+        }
+    }
+
+    private fun cancelAlarmsLocked() {
+        (if (_isLoaded.value) _sparks.value else dbHelper.getAllSparks()).forEach { IfxSparkScheduler.cancelSparkAlarm(appContext, it.id) }
+    }
 
     /**
      * Loads persisted rows from SQLite once on initial startup (idempotent fast-return if already loaded).
@@ -252,6 +315,17 @@ class IfxLocalRepository private constructor(context: Context) {
 
     companion object {
         private const val MAX_HISTORY_ITEMS = 100
+        private const val KEY_OPEN_FILE = "open_file"
+        private const val KEY_SIGNED_OUT = "signed_out"
+        private const val KEY_OWNER = "owner:"
+
+        /** The first account keeps what was on the phone before every account had a file of its own. */
+        internal fun fileNameFor(ownerKey: String, known: Map<String, String>): String = known[ownerKey]
+            ?: if (known.isEmpty()) IfxDatabaseHelper.DATABASE_NAME else "ifx_local_${UUID.nameUUIDFromBytes(ownerKey.toByteArray())}.db"
+
+        /** All guests are one: what a guest makes stays on the phone. */
+        fun ownerKey(isGuest: Boolean, accountEmail: String?): String =
+            if (isGuest) "guest" else SparkAssistantStore.resolveOwnerKey(false, accountEmail)
 
         @Volatile
         private var INSTANCE: IfxLocalRepository? = null

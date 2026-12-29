@@ -239,7 +239,7 @@ class IfxLocalizationUnitTest {
             assertNotEquals("$language", run.summary, localizeRunText(run.summary, language))
             assertNotEquals("$language", dryRun.summary, localizeRunText(dryRun.summary, language))
         }
-        assertEquals("\"Sabah Özeti\" çalıştı: 1 eylem tamamlandı.", localizeRunText(run.summary, AppLanguage.TURKISH).replace("Sabah Brifingi", "Sabah Özeti"))
+        assertEquals("Hatırlatma gönderildi.", localizeRunText(run.summary, AppLanguage.TURKISH))
         assertEquals(
             "3. [Yapıldı] \"Gym\" bildirimi gönderildi",
             localizeRunText("3. [Executed] Sent Android notification \"Gym\"", AppLanguage.TURKISH)

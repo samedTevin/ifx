@@ -15,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.ActionCodeSettings
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -28,6 +29,7 @@ import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.isOnline
+import com.samedtevin.ifx.welcome.SavedAccountInfo
 import java.io.Serializable
 import java.net.HttpURLConnection
 import java.net.URL
@@ -43,7 +45,7 @@ sealed class AuthResult<out T> {
     data class Error(val message: String, val exception: Exception? = null) : AuthResult<Nothing>()
 }
 
-enum class AccountDeletion { DELETED, NO_INTERNET, SIGN_IN_AGAIN, FAILED }
+enum class AccountDeletion { DELETED, NO_INTERNET, SIGN_IN_AGAIN, NEEDS_PASSWORD, WRONG_PASSWORD, FAILED }
 
 data class PasswordResetSnapshot(
     val email: String,
@@ -126,38 +128,42 @@ object FirebaseAuthService {
         }
     }
 
+    /** Lets the user pick a Google account of the phone. Null if the answer is something else. */
+    private suspend fun askForGoogleAccount(context: Context): GoogleIdTokenCredential? {
+        val webClientId = try {
+            context.getString(R.string.default_web_client_id)
+        } catch (_: Exception) {
+            "25869147313-mf5duccjgtkhn8vs895ontj7q25ri38p.apps.googleusercontent.com"
+        }
+
+        val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
+            .build()
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInWithGoogleOption)
+            .build()
+
+        val credentialManager = CredentialManager.create(context)
+        val hostActivity = context.findActivity() ?: context
+
+        // Clear any sticky cached credential state so the full Google account picker always appears
+        try {
+            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+        } catch (_: Exception) {
+        }
+
+        val credential = credentialManager.getCredential(request = request, context = hostActivity).credential
+        return if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            GoogleIdTokenCredential.createFrom(credential.data)
+        } else {
+            null
+        }
+    }
+
     suspend fun signInWithGoogle(context: Context): AuthResult<FirebaseUser> {
         return try {
-            val webClientId = try {
-                context.getString(R.string.default_web_client_id)
-            } catch (_: Exception) {
-                "25869147313-mf5duccjgtkhn8vs895ontj7q25ri38p.apps.googleusercontent.com"
-            }
-
-            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
-                .build()
-
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(signInWithGoogleOption)
-                .build()
-
-            val credentialManager = CredentialManager.create(context)
-            val hostActivity = context.findActivity() ?: context
-
-            // Clear any sticky cached credential state so the full Google account picker always appears
-            try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (_: Exception) {
-            }
-
-            val result = credentialManager.getCredential(
-                request = request,
-                context = hostActivity
-            )
-
-            val credential = result.credential
-            if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+            val googleIdTokenCredential = askForGoogleAccount(context)
+            if (googleIdTokenCredential != null) {
                 val idToken = googleIdTokenCredential.idToken
 
                 val authCredential = GoogleAuthProvider.getCredential(idToken, null)
@@ -177,7 +183,7 @@ object FirebaseAuthService {
                 val googleDisplayName = googleIdTokenCredential.displayName
                     ?: listOfNotNull(googleIdTokenCredential.givenName, googleIdTokenCredential.familyName)
                         .joinToString(" ").ifBlank { null }
-                if (user.displayName.isNullOrBlank() && !googleDisplayName.isNullOrBlank()) {
+                if (nameOf(user) == null && !googleDisplayName.isNullOrBlank()) {
                     try {
                         val profileUpdates = UserProfileChangeRequest.Builder()
                             .setDisplayName(googleDisplayName)
@@ -545,6 +551,32 @@ object FirebaseAuthService {
         }
     }
 
+    /** The name of the user, as this account or the Google account behind it says. Null if there is only the email. */
+    fun nameOf(user: FirebaseUser): String? {
+        val email = user.email.orEmpty()
+        return SavedAccountInfo.realName(user.displayName, email)
+            ?: user.providerData.firstNotNullOfOrNull { SavedAccountInfo.realName(it.displayName, email) }
+    }
+
+    fun isSignedInAs(email: String): Boolean =
+        currentUser?.takeIf { !it.isAnonymous }?.let { it.email.orEmpty().equals(email.trim(), ignoreCase = true) } == true
+
+    /** Whether the server no longer lets the signed-in account in, for example because it was deleted there. False if it cannot be asked now. */
+    suspend fun isAccountGone(): Boolean {
+        val user = currentUser?.takeIf { !it.isAnonymous } ?: return true
+        return try {
+            user.reload().await()
+            false
+        } catch (_: FirebaseAuthInvalidUserException) {
+            signOut()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun isIncompleteEmailRegistration(user: FirebaseUser? = currentUser): Boolean {
         if (user == null || user.isAnonymous) return false
         val isGoogle = user.providerData.any { it.providerId == "google.com" }
@@ -631,6 +663,61 @@ object FirebaseAuthService {
             lastKnownPassword = null
         }
         return result
+    }
+
+    /**
+     * Deletes the account on the server. If Firebase wants to know first that it is really the user, asks right here:
+     * for the Google account, or for the password by answering [AccountDeletion.NEEDS_PASSWORD]. Then call it again with [password].
+     */
+    suspend fun deleteAccount(context: Context, account: SavedAccountInfo?, password: String? = null): AccountDeletion {
+        val isGuest = account == null || account.provider.equals("Guest", ignoreCase = true)
+        if (password != null) confirmWithPassword(password)?.let { return it }
+        val result = deleteCurrentAccount(context, isGuest)
+        val ways = currentUser?.providerData.orEmpty().map { it.providerId }
+        return when {
+            result != AccountDeletion.SIGN_IN_AGAIN || password != null || ways.isEmpty() -> result
+            asksForPassword(ways, isGoogle = account?.provider.equals("Google", ignoreCase = true)) -> AccountDeletion.NEEDS_PASSWORD
+            else -> confirmWithGoogle(context) ?: deleteCurrentAccount(context, isGuest)
+        }
+    }
+
+    /** An account can have both ways to sign in. The one that the user has just used is the one they know. */
+    internal fun asksForPassword(ways: List<String>, isGoogle: Boolean): Boolean =
+        EmailAuthProvider.PROVIDER_ID in ways && !(isGoogle && GoogleAuthProvider.PROVIDER_ID in ways)
+
+    /** Firebase deletes an account only shortly after its user has signed in. This counts as that. Null if it worked. */
+    private suspend fun confirmWithPassword(password: String): AccountDeletion? {
+        val email = currentUser?.email ?: return AccountDeletion.SIGN_IN_AGAIN
+        return confirm(EmailAuthProvider.getCredential(email, password))
+    }
+
+    /** The same with the Google account that the user picks. */
+    private suspend fun confirmWithGoogle(context: Context): AccountDeletion? {
+        val google = try {
+            askForGoogleAccount(context)
+        } catch (_: GetCredentialException) {
+            null
+        } ?: return AccountDeletion.SIGN_IN_AGAIN
+        val problem = confirm(GoogleAuthProvider.getCredential(google.idToken, null))
+        return if (problem == AccountDeletion.WRONG_PASSWORD) AccountDeletion.SIGN_IN_AGAIN else problem
+    }
+
+    private suspend fun confirm(credential: AuthCredential): AccountDeletion? {
+        val user = currentUser ?: return AccountDeletion.SIGN_IN_AGAIN
+        return try {
+            user.reauthenticate(credential).await()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseNetworkException) {
+            AccountDeletion.NO_INTERNET
+        } catch (_: FirebaseAuthInvalidCredentialsException) {
+            AccountDeletion.WRONG_PASSWORD
+        } catch (e: FirebaseAuthException) {
+            deletionAfter(e.errorCode).takeIf { it != AccountDeletion.DELETED }
+        } catch (_: Exception) {
+            AccountDeletion.FAILED
+        }
     }
 
     internal fun deletionAfter(errorCode: String?): AccountDeletion = when (errorCode) {

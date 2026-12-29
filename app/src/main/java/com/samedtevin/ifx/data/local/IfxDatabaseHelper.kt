@@ -10,14 +10,14 @@ import com.samedtevin.ifx.home.ui.SparkRoutineItem
 import com.samedtevin.ifx.home.ui.SparkTopic
 
 /**
- * Relational offline SQLite database for IFX (`ifx_local.db`):
+ * Relational offline SQLite database for IFX (`ifx_local.db`, and one such file for every further account):
  * - `sparks`: Persisted user & official Spark workflows, parameters, toggle state, and counters.
  * - `notebook_entries`: Offline smart notes (both auto-saved by Sparks and user-authored).
  * - `run_history`: Persisted Live, Manual, and Dry-Run execution traces with timing metrics.
  */
-class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
+class IfxDatabaseHelper(context: Context, fileName: String = DATABASE_NAME) : SQLiteOpenHelper(
     context.applicationContext,
-    DATABASE_NAME,
+    fileName,
     null,
     DATABASE_VERSION
 ) {
@@ -470,7 +470,6 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
             db.delete(TABLE_NOTEBOOK, null, null)
             db.delete(TABLE_RUN_HISTORY, null, null)
             db.delete(TABLE_SPARKS, null, null)
-            db.delete(TABLE_ASSISTANT_CONVERSATIONS, null, null)
             defaultSparks.forEachIndexed { index, spark ->
                 db.insertWithOnConflict(
                     TABLE_SPARKS,
@@ -576,7 +575,7 @@ class IfxDatabaseHelper(context: Context) : SQLiteOpenHelper(
     // endregion
 
     companion object {
-        private const val DATABASE_NAME = "ifx_local.db"
+        const val DATABASE_NAME = "ifx_local.db"
         private const val DATABASE_VERSION = 4
 
         private const val TABLE_SPARKS = "sparks"

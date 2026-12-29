@@ -7,6 +7,7 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.app
+import com.samedtevin.ifx.engine.SparkStepTag
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.IfxAiMode
@@ -172,7 +173,7 @@ object IfxAssistantEngine {
             "triggerIcon": "CLOCK_TRIGGER|MAIL_DEADLINE|CALENDAR_EVENT|MOON_SLEEP|RECEIPT_DOC|FOCUS_TIMER|GEMINI_AGENT",
             "actionIcon": "BELL_ALERT|CALENDAR_EVENT|NOTEBOOK_PAGE|HABIT_ROUTINE|SILENT_DND|WALLET_VAULT",
             "triggerTitle": "Trigger condition",
-            "actions": ["Action 1", "Action 2"],
+            "actions": ["tag and text of step 1", "tag and text of step 2"],
             "time": "HH:MM AM/PM or null",
             "inMinutes": "number of minutes from now or null",
             "day": "which days or which date, or null",
@@ -182,6 +183,7 @@ object IfxAssistantEngine {
           }
         }
         ${SparkTiming.RULES}
+        ${SparkStepTag.RULES}
         Set "newSpark" to null unless action is "CREATE_SPARK". Never use "CREATE_SPARK" when the user is just asking a question.
     """.trimIndent()
 

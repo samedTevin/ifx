@@ -5,6 +5,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.generationConfig
+import com.samedtevin.ifx.engine.SparkStepTag
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.engine.IfxSparkScheduler
@@ -185,6 +186,7 @@ object GeminiSparkGenerator {
             - If the user describes a new/different automation -> intent = "CREATE".
             - The prompt may have been dictated in several goes. Take it as one request. Where a later part changes or contradicts an earlier one, only the later one counts.
             - ${SparkTiming.RULES}
+            - ${SparkStepTag.RULES}
 
             NOW: ${SparkTiming.now()}
 
@@ -201,7 +203,7 @@ object GeminiSparkGenerator {
                 "triggerIcon": "CLOCK_TRIGGER|MAIL_DEADLINE|CALENDAR_EVENT|MOON_SLEEP|RECEIPT_DOC|FOCUS_TIMER|GEMINI_AGENT",
                 "actionIcon": "BELL_ALERT|CALENDAR_EVENT|NOTEBOOK_PAGE|HABIT_ROUTINE|SILENT_DND|WALLET_VAULT",
                 "triggerTitle": "Clear trigger condition in ${appLanguage.englishName}",
-                "actions": ["1 to 3 concrete IFX action steps in ${appLanguage.englishName}"],
+                "actions": ["1 to 3 steps, each a tag and a text in ${appLanguage.englishName}"],
                 "time": "12-hour time like 07:30 AM or null",
                 "inMinutes": "number of minutes from now or null",
                 "day": "which days or which date, or null",
@@ -395,7 +397,7 @@ object GeminiSparkGenerator {
             if (actionsJson != null) {
                 for (i in 0 until actionsJson.length()) {
                     val item = actionsJson.optString(i).trim()
-                    if (item.length >= 3) add(item)
+                    if (item.length >= 3) addAll(SparkStepTag.tagged(item))
                 }
             }
         }.take(3).ifEmpty { listOf("Send smart notification") }

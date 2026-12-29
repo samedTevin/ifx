@@ -152,7 +152,6 @@ data class UserSessionPreferences(
     val cachedAuthPassword: String? = null,
     val appTourSkipped: Boolean = false,
     val appTourCompleted: Boolean = false,
-    val homeEmptyState: Boolean? = null,
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val aiMode: IfxAiMode = IfxAiMode.AUTO,
@@ -248,7 +247,6 @@ object UserPreferencesDataStore {
                 cachedAuthPassword = null,
                 appTourSkipped = prefs[APP_TOUR_SKIPPED] ?: false,
                 appTourCompleted = prefs[APP_TOUR_COMPLETED] ?: false,
-                homeEmptyState = prefs[HOME_EMPTY_STATE],
                 themeMode = AppThemeMode.fromString(prefs[THEME_MODE]),
                 language = AppLanguage.fromCode(prefs[APP_LANGUAGE]),
                 aiMode = IfxAiMode.fromString(prefs[AI_MODE]),
@@ -290,10 +288,17 @@ object UserPreferencesDataStore {
         }
     }
 
-    suspend fun setHomeEmptyState(context: Context, isEmpty: Boolean) {
-        context.userPreferencesDataStore.edit { prefs ->
-            prefs[HOME_EMPTY_STATE] = isEmpty
-        }
+    private fun emptyHome(ownerKey: String) = booleanPreferencesKey("home_empty_state:$ownerKey")
+
+    suspend fun setHomeEmptyState(context: Context, isEmpty: Boolean, ownerKey: String) {
+        context.userPreferencesDataStore.edit { prefs -> prefs[emptyHome(ownerKey)] = isEmpty }
+    }
+
+    /** Null for an account that is new here. [isFirstAccount] still has it from before every account had its own. */
+    suspend fun isHomeEmpty(context: Context, ownerKey: String, isFirstAccount: Boolean): Boolean? {
+        val prefs = context.userPreferencesDataStore.data.first()
+        prefs[emptyHome(ownerKey)]?.let { return it }
+        return prefs[HOME_EMPTY_STATE]?.takeIf { isFirstAccount }?.also { setHomeEmptyState(context, it, ownerKey) }
     }
 
     suspend fun setThemeMode(context: Context, mode: AppThemeMode) {

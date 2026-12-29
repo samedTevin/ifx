@@ -120,6 +120,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samedtevin.ifx.R
 import com.samedtevin.ifx.auth.AccountDeletion
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.samedtevin.ifx.auth.FirebaseAuthService
 import com.samedtevin.ifx.data.AppLanguage
 import com.samedtevin.ifx.data.AppThemeMode
 import com.samedtevin.ifx.data.UserPreferencesDataStore
@@ -663,6 +666,45 @@ internal fun defaultPreferenceSparks(): List<SparkRoutineItem> = listOf(
 
 private fun defaultNotifications(): List<SparkNotificationItem> = emptyList()
 
+@Composable
+private fun PasswordDialog(title: String, text: String, error: String?, isBusy: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    val fg = if (LocalIfxIsDark.current) Color.White else IfxBlack
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (LocalIfxIsDark.current) Color(0xFF161A18) else Color.White,
+        shape = RoundedCornerShape(26.dp),
+        title = { Text(title, fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = fg) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(text, fontFamily = Inter, fontSize = 14.sp, color = fg)
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(LocalIfxStrings.current.passwordLabel) },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = fg, unfocusedTextColor = fg, errorTextColor = fg, cursorColor = fg,
+                        focusedBorderColor = fg, focusedLabelColor = fg, unfocusedLabelColor = fg
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(password) }, enabled = password.isNotEmpty() && !isBusy) {
+                Text(title, fontFamily = Inter, fontWeight = FontWeight.ExtraBold, color = Color(0xFFE5484D))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isBusy) { Text(LocalIfxStrings.current.cancel, fontFamily = Inter, color = fg) }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -674,8 +716,9 @@ fun HomeScreen(
     onSwitchAccountClick: () -> Unit = {},
     onSignInClick: () -> Unit = {},
     onGoogleSignInClick: () -> Unit = {},
-    onDeleteAccount: suspend () -> AccountDeletion = { AccountDeletion.DELETED },
-    onAccountDeleted: () -> Unit = {}
+    onDeleteAccount: suspend (password: String?) -> AccountDeletion = { AccountDeletion.DELETED },
+    onAccountDeleted: () -> Unit = {},
+    ownerKey: String = "guest"
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -690,7 +733,8 @@ fun HomeScreen(
     val isLocalDbLoaded by localRepo.isLoaded.collectAsState()
 
     // Fallback to starter Sparks while SQLite initializes on first frame (~2ms)
-    val sparks = if (isLocalDbLoaded) persistedSparks else remember { defaultPreferenceSparks() }
+    var isOwnData by remember { mutableStateOf(localRepo.openOwner == ownerKey) }
+    val sparks = if (isLocalDbLoaded && isOwnData) persistedSparks else remember { defaultPreferenceSparks() }
 
     // Two-state home flow: State 1 = Empty State, State 2 = Specialized Sparks State (persisted in DataStore)
     var isEmptyState by rememberSaveable { mutableStateOf(initialEmptyState) }
@@ -718,6 +762,8 @@ fun HomeScreen(
     var guestUpgradeFeature by remember { mutableStateOf<GuestLockedFeature?>(null) }
     var inAppNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
     var isDeletingAccount by remember { mutableStateOf(false) }
+    // Null: the password is not needed. Otherwise whether the one before was wrong.
+    var wasPasswordWrong by remember { mutableStateOf<Boolean?>(null) }
     var undoBanner by remember { mutableStateOf<IfxUndoBannerState?>(null) }
 
     LaunchedEffect(inAppNotice) {
@@ -756,17 +802,20 @@ fun HomeScreen(
     fun updateEmptyState(targetEmpty: Boolean) {
         isEmptyState = targetEmpty
         coroutineScope.launch {
-            UserPreferencesDataStore.setHomeEmptyState(context, targetEmpty)
+            UserPreferencesDataStore.setHomeEmptyState(context, targetEmpty, ownerKey)
         }
     }
 
     LaunchedEffect(Unit) {
+        val isNewHere = localRepo.openFor(ownerKey)
         localRepo.ensureInitialized { defaultPreferenceSparks() }
+        isOwnData = true
         val prefs = UserPreferencesDataStore.readPreferences(context)
-        if (prefs.homeEmptyState != null) {
-            isEmptyState = prefs.homeEmptyState
+        UserPreferencesDataStore.isHomeEmpty(context, ownerKey, localRepo.hasFirstFile)?.let { isEmptyState = it }
+        withContext(Dispatchers.IO) {
+            if (isNewHere) IfxSparkScheduler.rescheduleAllEnabled(context, localRepo.sparks.value)
+            else IfxSparkScheduler.rescheduleCalendarSparks(context, localRepo.sparks.value)
         }
-        withContext(Dispatchers.IO) { IfxSparkScheduler.rescheduleCalendarSparks(context, localRepo.sparks.value) }
         if (!prefs.hasSeenAppTour) {
             showTourInviteDialog = true
         }
@@ -802,6 +851,51 @@ fun HomeScreen(
         } else {
             SavedAccountInfo.computeInitials(customDisplayName)
         }
+    }
+
+    fun deleteAccount(password: String?) {
+        if (isDeletingAccount) return
+        coroutineScope.launch {
+            isDeletingAccount = true
+            val result = try { onDeleteAccount(password) } finally { isDeletingAccount = false }
+            wasPasswordWrong = when (result) {
+                AccountDeletion.NEEDS_PASSWORD -> false
+                AccountDeletion.WRONG_PASSWORD -> true
+                else -> null
+            }
+            if (wasPasswordWrong != null) return@launch
+            // What is on the phone goes only together with the account on the server.
+            val problem = when (result) {
+                AccountDeletion.DELETED -> null
+                AccountDeletion.NO_INTERNET -> IfxText.ACCOUNT_KEPT_OFFLINE
+                AccountDeletion.SIGN_IN_AGAIN -> IfxText.ACCOUNT_KEPT_SIGN_IN
+                else -> IfxText.ACCOUNT_KEPT
+            }
+            if (problem != null) {
+                inAppNotice = strings.deleteAccount to problem.of(appLanguage)
+                return@launch
+            }
+            sparks.forEach { IfxSparkScheduler.cancelSparkAlarm(context, it.id) }
+            localRepo.wipeAllUserData(defaultPreferenceSparks())
+            UserPreferencesDataStore.setHomeEmptyState(context, true, ownerKey)
+            customDisplayName = "Alex"
+            customPhotoUri = null
+            studioAvatarIndex = 0
+            isEmptyState = true
+            setThemeMode(AppThemeMode.LIGHT)
+            onAccountDeleted()
+        }
+    }
+
+    wasPasswordWrong?.let { wasWrong ->
+        PasswordDialog(
+            title = strings.deleteAccount,
+            text = IfxText.CONFIRM_WITH_PASSWORD.of(appLanguage),
+            error = if (wasWrong) IfxText.WRONG_PASSWORD.of(appLanguage) else null,
+            isBusy = isDeletingAccount,
+            onConfirm = { deleteAccount(it) },
+            onDismiss = { if (!isDeletingAccount) wasPasswordWrong = null }
+        )
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -1891,31 +1985,7 @@ fun HomeScreen(
                                     },
                                     onSwitchAccountClick = onSwitchAccountClick,
                                     onLogoutClick = onLogoutClick,
-                                    onDeleteAccountConfirmed = {
-                                        if (!isDeletingAccount) coroutineScope.launch {
-                                            isDeletingAccount = true
-                                            val result = try { onDeleteAccount() } finally { isDeletingAccount = false }
-                                            // What is on the phone goes only together with the account on the server.
-                                            val problem = when (result) {
-                                                AccountDeletion.DELETED -> null
-                                                AccountDeletion.NO_INTERNET -> IfxText.ACCOUNT_KEPT_OFFLINE
-                                                AccountDeletion.SIGN_IN_AGAIN -> IfxText.ACCOUNT_KEPT_SIGN_IN
-                                                AccountDeletion.FAILED -> IfxText.ACCOUNT_KEPT
-                                            }
-                                            if (problem != null) {
-                                                inAppNotice = strings.deleteAccount to problem.of(appLanguage)
-                                                return@launch
-                                            }
-                                            sparks.forEach { IfxSparkScheduler.cancelSparkAlarm(context, it.id) }
-                                            localRepo.wipeAllUserData(defaultPreferenceSparks())
-                                            customDisplayName = "Alex"
-                                            customPhotoUri = null
-                                            studioAvatarIndex = 0
-                                            isEmptyState = true
-                                            setThemeMode(AppThemeMode.LIGHT)
-                                            onAccountDeleted()
-                                        }
-                                    },
+                                    onDeleteAccountConfirmed = { deleteAccount(null) },
                                     onSignInClick = onSignInClick
                                 )
                             }
@@ -2216,6 +2286,8 @@ fun HomeScreen(
                     customDisplayName = clean
                     coroutineScope.launch {
                         UserPreferencesDataStore.updateDisplayName(context, clean)
+                        // So that the account has this name on every phone and with every way to sign in
+                        if (!isGuest) FirebaseAuthService.updateUserProfile(clean)
                     }
                     if (account != null) {
                         onAccountUpdated(

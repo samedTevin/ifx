@@ -14,7 +14,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/samedTevin/ifx"><img src="https://img.shields.io/badge/Term_1-Complete-C6FF3D?style=flat&labelColor=0A0A0A" alt="Term 1 Complete" /></a>
+    <a href="docs/term-1"><img src="https://img.shields.io/badge/Term_1-Complete-C6FF3D?style=flat&labelColor=0A0A0A" alt="Term 1 Complete" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-C6FF3D?style=flat&labelColor=0A0A0A" alt="MIT License" /></a>
     <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-0A0A0A?style=flat&logo=kotlin&logoColor=C6FF3D" alt="Kotlin" /></a>
     <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/Jetpack_Compose-0A0A0A?style=flat&logo=jetpackcompose&logoColor=C6FF3D" alt="Jetpack Compose" /></a>
@@ -26,6 +26,7 @@
   <p>
     <a href="#-overview">Overview</a> ·
     <a href="#-demo">Demo</a> ·
+    <a href="#-term-1-documents">Documents</a> ·
     <a href="#-screenshots">Screenshots</a> ·
     <a href="#-key-modules--features">Features</a> ·
     <a href="#%EF%B8%8F-architecture--technology-stack">Tech Stack</a> ·
@@ -54,6 +55,17 @@ Trigger (When) → Condition (If) → Action (Do)
 ## 🎬 Demo
 
 https://github.com/user-attachments/assets/04d16b68-ee98-46c7-adbd-b0336fbaefbe
+
+---
+
+## 📚 Term 1 Documents
+
+<p>
+  <a href="docs/term-1/ifx-graduation-report.pdf"><img src="https://img.shields.io/badge/Graduation_Report-PDF-C6FF3D?style=for-the-badge&labelColor=0A0A0A" alt="Open the graduation report (PDF)" /></a>
+  <a href="docs/term-1/ifx-presentation.pdf"><img src="https://img.shields.io/badge/Presentation-PDF-C6FF3D?style=for-the-badge&labelColor=0A0A0A" alt="Open the presentation (PDF)" /></a>
+</p>
+
+The report (20 pages) covers the problem, requirements, system design, implementation and tests. The presentation (12 slides) is the short version.
 
 ---
 
